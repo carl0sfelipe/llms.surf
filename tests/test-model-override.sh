@@ -227,6 +227,34 @@ else
   not "dispatch-escalate default tiers quebrou (rc=$rc): $ESC_ERR2"
 fi
 
+# ── 5. dispatch-mode.sh: DISPATCH_MODEL_REF com nome do CLI (S14) ─────────
+# Incidente 2026-10-04 (sessão surfboot): o valor de cli_hints.cursor não é
+# id. O gate recusa com o id canônico e exit 1 — não resolve sozinho (E5).
+HINT_DIR="$TMPDIR/mode-cli-hint"
+mkdir -p "$HINT_DIR"
+SPEC_TEMPLATE >"$HINT_DIR/spec.md"
+HINT_REG="$TMPDIR/registry-cli-hint.json"
+cat >"$HINT_REG" <<'EOF'
+{"models":[{"id":"grok-4.6-xhigh-fast","cli_hints":{"cursor":"cursor-grok-4.6-xhigh-fast"}}]}
+EOF
+rc=0
+HINT_OUT="$(
+  ORACFIT_ROOT="$ROOT" DISPATCH_RUNNER="$STUB" \
+    MODEL_REGISTRY="$HINT_REG" \
+    DISPATCH_MODEL_REF="cursor-grok-4.6-xhigh-fast" \
+    "$ROOT/bin/dispatch-mode.sh" normal "$HINT_DIR/spec.md" hint-cli-test \
+    --workdir "$HINT_DIR" 2>&1
+)" || rc=$?
+if [ "$rc" -eq 1 ] \
+  && printf '%s\n' "$HINT_OUT" | grep -qF "FAIL: 'cursor-grok-4.6-xhigh-fast' é o nome do modelo no CLI cursor" \
+  && printf '%s\n' "$HINT_OUT" | grep -qF "o id do registry é 'grok-4.6-xhigh-fast'" \
+  && printf '%s\n' "$HINT_OUT" | grep -qF "Use DISPATCH_MODEL_REF=grok-4.6-xhigh-fast." \
+  && ! printf '%s\n' "$HINT_OUT" | grep -qF "adicione a entrada"; then
+  ok "dispatch-mode: nome do CLI recusa com id canônico (exit 1, sem auto-resolve)"
+else
+  not "dispatch-mode hint-CLI (rc=$rc): $HINT_OUT"
+fi
+
 echo
 echo "=== RESULTS: $pass passed, $fail failed ==="
 [ "$fail" -eq 0 ]
