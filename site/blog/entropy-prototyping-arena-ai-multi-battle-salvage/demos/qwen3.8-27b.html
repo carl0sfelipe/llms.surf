@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>partiu. — 397 na Ladeira das Palmeiras</title>
+<style>
+:root{
+  --navy:#0A2A4A; --blue:#0E5FD8; --blue-d:#083A6B; --blue-t:#EAF2FC;
+  --amber:#FFB020; --amber-t:#FFF3DC; --amber-ink:#B96A00;
+  --paper:#F4F1E8; --card:#FFFFFF; --line:#E4DECD; --ink:#182430; --mut:#68788A;
+  --ok:#188A5B; --ok-t:#E2F3EA; --bad:#C63C2B; --bad-t:#FBEAE7;
+  --dark:#101820; --dark2:#18232E; --darkline:#263543;
+  --fd:"Futura","Futura PT","Century Gothic","Trebuchet MS","Avenir Next",sans-serif;
+  --fb:"Avenir Next","Avenir","Segoe UI","Helvetica Neue",system-ui,sans-serif;
+  --fm:"SF Mono","Cascadia Code","Menlo","Consolas","Courier New",monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:var(--fb);color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased}
+button{font-family:inherit;border:0;background:none;cursor:pointer;color:inherit}
+h1,h2,h3{font-weight:700}
+
+/* ---------- palco (desktop) ---------- */
+.stage{min-height:100dvh;display:grid;place-items:center;padding:28px 16px;
+  background:#0B1220;background-image:radial-gradient(rgba(255,255,255,.045) 1px,transparent 1.4px);
+  background-size:26px 26px;position:relative;overflow:hidden}
+.ghost{position:absolute;font-family:var(--fd);font-weight:800;font-size:min(46vh,420px);
+  letter-spacing:-.06em;color:rgba(14,95,216,.07);transform:rotate(-8deg) translateX(-6%);
+  user-select:none;pointer-events:none;line-height:1}
+.stage-cap{position:fixed;bottom:12px;left:0;right:0;text-align:center;
+  font-family:var(--fm);font-size:10.5px;color:rgba(255,255,255,.38);letter-spacing:.04em}
+
+/* ---------- aparelho ---------- */
+.phone{width:min(100%,410px);height:min(890px,calc(100dvh - 56px));background:var(--paper);
+  border-radius:34px;border:1px solid #2A3646;box-shadow:0 40px 90px rgba(0,0,0,.55),0 0 0 8px #0D141F;
+  display:flex;flex-direction:column;overflow:hidden;position:relative}
+main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+main::-webkit-scrollbar{display:none}
+
+/* ---------- app bar ---------- */
+.appbar{background:var(--navy);border-bottom:3px solid var(--amber);color:#fff;
+  padding:13px 16px 11px;display:flex;align-items:center;gap:10px;flex:none}
+.brand{flex:1;min-width:0}
+.wordmark{font-family:var(--fd);font-weight:800;font-size:24px;letter-spacing:-.045em;line-height:1}
+.wordmark i{font-style:normal;color:var(--amber)}
+.brand-sub{font-family:var(--fd);font-size:8.5px;letter-spacing:.22em;text-transform:uppercase;
+  color:rgba(255,255,255,.55);margin-top:3px}
+.simchip{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);
+  border-radius:10px;padding:6px 10px;text-align:right;flex:none}
+.sc-top{display:block;font-family:var(--fd);font-size:8px;letter-spacing:.14em;text-transform:uppercase;color:#FFD97A}
+.sc-time{display:block;font-family:var(--fm);font-size:15px;font-weight:700;letter-spacing:.02em;color:#fff}
+.sc-bot{display:block;font-family:var(--fm);font-size:8px;color:rgba(255,255,255,.45);margin-top:1px}
+.iconbtn{color:rgba(255,255,255,.85);padding:7px;border-radius:10px;flex:none}
+.iconbtn:active{background:rgba(255,255,255,.14)}
+
+/* ---------- papel de quem olha ---------- */
+.roles{display:flex;gap:4px;padding:8px;background:#fff;border-bottom:1px solid var(--line);flex:none}
+.roles button{flex:1;padding:8px 4px;border-radius:10px;font-family:var(--fd);font-weight:700;
+  font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--mut);
+  display:flex;align-items:center;justify-content:center;gap:6px;transition:background .18s,color .18s}
+.roles button.on{background:var(--navy);color:#fff}
+.roles i{font-style:normal;background:var(--amber);color:var(--navy);border-radius:999px;
+  min-width:15px;height:15px;font-size:9.5px;font-weight:800;display:grid;place-items:center;padding:0 4px}
+
+/* ---------- views ---------- */
+.view{display:none;padding:14px 14px 26px;animation:fadeUp .3s ease}
+.view.on{display:block}
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;
+  margin-bottom:12px;box-shadow:0 1px 0 rgba(24,36,48,.04)}
+.klabel{font-family:var(--fd);font-size:9.5px;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--mut)}
+
+/* ---------- cartão da parada ---------- */
+.stoprow{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.stopname{font-family:var(--fd);font-size:25px;letter-spacing:-.02em;color:var(--navy);margin:3px 0 2px;line-height:1.05}
+.stopmeta{font-family:var(--fm);font-size:10px;color:var(--mut)}
+.chip{font-family:var(--fd);font-weight:700;font-size:10px;letter-spacing:.05em;text-transform:uppercase;
+  padding:5px 9px;border-radius:999px;background:var(--blue-t);color:var(--blue-d);white-space:nowrap;margin-top:4px}
+.chip.ok{background:var(--ok-t);color:var(--ok)}
+.chip.dim{background:#EEEBE1;color:var(--mut)}
+
+.rangerow{display:flex;align-items:flex-end;gap:14px;margin-top:12px}
+.rangenums{font-family:var(--fd);font-weight:800;font-size:44px;letter-spacing:-.03em;color:var(--navy);line-height:.95}
+.rangenums .unit{font-size:16px;font-weight:700;color:var(--mut);letter-spacing:0;margin-left:2px}
+.rangenums.word{font-size:27px;color:var(--ok);padding-top:8px}
+.rangewrap{flex:1;padding-bottom:4px}
+.rtrack{position:relative;height:22px;background:#EFEBDD;border-radius:999px;overflow:hidden}
+.rband{position:absolute;top:3px;bottom:3px;background:rgba(255,176,32,.5);border:1px solid rgba(185,106,0,.55);
+  border-radius:999px;transition:left .5s ease,width .5s ease}
+.rband.zero{background:var(--ok);border-color:var(--ok)}
+.rtick{position:absolute;top:50%;left:0;transform:translate(-50%,-50%);width:11px;height:11px;border-radius:4px;
+  background:var(--blue);border:2px solid #fff;box-shadow:0 1px 3px rgba(10,42,74,.4)}
+.rlabels{display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-family:var(--fm);font-size:9px;color:var(--mut)}
+.rlabels .band{color:var(--amber-ink);font-weight:700;text-align:center;flex:1}
+.rlabels .band.tight{color:var(--ok)}
+.rangesub{margin-top:9px;font-size:12.5px;color:var(--ink)}
+.rangesub b{font-weight:700}
+.rangesub .honest{color:var(--mut);font-style:italic}
+.nextline{margin-top:7px;font-size:12px;color:var(--mut);border-top:1px dashed var(--line);padding-top:8px}
+
+/* ---------- mapa ---------- */
+.mapcard{padding:10px}
+.mapcard svg{width:100%;display:block;border-radius:10px}
+.gpsline{font-family:var(--fm);font-size:9px;color:var(--mut);margin-top:8px;
+  display:flex;justify-content:space-between;gap:8px}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:7px;font-size:10px;color:var(--mut)}
+.legend span{display:flex;align-items:center;gap:5px}
+.legend b{width:10px;height:10px;border-radius:3px;display:inline-block}
+.lg1{background:var(--blue)} .lg2{background:#55708C} .lg3{background:rgba(255,176,32,.7);border:1px solid rgba(185,106,0,.6)} .lg4{background:var(--amber);border:1.5px solid var(--navy);border-radius:50%}
+@keyframes stopPulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(2.6);opacity:0}}
+#stopPulse{transform-box:fill-box;transform-origin:center}
+#stopPulse.on{animation:stopPulse 1.5s ease-out infinite}
+
+/* ---------- ação: estou aqui ---------- */
+.actionzone{margin-bottom:12px}
+.waitbtn{width:100%;background:var(--blue);color:#fff;border-radius:14px;padding:15px 14px;
+  font-family:var(--fd);font-weight:800;font-size:15.5px;letter-spacing:-.01em;
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  box-shadow:0 6px 16px rgba(14,95,216,.28);transition:transform .12s,background .2s}
+.waitbtn:active{transform:scale(.97)}
+.waitbtn.sent{background:var(--navy);box-shadow:none}
+.waitbtn:disabled{background:#B9C4CF;box-shadow:none;cursor:default;font-weight:700}
+@keyframes nudge{0%,100%{transform:scale(1)}50%{transform:scale(1.025)}}
+.waitbtn.nudge{animation:nudge 1s ease-in-out 3}
+.receipt{margin-top:10px;background:#FFFDF6;border:1.5px dashed #CDBF9F;border-radius:10px;
+  padding:11px 13px 12px;position:relative}
+.receipt .rhead{display:flex;justify-content:space-between;font-family:var(--fm);font-size:9.5px;color:var(--mut);margin-bottom:5px}
+.receipt .rhead b{color:var(--navy)}
+.receipt .rbody{font-size:12.5px;line-height:1.45}
+.barcode{height:24px;margin-top:10px;background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 5px,var(--ink) 5px 6px,transparent 6px 10px,var(--ink) 10px 13px,transparent 13px 16px)}
+.waiters{margin-top:9px;font-size:12.5px;color:var(--mut);text-align:center}
+.waiters.hot{color:var(--amber-ink);font-weight:700}
+
+/* ---------- pergunta da IA ---------- */
+.aicard{background:#FFF8E6;border:1.5px solid #E8D59A;border-radius:14px;padding:13px 14px;margin-bottom:12px;
+  opacity:0;transform:translateY(14px);transition:opacity .4s,transform .4s;position:relative}
+.aicard.show{opacity:1;transform:none}
+.aihead{display:flex;align-items:center;gap:7px;font-family:var(--fd);font-weight:700;font-size:10px;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--amber-ink)}
+.aidot{width:8px;height:8px;border-radius:50%;background:var(--amber);animation:blink 1.4s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+.aiq{font-family:var(--fd);font-weight:800;font-size:19px;letter-spacing:-.01em;color:var(--ink);margin:8px 0 11px}
+.aibtns{display:flex;gap:8px}
+.aibtns button{flex:1;padding:11px 6px;border-radius:10px;font-family:var(--fd);font-weight:800;font-size:13px;
+  border:1.6px solid;transition:transform .1s}
+.aibtns button:active{transform:scale(.95)}
+.ab-sim{border-color:var(--ok);color:var(--ok);background:var(--ok-t)}
+.ab-nao{border-color:var(--bad);color:var(--bad);background:var(--bad-t)}
+.ab-dep{flex:.62;border-color:#D8D2C2;color:var(--mut);background:#fff}
+.aifb{margin-top:10px;font-size:12.5px;line-height:1.45;color:var(--ink);display:none}
+.aifb.on{display:block}
+.aiskip{position:absolute;top:9px;right:12px;font-size:10px;color:var(--mut)}
+
+/* ---------- feed ---------- */
+.feedhead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:9px}
+.feedhead .feedsim{font-family:var(--fm);font-size:9px;color:var(--mut)}
+.feed{list-style:none}
+.feed li{display:grid;grid-template-columns:50px 46px 1fr;gap:7px;align-items:baseline;
+  padding:8px 0;border-top:1px dashed var(--line);font-size:12.5px;line-height:1.4}
+.feed li:first-child{border-top:0}
+.feed .ft{font-family:var(--fm);font-size:10px;color:var(--mut)}
+.feed .fk{font-family:var(--fd);font-weight:700;font-size:9px;letter-spacing:.08em;text-transform:uppercase;
+  padding:2.5px 0;border-radius:5px;text-align:center}
+.fk-lin{background:var(--blue-t);color:var(--blue-d)}
+.fk-ia{background:var(--amber-t);color:var(--amber-ink)}
+.fk-cid{background:var(--navy);color:#fff}
+.fk-vlt{background:#EEEBE1;color:var(--mut)}
+.feed li.notice{background:var(--blue-t);margin:2px -8px;padding:9px 8px;border-radius:9px;border-top:0;
+  border-left:3px solid var(--blue)}
+.feed li.notice .fx{font-weight:600}
+.simnote{font-size:10.5px;color:var(--mut);text-align:center;margin-top:2px;line-height:1.5}
+.simnote.dark{color:#5E7186}
+
+/* ---------- fim do replay ---------- */
+.endcard{background:var(--navy);color:#fff;border-radius:14px;padding:16px 15px;margin-bottom:12px;position:relative;overflow:hidden}
+.endcard .klabel{color:#FFD97A}
+.endcard h3{font-family:var(--fd);font-size:22px;letter-spacing:-.02em;margin:5px 0 8px}
+.endcard p{font-size:12.5px;line-height:1.55;color:rgba(255,255,255,.82)}
+.endcard .soundline{font-style:italic;color:#FFD97A;margin-top:9px;font-size:12px}
+.endcard button{margin-top:13px;background:var(--amber);color:var(--navy);font-family:var(--fd);font-weight:800;
+  font-size:14px;padding:12px 18px;border-radius:11px;display:inline-flex;gap:8px;align-items:center}
+.endcard .ghost397{position:absolute;right:-14px;bottom:-26px;font-family:var(--fd);font-weight:800;font-size:96px;
+  color:rgba(255,255,255,.05);pointer-events:none}
+
+/* ---------- MOTORISTA (escuro) ---------- */
+#view-driver{background:var(--dark);min-height:100%;color:#E9EEF4}
+.dhead{padding:6px 2px 14px;border-bottom:1px solid var(--darkline);margin-bottom:14px}
+.dkicker{font-family:var(--fd);font-size:10px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:#FFD97A}
+.dbig{font-family:var(--fd);font-weight:800;font-size:56px;letter-spacing:-.03em;color:#fff;line-height:1;margin-top:4px}
+.dsub{font-family:var(--fm);font-size:10px;color:#7C8FA5;margin-top:5px}
+.dseg{margin:0 0 14px;font-family:var(--fm);font-size:10.5px;color:#7C8FA5;display:flex;gap:8px;align-items:center}
+.dseg b{color:#FFD97A;font-weight:700}
+.dnow{background:var(--dark2);border:1px solid var(--darkline);border-radius:14px;padding:14px;margin-bottom:14px}
+.dnow .klabel{color:#7C8FA5}
+.dnowname{font-family:var(--fd);font-weight:800;font-size:21px;letter-spacing:-.01em;color:#fff;margin:5px 0 12px}
+.dnowrow{display:flex;justify-content:space-between;align-items:flex-end}
+.drange{font-family:var(--fd);font-weight:800;font-size:30px;color:#FFD97A;letter-spacing:-.02em}
+.drange small{display:block;font-size:9px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#7C8FA5;margin-bottom:2px}
+.dwait{text-align:right}
+.dwait b{font-family:var(--fd);font-weight:800;font-size:46px;line-height:.9;color:#fff;display:block}
+.dwait span{font-size:10.5px;color:#7C8FA5}
+.ddots{display:flex;gap:4px;justify-content:flex-end;margin-top:5px;min-height:9px}
+.ddots i{width:9px;height:9px;border-radius:50%;background:var(--amber)}
+.dwaitnote{margin-top:11px;font-family:var(--fm);font-size:9.5px;color:#5E7186;border-top:1px dashed var(--darkline);padding-top:9px}
+.dlist{list-style:none;background:var(--dark2);border:1px solid var(--darkline);border-radius:14px;overflow:hidden}
+.dlist li{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-top:1px solid var(--darkline);font-size:14px}
+.dlist li:first-child{border-top:0}
+.dlist li.hot{background:rgba(255,176,32,.07)}
+.dlist b{font-family:var(--fd);font-weight:800;font-size:18px;color:#3D4F63}
+.dlist li.hot b{color:var(--amber)}
+.dlist .dlab{color:#C6D2DF}
+.dlist .dlab small{display:block;font-family:var(--fm);font-size:9px;color:#5E7186;margin-top:2px}
+.dbanner{margin-top:14px;background:var(--amber);color:var(--navy);border-radius:13px;padding:13px 15px;
+  font-family:var(--fd);font-weight:800;font-size:15px;text-align:center}
+#view-driver .simnote{color:#5E7186;margin-top:14px}
+
+/* ---------- MESA DA CIDADE ---------- */
+.cead{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-bottom:13px}
+.cead .dkicker{color:var(--navy)}
+.cstats{display:flex;gap:12px;font-size:10.5px;color:var(--mut);text-align:right}
+.cstats b{display:block;font-family:var(--fd);font-size:17px;color:var(--navy);font-weight:800}
+.flag{background:#fff;border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:12px;
+  padding:12px 13px;margin-bottom:10px;box-shadow:0 1px 0 rgba(24,36,48,.04)}
+.flag.done{border-left-color:transparent;opacity:.75}
+.flaghead{display:flex;gap:8px;align-items:center;margin-bottom:7px;flex-wrap:wrap}
+.flagid{font-family:var(--fm);font-size:10.5px;font-weight:700;color:var(--navy)}
+.flagtime{font-family:var(--fm);font-size:10px;color:var(--mut);margin-right:auto}
+.flagbody{font-size:12.5px;line-height:1.5}
+.flagbody small{display:block;font-family:var(--fm);font-size:9.5px;color:var(--mut);margin-top:5px}
+.flagq{font-family:var(--fd);font-weight:800;font-size:12.5px;margin:12px 0 7px;color:var(--navy)}
+.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.4px solid var(--line);
+  border-radius:10px;margin-bottom:7px;cursor:pointer;transition:border-color .15s,background .15s}
+.opt:has(input:checked){border-color:var(--blue);background:var(--blue-t)}
+.opt input{margin-top:2px;accent-color:var(--blue)}
+.optc{flex:1;min-width:0}
+.opt .ot{font-size:12.5px;font-weight:700}
+.optprev{display:block;font-size:11px;color:var(--mut);font-style:italic;margin-top:2px;line-height:1.4}
+.pubbtn{width:100%;background:var(--navy);color:#fff;font-family:var(--fd);font-weight:800;font-size:13.5px;
+  padding:12px;border-radius:11px;margin-top:3px;transition:opacity .15s}
+.pubbtn:disabled{opacity:.35}
+.optnote{margin-top:8px;font-family:var(--fm);font-size:9.5px;color:var(--mut);text-align:center}
+.waittable{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.waittable div{display:flex;justify-content:space-between;padding:10px 13px;border-top:1px dashed var(--line);font-size:12.5px}
+.waittable div:first-child{border-top:0}
+.waittable b{font-family:var(--fd);font-weight:800;font-size:15px;color:var(--navy)}
+.waittable b.zero{color:#B9C4CF}
+.ctip{margin-top:12px;font-size:12px;line-height:1.5;background:var(--amber-t);border:1px solid #EAD9A8;
+  border-radius:10px;padding:10px 12px;color:#6B4A10}
+.ctip b{font-weight:800}
+
+/* ---------- toast ---------- */
+.toast{position:absolute;left:50%;bottom:20px;transform:translate(-50%,16px);background:var(--navy);color:#fff;
+  font-size:12.5px;font-weight:600;padding:10px 16px;border-radius:999px;box-shadow:0 10px 26px rgba(10,42,74,.4);
+  opacity:0;transition:opacity .3s,transform .3s;pointer-events:none;z-index:30;max-width:86%;text-align:center}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.toast .tt{font-family:var(--fd);font-weight:800;color:#FFD97A;margin-right:6px}
+
+@media (max-width:520px){
+  .stage{background:var(--paper);padding:0;display:block;overflow:hidden}
+  .ghost,.stage-cap{display:none}
+  .phone{width:100%;height:100dvh;border:0;border-radius:0;box-shadow:none}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.01ms!important;transition-duration:.01ms!important}
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="ghost" aria-hidden="true">397</div>
+
+  <div class="phone" id="phone">
+
+    <header class="appbar">
+      <div class="brand">
+        <div class="wordmark">partiu<i>.</i></div>
+        <div class="brand-sub">transporte de perto</div>
+      </div>
+      <div class="simchip" aria-live="off">
+        <span class="sc-top">horário simulado</span>
+        <span class="sc-time" id="simClock">17:41:00</span>
+        <span class="sc-bot">GPS real · replay 12×</span>
+      </div>
+      <button class="iconbtn" id="resetBtn" title="repetir o replay" aria-label="repetir o replay">
+        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+          <path d="M15.6 5.4A6.6 6.6 0 1 0 17.2 10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+          <path d="M15.9 1.9v3.6h-3.6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </header>
+
+    <nav class="roles" aria-label="quem está olhando o app">
+      <button data-role="pass" class="on">passageiro</button>
+      <button data-role="driver">motorista</button>
+      <button data-role="city">cidade <i id="cityBadge" hidden>1</i></button>
+    </nav>
+
+    <main id="main">
+
+      <!-- ============ PASSAGEIRO ============ -->
+      <section class="view on" id="view-pass">
+
+        <div class="card">
+          <div class="stoprow">
+            <div>
+              <div class="klabel">sua parada</div>
+              <h1 class="stopname">Ladeira das Palmeiras</h1>
+              <div class="stopmeta">linha 397 · Depósito do Caxemirim → Terminal do Barro</div>
+            </div>
+            <span class="chip" id="stopState">chegando</span>
+          </div>
+
+          <div class="rangerow">
+            <div class="rangenums" id="bigRange">4–8<span class="unit">min</span></div>
+            <div class="rangewrap">
+              <div class="rtrack" aria-hidden="true">
+                <div class="rband" id="rBand" style="left:33%;width:33%"><i class="rtick" id="rTick" style="left:50%"></i></div>
+              </div>
+              <div class="rlabels">
+                <span>agora</span>
+                <span class="band" id="bandTxt">banda ±2 min · ladeira, sinal oscila</span>
+                <span>12 min</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="rangesub"><b id="busTag">ônibus 2541</b> · <span class="honest">é janela, não é promessa</span></div>
+          <div class="nextline" id="nextLine">depois: <b>2807</b> · <span id="nextRange">11–15 min</span> · banda larga (ele ainda tá longe)</div>
+        </div>
+
+        <div class="card mapcard">
+          <svg id="map" viewBox="0 0 340 300" role="img" aria-label="mapa da linha 397 em subida de serra">
+            <defs>
+              <filter id="soft" x="-90%" y="-90%" width="280%" height="280%"><feGaussianBlur stdDeviation="5"/></filter>
+            </defs>
+            <rect width="340" height="300" fill="#EFE9DB"/>
+            <!-- ruas de fundo -->
+            <g stroke="#DCD5C2" stroke-width="5" opacity=".75" stroke-linecap="round">
+              <path d="M0 236 H196"/><path d="M0 84 H252"/><path d="M58 300 V186"/><path d="M246 300 V150"/><path d="M120 0 V84"/>
+            </g>
+            <!-- mar -->
+            <path d="M256 0 H340 V66 C310 58 280 32 256 0 Z" fill="#CBE2EF"/>
+            <path d="M300 18 q6 4 12 0 M314 30 q6 4 12 0" stroke="#9FC4DB" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+            <text x="322" y="52" font-size="9" fill="#7FA8C4" font-style="italic" text-anchor="middle" font-family="Avenir Next,Segoe UI,sans-serif">mar</text>
+            <!-- serra -->
+            <g stroke="#D8CFB8" stroke-width="1.5" fill="none" stroke-dasharray="3 4">
+              <path d="M8 176 C52 158 78 168 112 132"/><path d="M8 202 C60 184 96 192 140 148"/>
+            </g>
+            <text x="14" y="196" font-size="7.5" fill="#B4A98C" font-family="Avenir Next,Segoe UI,sans-serif" letter-spacing="1">SERRA DE CAXEMIRIM</text>
+            <!-- rota -->
+            <path d="M34 262 L98 238 L170 150 L216 120 L280 96 L312 62" fill="none" stroke="#0E5FD8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M34 262 L98 238 L170 150 L216 120 L280 96 L312 62" fill="none" stroke="#fff" stroke-width="1.6" stroke-dasharray="1 11" stroke-linecap="round" opacity=".9"/>
+            <text x="52" y="252" font-size="14" font-weight="800" fill="#083A6B" transform="rotate(-20 52 252)" font-family="Futura,'Trebuchet MS',sans-serif">397</text>
+            <!-- paradas -->
+            <g>
+              <circle cx="34" cy="262" r="4.2" fill="#fff" stroke="#0A2A4A" stroke-width="1.6"/>
+              <circle cx="98" cy="238" r="4.2" fill="#fff" stroke="#0A2A4A" stroke-width="1.6"/>
+              <circle cx="216" cy="120" r="4.2" fill="#fff" stroke="#0A2A4A" stroke-width="1.6"/>
+              <circle cx="280" cy="96" r="4.2" fill="#fff" stroke="#0A2A4A" stroke-width="1.6"/>
+              <circle cx="312" cy="62" r="4.2" fill="#fff" stroke="#0A2A4A" stroke-width="1.6"/>
+            </g>
+            <circle id="stopPulse" cx="170" cy="150" r="8" fill="none" stroke="#FFB020" stroke-width="2"/>
+            <circle cx="170" cy="150" r="5.4" fill="#FFB020" stroke="#0A2A4A" stroke-width="2"/>
+            <!-- pessoas esperando -->
+            <g id="youDots" opacity="0">
+              <circle cx="179" cy="157" r="2.7" fill="#B96A00" stroke="#fff" stroke-width="1"/>
+              <text x="184" y="167" font-size="7" fill="#B96A00" font-weight="700" font-family="Avenir Next,Segoe UI,sans-serif">você</text>
+              <circle id="youDot2" cx="161" cy="159" r="2.7" fill="#B96A00" stroke="#fff" stroke-width="1" opacity="0"/>
+            </g>
+            <!-- nomes das paradas -->
+            <g font-family="Avenir Next,Segoe UI,sans-serif" fill="#5F6E7E">
+              <text x="8" y="282" font-size="8">depósito do caxemirim</text>
+              <text x="98" y="224" font-size="8.5" text-anchor="middle">viaduto do sapo</text>
+              <text x="170" y="131" font-size="10.5" font-weight="800" fill="#182430" text-anchor="middle" letter-spacing="-.2">Ladeira das Palmeiras</text>
+              <text x="222" y="140" font-size="8.5" text-anchor="middle">mercado da pedra</text>
+              <text x="280" y="114" font-size="8.5" text-anchor="middle">praça das gaivotas</text>
+              <text x="316" y="84" font-size="8.5" text-anchor="end">terminal do barro</text>
+            </g>
+            <!-- norte + escala -->
+            <g stroke="#8A94A0" fill="none" stroke-width="1.3">
+              <circle cx="22" cy="24" r="8"/>
+              <path d="M22 29 V19 M19 22 L22 19 L25 22" stroke-linecap="round" stroke-linejoin="round"/>
+            </g>
+            <text x="22" y="45" font-size="7" fill="#8A94A0" text-anchor="middle" font-family="Avenir Next,Segoe UI,sans-serif">N</text>
+            <path d="M22 290 H62 M22 287 V293 M62 287 V293" stroke="#8A94A0" stroke-width="1.3"/>
+            <text x="42" y="284" font-size="7" fill="#8A94A0" text-anchor="middle" font-family="Avenir Next,Segoe UI,sans-serif">150 m</text>
+            <!-- ônibus 2807 (fundo) -->
+            <g id="bus2" opacity="0">
+              <ellipse id="halo2" cx="0" cy="0" rx="26" ry="10" fill="#8AA2B8" opacity=".3" filter="url(#soft)"/>
+              <g transform="scale(.88)">
+                <rect x="-7.5" y="-11" width="15" height="22" rx="3.5" fill="#55708C" stroke="#3B5266" stroke-width="1.2"/>
+                <rect x="-5.5" y="-10" width="11" height="4" rx="2" fill="#DCE6EF" opacity=".9"/>
+                <rect x="-7.5" y="-3.5" width="15" height="7" fill="#F0F4F8"/>
+                <text x="0" y="1.6" text-anchor="middle" font-size="4.2" font-weight="700" fill="#2C3E4F" font-family="Futura,'Trebuchet MS',sans-serif">2807</text>
+              </g>
+            </g>
+            <!-- ônibus 2541 (frente) -->
+            <g id="bus1" opacity="0">
+              <ellipse id="halo1" cx="0" cy="0" rx="30" ry="12" fill="#FFB020" opacity=".32" filter="url(#soft)"/>
+              <rect x="-7.5" y="-11" width="15" height="22" rx="3.5" fill="#0E5FD8" stroke="#083A6B" stroke-width="1.2"/>
+              <rect x="-5.5" y="-10" width="11" height="4" rx="2" fill="#DCEBFF" opacity=".9"/>
+              <rect x="-7.5" y="-3.5" width="15" height="7" fill="#FFF8EA"/>
+              <text x="0" y="1.8" text-anchor="middle" font-size="5" font-weight="800" fill="#083A6B" font-family="Futura,'Trebuchet MS',sans-serif">397</text>
+            </g>
+          </svg>
+          <div class="gpsline"><span id="gpsLine">gps 2541 · -22.94102 -43.20371 · ±16 m</span><span>replay de GPS real</span></div>
+          <div class="legend">
+            <span><b class="lg1"></b>2541</span>
+            <span><b class="lg2"></b>2807</span>
+            <span><b class="lg3"></b>janela de chegada</span>
+            <span><b class="lg4"></b>sua parada</span>
+          </div>
+        </div>
+
+        <div class="actionzone">
+          <button class="waitbtn" id="waitBtn">
+            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><circle cx="10" cy="6" r="3.4" fill="currentColor"/><path d="M3.5 17c.8-3.6 3.4-5.4 6.5-5.4s5.7 1.8 6.5 5.4" fill="currentColor"/></svg>
+            <span id="waitLbl">estou aqui na parada</span>
+          </button>
+          <div class="receipt" id="receipt" hidden>
+            <div class="rhead"><span>aviso de espera · <b>397</b></span><span id="rcTime">17:41:00</span></div>
+            <div class="rbody">Ladeira das Palmeiras — o motorista <b>2541</b> vê essa espera na cabine.</div>
+            <div class="barcode" aria-hidden="true"></div>
+            <div class="rhead" style="margin:4px 0 0"><span id="rcNum">nº 000137</span><span>partiu · bilhete de espera</span></div>
+          </div>
+          <div class="waiters" id="waitersLine">ninguém avisou ainda — seja a primeira pessoa que o busão vê.</div>
+        </div>
+
+        <div class="aicard" id="aiCard" hidden>
+          <span class="aiskip" id="aiSkipTxt">responde quando poder</span>
+          <div class="aihead"><span class="aidot"></span> IA de bordo · 5 segundos, só você responde</div>
+          <div class="aiq" id="aiQ">o 397 parou pra você?</div>
+          <div class="aibtns">
+            <button class="ab-sim" id="aiB1">parou</button>
+            <button class="ab-nao" id="aiB2">não parou</button>
+            <button class="ab-dep" id="aiB3">depois</button>
+          </div>
+          <div class="aifb" id="aiFb"></div>
+        </div>
+
+        <div class="endcard" id="endCard" hidden>
+          <div class="ghost397" aria-hidden="true">397</div>
+          <div class="klabel">fim do replay</div>
+          <h3>o laço fechou</h3>
+          <p id="endBody">você tocou “estou aqui” → a cabine do 2541 viu → a IA gastou 5 segundos → a mesa da cidade decidiu.</p>
+          <p class="soundline">o som do Partiu, em palavras: um “chegou” baixinho, sem apito. ônibus é coisa séria.</p>
+          <button id="againBtn">
+            <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M15.6 5.4A6.6 6.6 0 1 0 17.2 10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M15.9 1.9v3.6h-3.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            repetir replay
+          </button>
+        </div>
+
+        <div class="card">
+          <div class="feedhead"><span class="klabel">o que a cidade está dizendo</span><span class="feedsim">tudo simulado</span></div>
+          <ul class="feed" id="feed"></ul>
+        </div>
+        <p class="simnote">dados: replay de trajetos de GPS reais, acelerados 12×. a linha 397 e as paradas são fictícias.<br>o relógio é sempre <b>horário simulado</b> — honestidade é pra sempre.</p>
+      </section>
+
+      <!-- ============ MOTORISTA ============ -->
+      <section class="view" id="view-driver">
+        <div class="dhead">
+          <div class="dkicker">cabine · veículo 2541</div>
+          <div class="dbig">397</div>
+          <div class="dsub">Depósito do Caxemirim → Terminal do Barro</div>
+        </div>
+        <div class="dseg">agora: <b id="dSeg">serra de caxemirim</b> · <span id="dSpeed">22 km/h</span> · horário simulado</div>
+
+        <div class="dnow">
+          <div class="klabel">próxima parada</div>
+          <div class="dnowname" id="dNext">Ladeira das Palmeiras</div>
+          <div class="dnowrow">
+            <div class="drange"><small>janela de chegada</small><span id="dRange">4–8 min</span></div>
+            <div class="dwait">
+              <b id="dWait">0</b>
+              <span>esperando aqui</span>
+              <div class="ddots" id="dDots"></div>
+            </div>
+          </div>
+          <div class="dwaitnote">contagem: quem tocou “estou aqui” pelo Partiu antes de você chegar. zero também vale: porta fechada sem drama.</div>
+        </div>
+
+        <ul class="dlist">
+          <li class="hot" id="dRow0"><span class="dlab">Ladeira das Palmeiras<small>próxima · ~4 min</small></span><b id="dW0">0</b></li>
+          <li><span class="dlab">Mercado da Pedra<small>~7 min</small></span><b>0</b></li>
+          <li><span class="dlab">Praça das Gaivotas<small>~10 min</small></span><b>1</b></li>
+          <li><span class="dlab">Terminal do Barro<small>~14 min</small></span><b>3</b></li>
+        </ul>
+
+        <div class="dbanner" id="dBanner" hidden>chegamos — <span id="dBannerN">2</span> estavam esperando</div>
+        <p class="simnote dark">contagem ao vivo do replay · a IA não manda mensagem na cabine, só conta.</p>
+      </section>
+
+      <!-- ============ MESA DA CIDADE ============ -->
+      <section class="view" id="view-city">
+        <div class="cead">
+          <div>
+            <div class="dkicker">mesa da cidade · turno da tarde</div>
+            <div class="klabel" style="margin-top:4px">o que a IA achou</div>
+          </div>
+          <div class="cstats">
+            <span><b>142</b>esperas hoje</span>
+            <span><b>31</b>flags</span>
+            <span><b>12</b>avisos no ar</span>
+          </div>
+        </div>
+
+        <div class="flag" id="flagLive" hidden>
+          <div class="flaghead">
+            <span class="flagid">flag #0148</span>
+            <span class="flagtime" id="flagTime">17:45:20</span>
+            <span class="chip" id="flagStatus" style="background:var(--amber-t);color:var(--amber-ink)">pendente</span>
+          </div>
+          <p class="flagbody"><b>397 · 2541</b> não parou em <b>Ladeira das Palmeiras</b> — relato via pergunta da IA (5 s de resposta).
+            <small>confiança: média · 1 relato · 2 pessoas estavam avisando espera na parada</small></p>
+          <div class="flagq">o que dizer pro público?</div>
+          <label class="opt"><input type="radio" name="notice" value="none">
+            <span class="optc">não publicar nada<span class="optprev">“a cidade fica quieta. isso também é uma decisão — e fica registrada.”</span></span>
+          </label>
+          <label class="opt"><input type="radio" name="notice" value="short">
+            <span class="optc">aviso curto<span class="optprev">“397: pode não parar na Ladeira das Palmeiras nas próximas horas.”</span></span>
+          </label>
+          <label class="opt"><input type="radio" name="notice" value="alt" checked>
+            <span class="optc">aviso com alternativa<span class="optprev">“397: pode não parar na Ladeira das Palmeiras. parada útil: Viaduto do Sapo, a ~300 m.”</span></span>
+          </label>
+          <button class="pubbtn" id="pubBtn" disabled>publicar decisão</button>
+          <p class="optnote" id="optNote">escolha o tom do que a cidade vai dizer — você decide, a IA só aponta.</p>
+        </div>
+
+        <div class="flag done">
+          <div class="flaghead">
+            <span class="flagid">flag #0141</span><span class="flagtime">17:31</span>
+            <span class="chip ok">aviso publicado</span>
+          </div>
+          <p class="flagbody"><b>465</b> engavetado 9 min no Viaduto do Sapo · 6 relatos · confiança alta.
+            <small>aviso saiu às 17:33 e virou às 17:36. tempo total de silêncio público: 5 min.</small></p>
+        </div>
+        <div class="flag done">
+          <div class="flaghead">
+            <span class="flagid">flag #0145</span><span class="flagtime">17:38</span>
+            <span class="chip dim">sem ação</span>
+          </div>
+          <p class="flagbody"><b>397</b>: dois ônibus no mesmo ponto (duplo) · 3 relatos · resolveu sozinho em 4 min.
+            <small>registrado, sem aviso. a cidade não precisa de tudo — precisa do que importa.</small></p>
+        </div>
+
+        <div class="klabel" style="margin:14px 0 8px">esperas agora (via Partiu)</div>
+        <div class="waittable">
+          <div>Ladeira das Palmeiras <b id="cW">0</b></div>
+          <div>Mercado da Pedra <b class="zero">0</b></div>
+          <div>Praça das Gaivotas <b>1</b></div>
+          <div>Terminal do Barro <b>3</b></div>
+        </div>
+
+        <div class="ctip"><b>A regra da mesa:</b> a IA nunca publica sozinha. ela acha, pesa e pergunta; quem decide o que o público ouve é gente, com nome e turno.</div>
+        <p class="simnote" style="margin-top:12px">replay do turno · 17:41–17:58 · decisões aqui mudam a aba passageiro na hora.</p>
+      </section>
+
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"><span class="tt" id="toastTag"></span><span id="toastMsg"></span></div>
+  </div>
+
+  <p class="stage-cap">Partiu — simulação completa · GPS real em replay 12× · relógio sempre “horário simulado” · uma por rodada: o laço</p>
+</div>
+
+<noscript><p style="text-align:center;padding:20px">o Partiu precisa de JavaScript pra mover o busão.</p></noscript>
+
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id);};
+
+/* ---------- relogio / replay ---------- */
+var S = 17*3600 + 41*60;            // 17:41:00 simulado
+var SPEED = 12;
+var EV = { nudge:S+110, second:S+150, arrive1:S+220, depart1:S+250, ai1:S+262,
+           arrive2:S+810, ai2:S+852, end:S+960 };
+
+var simT = S, lastNow = null, raf = null;
+var fired = {};
+var st;
+
+function fmt(t){ t=Math.floor(t); var h=Math.floor(t/3600)%24, m=Math.floor(t/60)%60, s=t%60;
+  return [h,m,s].map(function(n){return (n<10?"0":"")+n;}).join(":"); }
+
+/* ---------- rota ---------- */
+var PTS=[[34,262],[98,238],[170,150],[216,120],[280,96],[312,62]];
+function segPos(i,j,t,a,b){
+  var f=Math.min(1,Math.max(0,(t-a)/(b-a)));
+  var x1=PTS[i][0],y1=PTS[i][1],x2=PTS[j][0],y2=PTS[j][1];
+  return { x:x1+(x2-x1)*f, y:y1+(y2-y1)*f, a:Math.atan2(y2-y1,x2-x1)*180/Math.PI+90 };
+}
+function bus1Pos(t){
+  var d=t-S;
+  if(d<0||d>520) return null;
+  if(d<220)  return merge(segPos(1,2,d,0,220),  {rem:6.2*(1-d/220)});
+  if(d<250)  return {x:PTS[2][0],y:PTS[2][1],a:segPos(1,2,220,0,220).a,rem:0,dwell:true};
+  if(d<310)  return merge(segPos(2,3,d,250,310),{rem:.9});
+  if(d<370)  return merge(segPos(3,4,d,310,370),{rem:1.8});
+  if(d<445)  return merge(segPos(4,5,d,370,445),{rem:2.7,fade:(d-370)/75});
+  return null;
+}
+function bus2Pos(t){
+  var d=t-S;
+  if(d<300||d>1000) return null;
+  if(d<500)  return merge(segPos(0,1,d,300,500),{rem:13*(1-(d-300)/510)});
+  if(d<810)  return merge(segPos(1,2,d,500,810),{rem:13*(810-d)/810});
+  if(d<840)  return {x:PTS[2][0],y:PTS[2][1],a:segPos(1,2,810,500,810).a,rem:0,dwell:true};
+  if(d<920)  return merge(segPos(2,3,d,840,920),{rem:1});
+  return {x:PTS[3][0],y:PTS[3][1],a:segPos(2,3,920,840,920).a,rem:1,fade:1-(d-920)/80};
+}
+function merge(p,o){ o=o||{}; o.x=p.x; o.y=p.y; o.a=p.a; return o; }
+function rem1(t){ var d=t-S; if(d<0||d>250) return null; return d<220? 6.2*(1-d/220) : 0; }
+function rem2(t){ var d=t-S; if(d<840) return d<810? 13*(810-d)/810 : 0; return null; }
+
+/* ---------- estado ---------- */
+function freshState(){
+  return { pressed:false, waiters:0, phase:"b1", aiAnswered:false, aiSkipped:false,
+           flagCreated:false, notice:null, ended:false, aiOpen:false };
+}
+
+/* ---------- feed ---------- */
+var feedEl = $("feed");
+function feed(tag, cls, text, time, liCls){
+  var li=document.createElement("li");
+  if(liCls) li.className=liCls;
+  li.innerHTML='<span class="ft">'+(time||fmt(simT))+'</span><span class="fk '+cls+'">'+tag+'</span><span class="fx">'+text+'</span>';
+  feedEl.prepend(li);
+}
+function seedFeed(){
+  feedEl.innerHTML="";
+  feed("cidade","fk-cid","23 pessoas já avisaram espera no 397 hoje.","17:39");
+  feed("465","fk-lin","engavetado 9 min no Viaduto do Sapo. liberou, segue normal.","17:31");
+  feed("VLT","fk-vlt","operação normal, linhas 1 e 2.","17:24");
+}
+
+/* ---------- toast ---------- */
+var toastT=null;
+function toast(tag,msg){
+  $("toastTag").textContent = tag? tag+" · " : "";
+  $("toastMsg").textContent = msg;
+  var el=$("toast"); el.classList.add("on");
+  clearTimeout(toastT); toastT=setTimeout(function(){el.classList.remove("on");},2600);
+}
+
+/* ---------- papéis ---------- */
+function setRole(r){
+  var map={pass:"view-pass",driver:"view-driver",city:"view-city"};
+  document.querySelectorAll(".view").forEach(function(v){v.classList.remove("on");});
+  $(map[r]).classList.add("on");
+  document.querySelectorAll(".roles button").forEach(function(b){b.classList.toggle("on",b.dataset.role===r);});
+  $("main").scrollTop=0;
+}
+document.querySelectorAll(".roles button").forEach(function(b){
+  b.addEventListener("click",function(){ setRole(b.dataset.role); });
+});
+
+/* ---------- espera: estou aqui ---------- */
+var waitBtn=$("waitBtn"), waitLbl=$("waitLbl");
+var ICON_PERSON='<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><circle cx="10" cy="6" r="3.4" fill="currentColor"/><path d="M3.5 17c.8-3.6 3.4-5.4 6.5-5.4s5.7 1.8 6.5 5.4" fill="currentColor"/></svg>';
+var ICON_CHECK='<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M3.5 10.5l4 4 9-9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function waitersUI(){
+  var n=st.waiters;
+  $("dWait").textContent=n; $("dW0").textContent=n; $("cW").textContent=n;
+  var dots=""; for(var i=0;i<n;i++) dots+="<i></i>";
+  $("dDots").innerHTML=dots;
+  $("cW").className = n===0? "zero":"";
+  var wl=$("waitersLine");
+  if(st.phase==="done"){ wl.textContent="seu aviso foi pro 2541. o 2807 é outro jogo."; wl.className="waiters"; }
+  else if(n===2){ wl.textContent="2 pessoas esperando aqui. o 2541 já sabe."; wl.className="waiters hot"; }
+  else if(n===1){ wl.textContent="1 pessoa esperando aqui (você). o 2541 já sabe."; wl.className="waiters hot"; }
+  else if(st.nudged){ wl.textContent="todo mundo espera à toa — um toque avisa o busão."; wl.className="waiters"; }
+  else { wl.textContent="ninguém avisou ainda — seja a primeira pessoa que o busão vê."; wl.className="waiters"; }
+  $("youDots").setAttribute("opacity", n>0? "1":"0");
+  $("youDot2").setAttribute("opacity", n>1? "1":"0");
+  $("stopPulse").classList.toggle("on", n>0 && st.phase!=="done");
+}
+waitBtn.addEventListener("click",function(){
+  if(st.pressed || st.phase==="done" || st.ended) return;
+  st.pressed=true; st.waiters=1; st.nudged=false;
+  waitBtn.classList.remove("nudge");
+  waitBtn.classList.add("sent");
+  waitBtn.innerHTML=ICON_CHECK+'<span>aviso dado — o 2541 pode ver você</span>';
+  waitBtn.disabled=true;
+  $("rcTime").textContent=fmt(simT);
+  $("rcNum").textContent="nº "+String(1000+Math.floor(Math.random()*8999));
+  $("receipt").hidden=false;
+  feed("397","fk-lin","você avisou a parada. o 2541 vê você chegar antes de você.");
+  toast("aviso","dado pro 2541 — ele já sabe que tem gente na ladeira");
+  waitersUI();
+});
+
+/* ---------- IA ---------- */
+var aiCard=$("aiCard");
+function askAI(n){
+  st.aiOpen=true;
+  $("aiQ").textContent = (n===2)? "e o 2807: parou pra você?" : "o 397 parou pra você?";
+  aiCard.hidden=false;
+  requestAnimationFrame(function(){ aiCard.classList.add("show"); });
+  aiCard.scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+function closeAI(ms){
+  setTimeout(function(){
+    aiCard.classList.remove("show"); st.aiOpen=false;
+    setTimeout(function(){ aiCard.hidden=true; },350);
+  }, ms);
+}
+function aiFb(txt){ var f=$("aiFb"); f.textContent=txt; f.classList.add("on"); }
+$("aiB1").addEventListener("click",function(){
+  if(st.aiAnswered) return;
+  st.aiAnswered=true;
+  aiFb("anotado. uma parada confirmada vale ouro — calibrou a janela do próximo.");
+  feed("IA","fk-ia","parada confirmada pelo passageiro em 5 s. janela calibrada.");
+  toast("IA","tá, obrigado. isso vale ouro.");
+  closeAI(2600);
+});
+$("aiB2").addEventListener("click",function(){
+  if(st.aiAnswered) return;
+  st.aiAnswered=true; st.flagCreated=true;
+  aiFb("recebido, sem drama: a mesa da cidade revisa e decide o que contar pra gente.");
+  feed("IA","fk-ia","flag #0148 → mesa da cidade (resposta da pergunta de 5 s).");
+  $("flagTime").textContent=fmt(simT);
+  $("flagLive").hidden=false;
+  $("cityBadge").hidden=false;
+  toast("flag","#0148 na mesa da cidade — dá uma olhada na aba dela");
+  closeAI(2600);
+});
+$("aiB3").addEventListener("click",function(){
+  st.aiSkipped=true;
+  aiFb("ok — quando quiser, a pergunta te espera.");
+  closeAI(1800);
+});
+
+/* ---------- mesa da cidade ---------- */
+var pubBtn=$("pubBtn");
+document.querySelectorAll('input[name="notice"]').forEach(function(r){
+  r.addEventListener("change",function(){
+    if(st.notice) return;
+    pubBtn.disabled=false;
+    var map={none:"o silêncio também é publicado — registrado como decisão.",
+             short:"o público ouve o essencial, só o essencial.",
+             alt:"o público ouve o essencial + pra onde ir. é o que a gente recomenda."};
+    $("optNote").textContent=map[r.value];
+  });
+});
+pubBtn.addEventListener("click",function(){
+  if(st.notice) return;
+  var v=document.querySelector('input[name="notice"]:checked').value;
+  st.notice=v;
+  var chip=$("flagStatus");
+  if(v==="none"){ chip.textContent="arquivada · sem aviso"; chip.style.background="#EEEBE1"; chip.style.color="var(--mut)"; }
+  else if(v==="short"){ chip.textContent="aviso curto no ar"; chip.style.background="var(--ok-t)"; chip.style.color="var(--ok)";
+    feed("cidade","fk-cid","“397: pode não parar na Ladeira das Palmeiras nas próximas horas.”",null,"notice");
+    toast("aviso","no ar pra quem acompanha o 397");
+  } else { chip.textContent="aviso no ar · c/ alternativa"; chip.style.background="var(--ok-t)"; chip.style.color="var(--ok)";
+    feed("cidade","fk-cid","“397: pode não parar na Ladeira das Palmeiras. parada útil: Viaduto do Sapo, a ~300 m.”",null,"notice");
+    toast("aviso","no ar com alternativa — Viaduto do Sapo a 300 m");
+  }
+  $("flagLive").classList.add("done");
+  $("optNote").textContent="decisão registrada às "+fmt(simT)+" — visível na aba passageiro.";
+  pubBtn.disabled=true;
+  document.querySelectorAll('input[name="notice"]').forEach(function(r){r.disabled=true;});
+  $("cityBadge").hidden=true;
+});
+
+/* ---------- eventos do replay ---------- */
+function doNudge(){
+  if(st.pressed) return;
+  st.nudged=true;
+  waitBtn.classList.add("nudge");
+  waitersUI();
+}
+function doSecond(){
+  if(!st.pressed) return;
+  st.waiters=2;
+  feed("397","fk-lin","outra pessoa avisou que está na sua parada. agora são 2.");
+  waitersUI();
+}
+function doArrive1(){
+  feed("397","fk-lin","2541 chegou na Ladeira das Palmeiras. porta abriu.");
+  toast("chegou","2541 no portão da Ladeira das Palmeiras");
+  $("dBannerN").textContent=st.waiters;
+  $("dBanner").hidden=false;
+}
+function doDepart1(){
+  st.phase="b2";
+  waitBtn.classList.remove("nudge");
+  waitBtn.disabled=true;
+  waitBtn.innerHTML = st.pressed
+    ? ICON_CHECK+'<span>aviso dado pro 2541 · o 2807 é outro jogo</span>'
+    : ICON_PERSON+'<span>você não avisou — o 2807 não sabe que você tá aqui</span>';
+  feed("397","fk-lin","2541 seguiu pro Mercado da Pedra. próximo: 2807.");
+  waitersUI();
+}
+function doArrive2(){
+  feed("397","fk-lin","2807 chegou na Ladeira das Palmeiras.");
+  toast("chegou","2807 no portão — fim de linha feliz");
+  st.phase="done";
+  waitersUI();
+}
+function doAI1(){ if(!st.aiAnswered && !st.aiSkipped) askAI(1); }
+function doAI2(){ if(!st.aiAnswered && st.aiSkipped) askAI(2); }
+function doEnd(){
+  st.ended=true;
+  var b;
+  if(st.pressed)
+    b="você tocou “estou aqui” → a cabine do 2541 viu "+st.waiters+" pessoa"+(st.waiters>1?"s":"")+" → a IA gastou 5 segundos → a mesa da cidade "
+      + (st.notice? "decidiu o que a cidade ia dizer." : "ainda pode decidir (a flag tá na aba dela).");
+  else
+    b="você nem tocou em “estou aqui” — e a rede ainda assim contou, perguntou, revisou e decidiu. é isso que roda invisível, todo dia.";
+  $("endBody").textContent=b;
+  $("endCard").hidden=false;
+  toast("fim","replay concluído — o laço fechou");
+  if(!$("view-pass").classList.contains("on")) $("cityBadge").hidden=true;
+  setTimeout(function(){ $("endCard").scrollIntoView({behavior:"smooth",block:"center"}); },200);
+}
+var EVENTS=[
+  {k:"nudge",  t:EV.nudge,  f:doNudge},
+  {k:"second", t:EV.second, f:doSecond},
+  {k:"arr1",   t:EV.arrive1,f:doArrive1},
+  {k:"dep1",   t:EV.depart1,f:doDepart1},
+  {k:"ai1",    t:EV.ai1,    f:doAI1},
+  {k:"arr2",   t:EV.arrive2,f:doArrive2},
+  {k:"ai2",    t:EV.ai2,    f:doAI2},
+  {k:"end",    t:EV.end,    f:doEnd}
+];
+
+/* ---------- desenho: ônibus ---------- */
+function drawBus(id,halo,p,maxRem,baseOp){
+  var g=$(id);
+  if(!p){ g.setAttribute("opacity","0"); return; }
+  var op=baseOp*(1-(p.fade||0));
+  g.setAttribute("opacity",op);
+  g.setAttribute("transform","translate("+p.x.toFixed(1)+" "+p.y.toFixed(1)+") rotate("+p.a.toFixed(1)+")");
+  var w=(p.dwell||p.rem===0)? 10 : 8+26*Math.min(1,Math.max(0,p.rem/maxRem));
+  var h=$("halo"+(id==="bus1"?"1":"2"));
+  h.setAttribute("rx",w.toFixed(1));
+  h.setAttribute("ry",(w*.42).toFixed(1));
+  h.setAttribute("opacity", p.dwell? "0":"0.32");
+}
+
+/* ---------- desenho: janela honesta ---------- */
+function win(rem,w){
+  var lo=Math.max(0,Math.floor(rem-w+0.02)), hi=Math.ceil(rem+w-0.02);
+  if(hi<lo) hi=lo;
+  if(hi===lo) hi=lo+1;
+  return [lo,hi];
+}
+function rangeText(rem,w){
+  var a=win(rem,w);
+  return a[0]+"–"+Math.min(a[1],12)+(a[1]>12?"+":"");
+}
+function updateRange(){
+  var r = (st.phase==="b1") ? rem1(simT) : rem2(simT);
+  var isB1 = st.phase==="b1";
+  var big=$("bigRange"), band=$("rBand"), tick=$("rTick"), btxt=$("bandTxt");
+  $("busTag").textContent = isB1? "ônibus 2541" : "ônibus 2807";
+  var stopChip=$("stopState");
+
+  if(r===null){ /* o ônibus seguiu pro terminal */
+    big.innerHTML="—<span class=\"unit\">&nbsp;</span>";
+    band.style.left="0%"; band.style.width="0%";
+    stopChip.textContent="seguiu"; stopChip.classList.remove("ok");
+    return;
+  }
+  if(r===0){
+    big.innerHTML="chegou"; big.classList.add("word");
+    band.classList.add("zero"); band.style.left="0%"; band.style.width="3%";
+    tick.style.left="1.5%";
+    btxt.textContent="banda zero — a melhor previsão existe";
+    btxt.classList.add("tight");
+    stopChip.textContent="no portão"; stopChip.classList.add("ok");
+    $("nextLine").style.visibility="hidden";
+    return;
+  }
+  big.classList.remove("word");
+  var w = isB1? 0.3+1.35*(r/6.2) : 0.6+1.5*(r/13);
+  var a=win(r,w);
+  big.innerHTML=a[0]+"–"+Math.min(a[1],12)+(a[1]>12?"+":"")+"<span class=\"unit\">min</span>";
+  band.classList.remove("zero");
+  var left=Math.min(100, (a[0]/12)*100), width=Math.min(100-left, ((Math.min(a[1],12)-a[0])/12)*100);
+  band.style.left=left+"%"; band.style.width=Math.max(2,width)+"%";
+  tick.style.left=Math.min(98,(r/12)*100)+"%";
+  var pm=Math.round(w);
+  if(isB1){
+    btxt.textContent = r>4 ? "banda ±"+pm+" min · ladeira, sinal oscila"
+      : r>2 ? "banda fechando · ±"+pm+" min"
+      : "banda quase zero · ele aparece no fim da ladeira";
+    btxt.classList.toggle("tight", r<=2);
+    stopChip.textContent="chegando"; stopChip.classList.remove("ok");
+  } else {
+    btxt.textContent = r>8 ? "banda larga · ele ainda tá longe" : "banda fechando · ±"+pm+" min";
+    btxt.classList.toggle("tight", r<=8);
+    stopChip.textContent="2807 a caminho"; stopChip.classList.remove("ok");
+  }
+  $("nextLine").style.visibility="visible";
+  if(isB1){
+    var r2=rem2(simT);
+    if(r2!==null && r2>0) $("nextRange").textContent=rangeText(r2,0.6+1.5*(r2/13));
+  } else {
+    $("nextLine").innerHTML="e depois: <b>3102</b> · <span id='nextRange'>12–16 min</span> · banda larga (ele ainda tá longe)";
+  }
+}
+
+/* ---------- gps fictício honesto ---------- */
+function updateGps(){
+  var p = (st.phase==="b1") ? bus1Pos(simT) : bus2Pos(simT);
+  if(!p){
+    $("gpsLine").textContent = (st.phase==="b1")
+      ? "gps 2541 · seguiu pro terminal · fora do campo"
+      : "gps 2807 · subindo a serra · entra no mapa em instantes";
+    return;
+  }
+  var lat=(-22.94102-(p.y-150)/300*0.006 + Math.sin(simT*0.7)*0.00003);
+  var lng=(-43.20371+(p.x-170)/340*0.007 + Math.cos(simT*0.6)*0.00003);
+  $("gpsLine").textContent="gps "+(st.phase==="b1"?"2541":"2807")+" · "+lat.toFixed(5)+" "+lng.toFixed(5)+" · ±"+(4+Math.round(Math.random()*8))+" m";
+}
+
+/* ---------- cabine ---------- */
+function updateDriver(){
+  var d=simT-S;
+  var b1=bus1Pos(simT);
+  $("dSpeed").textContent = (b1 && b1.rem>0 && !b1.dwell)? Math.round(16+14*Math.abs(Math.sin(d*0.11)))+" km/h" : "0 km/h";
+  var r1=rem1(simT), r2=rem2(simT);
+  var nr=$("dRange");
+  if(d<220) nr.textContent=rangeText(r1,0.3+1.35*(r1/6.2));
+  else if(d<250) nr.textContent="portão aberto";
+  else if(d<310) nr.textContent="no ponto";
+  else if(d<445) nr.textContent="—";
+  else nr.textContent="fim do replay";
+  var dn=$("dNext"), dw=$("dWait"), row=$("dRow0");
+  if(d<220){ dn.textContent="Ladeira das Palmeiras"; dw.textContent=st.waiters; row.classList.toggle("hot",st.waiters>0); }
+  else if(d<250){ dn.textContent="Ladeira das Palmeiras · portão"; dw.textContent=st.waiters; row.classList.add("hot"); }
+  else if(d<310){ dn.textContent="Mercado da Pedra"; dw.textContent="0"; row.classList.remove("hot"); }
+  else if(d<370){ dn.textContent="Praça das Gaivotas"; dw.textContent="1"; row.classList.remove("hot"); }
+  else if(d<445){ dn.textContent="Terminal do Barro"; dw.textContent="3"; row.classList.remove("hot"); }
+  else { dn.textContent="—"; dw.textContent="—"; row.classList.remove("hot"); }
+  if(d>=445) $("dSeg").textContent="terminal do barro";
+  else if(d>=310) $("dSeg").textContent="praça das gaivotas";
+  else $("dSeg").textContent="serra de caxemirim";
+}
+
+/* ---------- laço principal ---------- */
+function tick(now){
+  if(lastNow===null) lastNow=now;
+  var dt=Math.min(0.1,(now-lastNow)/1000); lastNow=now;
+  if(!st.ended) simT+=dt*SPEED;
+  $("simClock").textContent=fmt(Math.min(simT,S+2400));
+  for(var i=0;i<EVENTS.length;i++){
+    var e=EVENTS[i];
+    if(!fired[e.k] && simT>=e.t){ fired[e.k]=1; e.f(); }
+  }
+  drawBus("bus1","halo1",bus1Pos(simT),6.2,1);
+  drawBus("bus2","halo2",bus2Pos(simT),13,0.65);
+  updateRange();
+  updateGps();
+  updateDriver();
+  if(!st.ended && simT>EV.depart1+8) $("dBanner").hidden=true;
+  raf=requestAnimationFrame(tick);
+}
+
+/* ---------- reset ---------- */
+function resetAll(){
+  cancelAnimationFrame(raf);
+  st=freshState(); fired={}; simT=S; lastNow=null;
+  seedFeed();
+  $("aiCard").classList.remove("show"); $("aiCard").hidden=true; $("aiFb").classList.remove("on");
+  $("receipt").hidden=true;
+  waitBtn.disabled=false; waitBtn.classList.remove("sent","nudge");
+  waitBtn.innerHTML=ICON_PERSON+'<span id="waitLbl">estou aqui na parada</span>';
+  var chip=$("stopState"); chip.textContent="chegando"; chip.classList.remove("ok");
+  $("endCard").hidden=true;
+  $("flagLive").hidden=true; $("flagLive").classList.remove("done");
+  var fs=$("flagStatus"); fs.textContent="pendente"; fs.style.background="var(--amber-t)"; fs.style.color="var(--amber-ink)";
+  $("flagTime").textContent="17:45:20";
+  document.querySelectorAll('input[name="notice"]').forEach(function(r){r.disabled=false;});
+  document.querySelector('input[name="notice"][value="alt"]').checked=true;
+  pubBtn.disabled=true;
+  $("optNote").textContent="escolha o tom do que a cidade vai dizer — você decide, a IA só aponta.";
+  $("cityBadge").hidden=true;
+  $("dBanner").hidden=true;
+  $("nextLine").style.visibility="visible";
+  $("nextLine").innerHTML="depois: <b>2807</b> · <span id='nextRange'>11–15 min</span> · banda larga (ele ainda tá longe)";
+  $("bigRange").classList.remove("word");
+  waitersUI();
+  setRole("pass");
+  raf=requestAnimationFrame(tick);
+}
+
+/* ---------- boot ---------- */
+$("resetBtn").addEventListener("click",function(){ resetAll(); toast("replay","de novo — o 2541 volta a subir a ladeira"); });
+$("againBtn").addEventListener("click",function(){ resetAll(); });
+
+st=freshState();
+seedFeed();
+waitersUI();
+raf=requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

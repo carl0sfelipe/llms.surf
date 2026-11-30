@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Partiu — horário simulado</title>
+<style>
+:root{
+  --verde:#00A85A;
+  --verde-esc:#046B3A;
+  --verde-cla:#D8F5E6;
+  --verde-luz:#EFFBF4;
+  --preto:#0F130F;
+  --tinta:#1B211C;
+  --areia:#F7F3E8;
+  --branco:#FFFFFF;
+  --amarelo:#FFC73A;
+  --coral:#E4572E;
+  --cinza:#8C948C;
+  --linha:#E4DFCE;
+  --r:26px;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{
+  font-family:ui-rounded,"SF Pro Rounded","Hiragino Maru Gothic ProN","Quicksand","Nunito","Segoe UI Variable Display",system-ui,-apple-system,"Segoe UI",sans-serif;
+  background:var(--preto);
+  color:var(--tinta);
+  font-size:15px;
+  line-height:1.35;
+  -webkit-font-smoothing:antialiased;
+}
+body::before{
+  content:"";position:fixed;inset:0;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='34'%3E%3Cpath d='M0 17 Q8.5 3 17 17 T34 17' fill='none' stroke='%23046B3A' stroke-width='1.6'/%3E%3C/svg%3E"),
+    radial-gradient(120% 90% at 50% 0%,#123420 0%,#0F130F 70%);
+  opacity:.5;
+}
+.app{
+  position:relative;
+  max-width:430px;
+  margin:0 auto;
+  min-height:100dvh;
+  background:var(--areia);
+  display:flex;flex-direction:column;
+  overflow:hidden;
+}
+@media(min-width:480px){
+  body{padding:22px 0}
+  .app{min-height:0;height:min(900px,calc(100dvh - 44px));border-radius:42px;box-shadow:0 40px 90px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.06)}
+}
+
+/* ---------- topbar ---------- */
+.topbar{
+  flex:0 0 auto;padding:12px 16px 10px;
+  background:rgba(247,243,232,.92);
+  backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--linha);
+  display:flex;align-items:center;gap:10px;
+  z-index:20;
+}
+.marca{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:-.6px;font-size:19px}
+.marca svg{display:block}
+.marca em{font-style:normal;color:var(--verde)}
+.sim{
+  margin-left:auto;display:flex;align-items:center;gap:7px;
+  background:var(--preto);color:#fff;border-radius:999px;
+  padding:6px 8px 6px 10px;font-size:11.5px;font-weight:700;
+  border:none;cursor:pointer;font-family:inherit;
+}
+.sim b{font-variant-numeric:tabular-nums;letter-spacing:.2px}
+.sim i{width:7px;height:7px;border-radius:50%;background:var(--verde);box-shadow:0 0 0 3px rgba(0,168,90,.25);animation:pulsa 1.6s infinite}
+@keyframes pulsa{50%{opacity:.35}}
+.sim small{font-weight:600;color:#9fb3a5;letter-spacing:.1px}
+
+/* ---------- screens ---------- */
+.screens{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;padding:14px 14px 96px;scroll-behavior:smooth}
+.tela{display:none;flex-direction:column;gap:12px;animation:sobe .34s cubic-bezier(.2,.9,.3,1)}
+.tela.on{display:flex}
+@keyframes sobe{from{opacity:0;transform:translateY(10px)}}
+
+.card{
+  background:var(--branco);border-radius:var(--r);padding:16px;
+  box-shadow:0 2px 0 rgba(15,19,15,.05),0 14px 28px -22px rgba(15,19,15,.5);
+}
+.kicker{font-size:10.5px;font-weight:800;letter-spacing:1.3px;text-transform:uppercase;color:var(--cinza)}
+
+/* hero */
+.hero{background:var(--branco);position:relative;overflow:hidden}
+.hero::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Cpath d='M0 15 Q7.5 3 15 15 T30 15' fill='none' stroke='%23046B3A' stroke-width='1.4' opacity='.35'/%3E%3C/svg%3E");
+  opacity:.5;mix-blend-mode:multiply;
+}
+.linha{display:flex;align-items:center;gap:11px;position:relative;z-index:2}
+.num{
+  background:var(--preto);color:var(--amarelo);
+  font-weight:800;font-size:21px;letter-spacing:-.5px;
+  border-radius:14px;padding:5px 11px 6px;font-variant-numeric:tabular-nums;
+  box-shadow:inset 0 0 0 2px rgba(255,199,58,.28);
+}
+.dest{flex:1;min-width:0}
+.dest b{font-size:15px;font-weight:800;display:block;line-height:1.15}
+.dest span{font-size:11.5px;color:var(--cinza);font-weight:600}
+.chip{
+  font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;
+  border-radius:999px;padding:5px 9px;white-space:nowrap;
+}
+.chip.jae{background:var(--verde-cla);color:var(--verde-esc)}
+.chip.gps{background:var(--preto);color:#fff}
+
+.trilha{display:block;width:100%;height:auto;margin:6px -2px 0;position:relative;z-index:2}
+
+.eta{position:relative;z-index:2;text-align:center;margin-top:2px}
+.eta .range{font-size:46px;font-weight:800;letter-spacing:-2.5px;line-height:1;font-variant-numeric:tabular-nums}
+.eta .range small{font-size:16px;font-weight:800;letter-spacing:-.5px;margin-left:3px;color:var(--cinza)}
+.eta .lab{font-size:12.5px;color:var(--cinza);font-weight:600;margin-top:5px}
+.eta .lab b{color:var(--verde-esc)}
+.motivo{
+  margin-top:9px;font-size:11.5px;font-weight:700;color:#8a5b00;
+  background:#FFF3D0;border-radius:12px;padding:7px 10px;display:inline-block;
+}
+
+/* voz */
+.voz{padding:13px 15px;display:flex;gap:10px;align-items:center;background:var(--preto);border-radius:22px}
+.voz .glifo{
+  flex:0 0 auto;width:30px;height:30px;border-radius:50%;
+  background:var(--verde);display:grid;place-items:center;color:#fff;font-size:14px;font-weight:800;
+}
+.voz .bolha{font-size:13.5px;color:#fff;font-weight:600;line-height:1.3;transition:opacity .3s}
+.voz .bolha.dim{opacity:0}
+
+/* botões */
+.btn{
+  width:100%;border:none;cursor:pointer;font-family:inherit;font-weight:800;
+  border-radius:999px;padding:15px 18px;font-size:15.5px;letter-spacing:-.2px;
+  display:flex;align-items:center;justify-content:center;gap:9px;
+  transition:transform .12s,filter .12s,background .2s;
+}
+.btn:active{transform:scale(.97)}
+.btn-main{background:var(--verde);color:#fff;box-shadow:0 10px 22px -12px rgba(0,168,90,.9)}
+.btn-main.ok{background:var(--preto)}
+.btn-ghost{background:transparent;color:var(--verde-esc);box-shadow:inset 0 0 0 2px var(--verde-cla)}
+.btn-go{background:var(--preto);color:#fff}
+.btn-sm{padding:11px 15px;font-size:13px;width:auto}
+
+.espera-note{
+  margin-top:11px;background:var(--verde-luz);border-radius:16px;padding:11px 13px;
+  font-size:12.5px;font-weight:700;color:var(--verde-esc);display:flex;align-items:center;gap:9px;
+}
+.espera-note .relogio{font-variant-numeric:tabular-nums;font-size:19px;font-weight:800;letter-spacing:-.8px}
+
+.prox{margin-top:14px;padding-top:13px;border-top:1.5px dashed var(--linha)}
+.prox .kicker{margin-bottom:8px}
+.prox .fila{display:flex;align-items:center;gap:8px}
+.prox .fila .pessoas{display:flex;gap:3px}
+.prox .fila .pessoas svg{width:19px;height:19px;color:var(--verde-esc)}
+.prox .fila .n{font-weight:800;font-size:15px;margin-left:2px}
+.prox .fila .pediram{margin-left:auto;font-size:11px;font-weight:800;color:var(--coral);background:#FDECE5;border-radius:999px;padding:4px 9px}
+
+.ledger .lrow{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;font-weight:700;color:var(--cinza)}
+.ledger .lrow b{font-size:22px;color:var(--tinta);font-weight:800;letter-spacing:-.8px;font-variant-numeric:tabular-nums}
+.barra{height:11px;background:var(--linha);border-radius:999px;overflow:hidden;margin:9px 0 8px}
+.barra i{display:block;height:100%;background:linear-gradient(90deg,var(--verde),#5AD48F);border-radius:999px;transition:width .6s cubic-bezier(.2,.9,.3,1)}
+.ledger .lnote{font-size:11.5px;color:var(--cinza);font-weight:600}
+.ledger .lnote u{text-decoration:none;color:var(--verde-esc);font-weight:800}
+
+/* IA */
+.ia{background:var(--preto);color:#fff;position:relative;overflow:hidden}
+.ia::before{
+  content:"";position:absolute;width:150px;height:150px;border-radius:50%;
+  background:radial-gradient(circle,rgba(0,168,90,.55),transparent 65%);top:-60px;right:-50px;
+}
+.ia .kicker{color:#8fb79f;position:relative}
+.ia .q{font-size:20px;font-weight:800;letter-spacing:-.6px;line-height:1.2;margin:7px 0 3px;position:relative}
+.ia .sub{font-size:12px;color:#a9c2b2;font-weight:600;position:relative}
+.ia .btns{display:flex;gap:8px;margin-top:14px;position:relative}
+.ia .btns button{
+  flex:1;border:none;font-family:inherit;font-weight:800;font-size:13.5px;cursor:pointer;
+  border-radius:16px;padding:13px 8px;background:#242B25;color:#fff;transition:.15s;
+}
+.ia .btns button:active{transform:scale(.96)}
+.ia .btns button.sim{background:var(--verde)}
+.ia .btns button.nao{background:#3A2620;color:#FFC0AE}
+.ia .foot{margin-top:11px;font-size:10.5px;color:#7f9c8b;font-weight:700;letter-spacing:.3px;position:relative}
+.ia.valeu .q{font-size:17px}
+
+/* aviso da central */
+.aviso{
+  border-radius:22px;padding:14px 16px;background:var(--amarelo);
+  display:flex;gap:11px;align-items:flex-start;
+}
+.aviso .k{font-size:10px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#7a5c00}
+.aviso p{font-size:13px;font-weight:700;line-height:1.3;margin-top:3px;color:#3d2f00}
+.aviso .selo{margin-left:auto;font-size:9.5px;font-weight:800;color:#7a5c00;white-space:nowrap;padding-top:2px}
+
+/* catraca */
+.motor-head{display:flex;align-items:center;gap:10px}
+.motor-head .num{font-size:17px;padding:4px 9px 5px}
+.proxima{margin-top:14px;background:var(--verde-luz);border-radius:20px;padding:15px}
+.proxima .kicker{color:var(--verde-esc)}
+.proxima .big{font-size:32px;font-weight:800;letter-spacing:-1.6px;line-height:1.05;margin-top:2px}
+.proxima .big small{font-size:14px;letter-spacing:-.3px;color:var(--verde-esc)}
+.proxima .sub{font-size:12.5px;font-weight:700;color:var(--verde-esc);margin-top:3px}
+.stops{list-style:none;margin-top:6px}
+.stops li{
+  display:flex;align-items:center;gap:11px;padding:11px 2px;
+  border-bottom:1.5px solid var(--linha);font-size:13.5px;font-weight:700;
+}
+.stops li:last-child{border:none}
+.stops li .pin{width:11px;height:11px;border-radius:50%;background:var(--linha);flex:0 0 auto;box-shadow:0 0 0 3px var(--areia)}
+.stops li.next .pin{background:var(--verde);box-shadow:0 0 0 4px var(--verde-cla)}
+.stops li.next{color:var(--verde-esc)}
+.stops li .cnt{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:800;font-size:12.5px;background:var(--areia);border-radius:999px;padding:4px 10px}
+.stops li.next .cnt{background:var(--verde);color:#fff}
+.stops li .plus{font-size:10px;font-weight:800;color:var(--coral);margin-left:6px}
+.lot{display:flex;align-items:baseline;gap:8px;font-size:13px;font-weight:700;color:var(--cinza)}
+.lot b{font-size:26px;color:var(--tinta);font-weight:800;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.lot .txt{margin-left:auto;font-size:11.5px;font-weight:800;color:var(--verde-esc);text-align:right}
+
+/* central */
+.op-head{display:flex;align-items:center;gap:10px}
+.op-head .av{width:36px;height:36px;border-radius:13px;background:var(--preto);color:var(--amarelo);display:grid;place-items:center;font-weight:800;font-size:13px}
+.op-head .who b{font-size:14px;font-weight:800;display:block;line-height:1.1}
+.op-head .who span{font-size:11px;color:var(--cinza);font-weight:600}
+.op-head .fila{margin-left:auto;background:var(--coral);color:#fff;font-size:11px;font-weight:800;border-radius:999px;padding:5px 10px}
+.flag{border-radius:var(--r);padding:16px;background:var(--branco);box-shadow:0 2px 0 rgba(15,19,15,.05)}
+.flag+.flag{margin-top:12px}
+.flag .fhead{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+.flag .fhead .kicker{color:var(--coral)}
+.flag .fhead .conf{margin-left:auto;font-size:10.5px;font-weight:800;color:var(--cinza);font-variant-numeric:tabular-nums}
+.flag .ftitle{font-size:17px;font-weight:800;letter-spacing:-.5px;line-height:1.2}
+.flag .fev{font-size:12px;color:var(--cinza);font-weight:600;margin-top:7px;line-height:1.4}
+.flag label{display:block;font-size:10.5px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:var(--cinza);margin:13px 0 6px}
+.flag textarea{
+  width:100%;min-height:76px;resize:none;font-family:inherit;font-size:13px;font-weight:600;
+  color:var(--tinta);background:var(--areia);border:1.5px solid var(--linha);border-radius:16px;padding:11px 12px;line-height:1.4;
+}
+.flag textarea:focus{outline:none;border-color:var(--verde);background:#fff}
+.flag .fbtns{display:flex;gap:8px;margin-top:11px}
+.flag .fbtns .btn{flex:1}
+.flag .prev{margin-top:11px;border-left:3px solid var(--amarelo);padding:2px 0 2px 10px;font-size:12px;font-weight:700;color:#6b5300;line-height:1.35}
+.stamp{
+  display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:12px;border-top:1.5px dashed var(--linha);
+  font-size:11px;font-weight:800;color:var(--verde-esc);
+}
+.stamp .dot{width:8px;height:8px;border-radius:50%;background:var(--verde)}
+.stamp .ana{margin-left:auto;color:var(--cinza);font-weight:700}
+.log li{display:flex;gap:9px;padding:10px 0;border-bottom:1.5px solid var(--linha);font-size:12.5px;font-weight:600;line-height:1.35}
+.log li:last-child{border:none}
+.log li b{font-weight:800}
+.log li time{margin-left:auto;font-size:10.5px;color:var(--cinza);font-weight:800;white-space:nowrap;padding-top:1px}
+.vazio{font-size:12.5px;color:var(--cinza);font-weight:600;padding:8px 0}
+.rodape{text-align:center;font-size:10.5px;color:var(--cinza);font-weight:700;padding:4px 0 2px;letter-spacing:.2px}
+
+/* nav */
+.nav{
+  position:absolute;left:0;right:0;bottom:0;z-index:30;
+  display:flex;gap:4px;padding:9px 10px calc(11px + env(safe-area-inset-bottom));
+  background:rgba(247,243,232,.94);backdrop-filter:blur(16px);border-top:1px solid var(--linha);
+}
+.nav button{
+  position:relative;
+  flex:1;border:none;background:transparent;font-family:inherit;cursor:pointer;
+  border-radius:19px;padding:8px 4px 7px;display:flex;flex-direction:column;align-items:center;gap:3px;
+  font-size:10.5px;font-weight:800;letter-spacing:-.1px;color:var(--cinza);transition:.18s;
+}
+.nav button svg{width:23px;height:23px}
+.nav button.on{background:var(--preto);color:#fff}
+.nav button.on svg{color:var(--amarelo)}
+.nav button .bolha{
+  position:absolute;transform:translate(14px,-6px);min-width:16px;height:16px;border-radius:999px;
+  background:var(--coral);color:#fff;font-size:9.5px;font-weight:800;display:grid;place-items:center;padding:0 4px;
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-bus" viewBox="0 0 46 34">
+      <rect x="1.5" y="1.5" width="43" height="27" rx="8" fill="currentColor"/>
+      <rect x="6" y="5" width="34" height="10.5" rx="4" fill="#F7F3E8" opacity=".92"/>
+      <rect x="6" y="19" width="13" height="4.5" rx="2.2" fill="#F7F3E8" opacity=".55"/>
+      <rect x="27" y="19" width="13" height="4.5" rx="2.2" fill="#F7F3E8" opacity=".55"/>
+      <circle cx="12" cy="30.5" r="3.4" fill="#0F130F"/>
+      <circle cx="34" cy="30.5" r="3.4" fill="#0F130F"/>
+    </symbol>
+    <symbol id="i-pessoa" viewBox="0 0 24 24">
+      <circle cx="12" cy="7" r="4.3" fill="currentColor"/>
+      <path d="M3.6 21.5c0-4.6 3.8-8.3 8.4-8.3s8.4 3.7 8.4 8.3z" fill="currentColor"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="app">
+
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="marca">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+        <rect x="0" y="0" width="30" height="30" rx="10" fill="#00A85A"/>
+        <path d="M3 20.5c3.2 0 3.2-3.6 6.4-3.6s3.2 3.6 6.4 3.6 3.2-3.6 6.4-3.6 3.2 3.6 4.8 3.6" fill="none" stroke="#F7F3E8" stroke-width="2.4" stroke-linecap="round"/>
+        <rect x="9" y="5" width="12" height="9" rx="3.4" fill="#0F130F"/>
+        <circle cx="11.6" cy="14.6" r="1.5" fill="#0F130F"/><circle cx="18.4" cy="14.6" r="1.5" fill="#0F130F"/>
+      </svg>
+      Partiu
+    </div>
+    <button class="sim" id="btnSim" aria-label="pausar ou seguir o horário simulado">
+      <i></i><b id="relogio">18:42</b><small>horário simulado</small>
+    </button>
+  </header>
+
+  <!-- SCREENS -->
+  <main class="screens">
+
+    <!-- ============ PASSAGEIRO ============ -->
+    <section class="tela on" id="tela-partiu">
+
+      <div class="card hero">
+        <div class="linha">
+          <div class="num">397</div>
+          <div class="dest">
+            <b>Tijuca → Praça XV</b>
+            <span>via Rio Comprido</span>
+          </div>
+          <div class="chip jae">Jaé conectado</div>
+        </div>
+
+        <svg class="trilha" id="trilha" viewBox="0 0 328 140" aria-label="posição do ônibus na linha">
+          <defs>
+            <pattern id="calcadao" width="26" height="26" patternUnits="userSpaceOnUse">
+              <rect width="26" height="26" fill="#DFF6E9"/>
+              <path d="M0 13 Q6.5 1 13 13 T26 13" fill="none" stroke="#046B3A" stroke-width="2.2" opacity=".5"/>
+              <path d="M0 26 Q6.5 14 13 26 T26 26" fill="none" stroke="#046B3A" stroke-width="2.2" opacity=".5"/>
+            </pattern>
+          </defs>
+          <path id="ribCalm" fill="#00A85A"></path>
+          <path id="ribDoubt" fill="url(#calcadao)"></path>
+          <g id="paradas"></g>
+          <g id="voce"></g>
+          <use id="ghostA" href="#i-bus" width="46" height="34" opacity=".26" color="#046B3A"></use>
+          <use id="ghostB" href="#i-bus" width="46" height="34" opacity=".26" color="#046B3A"></use>
+          <use id="bus" href="#i-bus" width="46" height="34" color="#0F130F"></use>
+        </svg>
+
+        <div class="eta">
+          <div class="range"><span id="etaMin">4</span>–<span id="etaMax">11</span><small>min</small></div>
+          <div class="lab">faixa honesta · <b>8 em 10</b> vezes o ônibus chega aqui dentro</div>
+          <div class="motivo" id="motivo" hidden></div>
+        </div>
+      </div>
+
+      <div class="voz">
+        <div class="glifo">P</div>
+        <div class="bolha" id="voz">fica frio. ele tá sim.</div>
+      </div>
+
+      <div class="card">
+        <button class="btn btn-main" id="btnEspera">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M10 10.5V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M13 11V6.5a1.5 1.5 0 0 1 3 0V13"/><path d="M16 10V8a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-7 7h-1.5a7 7 0 0 1-7-7v-2.5A1.5 1.5 0 0 1 5 11"/></svg>
+          Tô esperando aqui
+        </button>
+        <div class="espera-note" id="esperaNote" hidden>
+          <span class="relogio" id="esperaTimer">0:00</span>
+          <span>você espera. o 397 já sabe — o motorista vê seu nome na parada.</span>
+        </div>
+
+        <div class="prox">
+          <div class="kicker">Sua parada · Largo do Machado</div>
+          <div class="fila">
+            <div class="pessoas" id="pessoas"></div>
+            <span class="n" id="nEsperando">6</span>
+            <span style="font-size:12px;color:var(--cinza);font-weight:700">esperando com você</span>
+            <span class="pediram" id="pediram">2 pediram</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="aviso" id="avisoCentral" hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7a5c00" stroke-width="2.3" stroke-linecap="round"><path d="M3 11h3l2-5 4 12 2-5h7"/></svg>
+        <div>
+          <div class="k">Aviso da central</div>
+          <p id="avisoTexto"></p>
+        </div>
+        <div class="selo" id="avisoHora"></div>
+      </div>
+
+      <div class="card ledger">
+        <div class="lrow"><span>acerto da faixa nesta linha</span><b id="ledgerNum">41/47</b></div>
+        <div class="barra"><i id="ledgerBar" style="width:87%"></i></div>
+        <div class="lnote">as <u id="ledgerErr">6</u> que erraram estão escritas na Central. nada some.</div>
+      </div>
+
+      <div class="card ia" id="cardIA" hidden>
+        <div class="kicker">◈ pergunta rápida · só você sabe</div>
+        <div class="q" id="iaQ">o 397 parou pra você?</div>
+        <div class="sub" id="iaSub">você é a única testemunha disso. o GPS não viu.</div>
+        <div class="btns">
+          <button id="iaSim">Parou</button>
+          <button id="iaNao" class="nao">Passou reto</button>
+        </div>
+        <div class="foot">UMA PERGUNTA. QUANDO MUDA O JOGO.</div>
+      </div>
+
+      <div class="rodape">Partiu · demonstrativo com dados simulados · GPS repetido</div>
+    </section>
+
+    <!-- ============ MOTORISTA ============ -->
+    <section class="tela" id="tela-catraca">
+      <div class="card">
+        <div class="motor-head">
+          <div class="num">397</div>
+          <div class="dest"><b>Tijuca → Praça XV</b><span id="motoHora">horário simulado 18:42</span></div>
+          <div class="chip gps">na via</div>
+        </div>
+
+        <div class="proxima">
+          <div class="kicker">Próxima parada</div>
+          <div class="big">Largo do Machado</div>
+          <div class="big"><small><span id="motoN">6</span> pessoas te esperando</small></div>
+          <div class="sub" id="motoSub">2 pediram parada pelo celular</div>
+        </div>
+
+        <button class="btn btn-main" id="btnParada" style="margin-top:12px">Parada confirmada</button>
+        <div class="espera-note" id="paradaOk" hidden>Feito. o Partiu avisa quem tá na calçada.</div>
+      </div>
+
+      <div class="card lot">
+        <div class="kicker" style="flex:1">Lotação</div>
+        <b id="lotNum">62%</b>
+        <div class="txt" id="lotTxt">ainda dá pra entrar de pé</div>
+      </div>
+      <div class="barra" style="margin-top:-4px"><i id="lotBar" style="width:62%"></i></div>
+
+      <div class="card">
+        <div class="kicker">Quem te espera daqui pra frente</div>
+        <ul class="stops" id="stops"></ul>
+      </div>
+
+      <div class="aviso" id="avisoMotorista" hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7a5c00" stroke-width="2.3" stroke-linecap="round"><path d="M3 11h3l2-5 4 12 2-5h7"/></svg>
+        <div><div class="k">Aviso da central</div><p id="avisoMTexto"></p></div>
+        <div class="selo" id="avisoMHora"></div>
+      </div>
+
+      <div class="rodape">Catraca · vista do motorista</div>
+    </section>
+
+    <!-- ============ OPERADOR ============ -->
+    <section class="tela" id="tela-central">
+      <div class="card op-head">
+        <div class="av">0417</div>
+        <div class="who"><b>D. Nogueira</b><span>Central SMTR · turno da tarde</span></div>
+        <div class="fila" id="filaCount">3 na fila</div>
+      </div>
+
+      <div class="kicker" style="padding:2px 4px">O que a IA marcou e você decide</div>
+      <div id="flags"></div>
+
+      <div class="card" style="margin-top:12px">
+        <div class="kicker" style="margin-bottom:4px">Decisões publicadas</div>
+        <ul class="log" id="log"></ul>
+      </div>
+
+      <div class="rodape">Central · o público só lê o que você escrever</div>
+    </section>
+
+  </main>
+
+  <!-- NAV -->
+  <nav class="nav">
+    <button class="on" data-tela="partiu">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="14" rx="4"/><path d="M4 10h16M8 21l1.5-3M16 21l-1.5-3"/></svg>
+      Partiu
+    </button>
+    <button data-tela="catraca">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>
+      Catraca
+    </button>
+    <button data-tela="central">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/></svg>
+      Central
+      <span class="bolha" id="navBolha">3</span>
+    </button>
+  </nav>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ================= estado ================= */
+var S = {
+  min: 4.2, max: 11.4,
+  simMin: 0, playing: true,
+  esperando: false, esperaDesde: 0,
+  honesty: {hit: 41, total: 47},
+  waiting: 6, requested: 2,
+  perguntou: false, respondeu: false,
+  motivo: "", motivosUsados: {},
+  lot: 62,
+  motivoHa: 0
+};
+
+var PARADAS = [
+  {nome:"Praça Saens Peña", n:0, passou:true},
+  {nome:"Rua Silva Xavier", n:0, passou:true},
+  {nome:"Rio Comprido", n:0, passou:true},
+  {nome:"Largo do Machado", n:6, pediram:2, next:true},
+  {nome:"Rua da Assembleia", n:3, pediram:0},
+  {nome:"Catete", n:4, pediram:1},
+  {nome:"Praça XV", n:0, pediram:0}
+];
+
+var FLAGS = [
+  {id:"f1", titulo:"397 furou a faixa 6 vezes seguidas", conf:78, estado:"fila",
+   ev:"22 relatos de “passou reto” no Largo do Machado, entre 17h e 18h30. 4 vieram de quem abre o Partiu todo dia.",
+   rascunho:"397: das 18h às 19h a faixa pode passar de 15 min por obra na Rua Silvado Macedo. A Central preferiu avisar antes a deixar todo mundo olhando pro nada.", hora:"", ana:"0417"},
+  {id:"f2", titulo:"T084 marcou lotação 94% sem alertar", conf:64, estado:"fila",
+   ev:"3 motoristas diferentes em 2 dias. Sensor de lotação com calibração vencida em 12/03 — pode estar superestimando.",
+   rascunho:"T084: até 20/06 a leitura de lotação pode estar inflada. Vamos recalibrar os sensores e, até lá, o número vem com asterisco.", hora:"", ana:"0417"},
+  {id:"f3", titulo:"GPS desaparece 40 min no terminal Tijuca", conf:41, estado:"fila",
+   ev:"4 ônibus sem sinal das 06h10 às 06h50. Pode ser falha de aparelho, não de veículo desaparecendo.",
+   rascunho:"", hora:"", ana:"0417"}
+];
+
+var VOZ = [
+  "fica frio. ele tá sim.",
+  "não te prometo hora. te prometo faixa.",
+  "faz sinal quando ele virar a esquina.",
+  "se lotar, eu aviso antes de você subir.",
+  "tem 3 pessoas na sua parada também.",
+  "erro faz parte. eu escreo o erro."
+];
+
+var MOTIVOS = [
+  "trânsito na Pres. Vargas",
+  "obra na Rua Silvado Macedo",
+  "porta parada no Catete",
+  "chuva na Saens Peña"
+];
+
+/* ================= helpers ================= */
+function $(id){ return document.getElementById(id); }
+function pad(n){ return (n<10?"0":"")+n; }
+function clockStr(){
+  var t = (18*60 + 42 + Math.floor(S.simMin/60)) % 1440;
+  return pad(Math.floor(t/60)) + ":" + pad(Math.floor(t%60));
+}
+
+/* ================= trilha (onda) ================= */
+var T = {x0:26, x1:302, y:90, w:276};
+var phase = 0;
+function P(m){ return Math.max(0, Math.min(1, 1 - m/16)); }
+function xAt(p){ return T.x0 + p*T.w; }
+/* a calma é o que o ônibus já passou com certeza.
+   a dúvida é a marola entre a posição mais tarde e a mais cedo possível. */
+function ampAt(x){
+  var xa = xAt(P(S.max)), xb = xAt(P(S.min));
+  if(x <= xa) return 3.4;
+  if(x >= xb) return 3.4;
+  var t = (x - xa) / Math.max(1, xb - xa);
+  return 3.4 + 21 * Math.sin(Math.PI * t);
+}
+function yAt(x){ return T.y + Math.sin((x+phase)*0.052)*ampAt(x); }
+function ribbon(x0,x1){
+  var d="", x;
+  for(x=x0; x<=x1; x+=3) d += (x===x0?"M":"L") + x.toFixed(1) + " " + yAt(x).toFixed(1) + " ";
+  for(x=x1; x>=x0; x-=3) d += "L" + x.toFixed(1) + " " + (yAt(x)+9).toFixed(1) + " ";
+  return d + "Z";
+}
+
+var paradasFixas = [
+  {x:112, nome:"Rio Comprido"},
+  {x:186, nome:"Largo do Machado"}
+];
+
+function desenhaTrilha(){
+  var xa = xAt(P(S.max));   // já passou, certeza
+  var xb = xAt(P(S.min));   // ainda não chegou, certeza
+  $("ribCalm").setAttribute("d", ribbon(T.x0, xa));
+  $("ribDoubt").setAttribute("d", ribbon(xa, xb));
+
+  var mid = (S.min + S.max)/2;
+  var bx = xAt(P(mid)), by = yAt(bx);
+  var b = $("bus");
+  b.setAttribute("x", (bx-23).toFixed(1));
+  b.setAttribute("y", (by-30).toFixed(1));
+
+  var ga = $("ghostA"), gb = $("ghostB");
+  ga.setAttribute("x",(xa-23).toFixed(1)); ga.setAttribute("y",(yAt(xa)-30).toFixed(1));
+  gb.setAttribute("x",(xb-23).toFixed(1)); gb.setAttribute("y",(yAt(xb)-30).toFixed(1));
+  var fantasma = (xb - xa) > 12 ? ".32" : "0";
+  ga.setAttribute("opacity", fantasma);
+  gb.setAttribute("opacity", fantasma);
+
+  // marcações de parada já ultrapassadas
+  var g = "";
+  paradasFixas.forEach(function(p){
+    if(p.x < xa - 26){
+      g += '<line x1="'+p.x+'" y1="50" x2="'+p.x+'" y2="64" stroke="#8C948C" stroke-width="3" stroke-linecap="round" opacity=".45"/>';
+      g += '<text x="'+p.x+'" y="43" text-anchor="middle" font-size="8.5" font-weight="700" fill="#8C948C" opacity=".85" font-family="inherit">'+p.nome+'</text>';
+    }
+  });
+  $("paradas").innerHTML = g;
+
+  // voce
+  var v = "";
+  v += '<line x1="'+T.x1+'" y1="48" x2="'+T.x1+'" y2="118" stroke="#0F130F" stroke-width="4" stroke-linecap="round"/>';
+  v += '<circle cx="'+T.x1+'" cy="44" r="5" fill="#00A85A" stroke="#F7F3E8" stroke-width="2.5"/>';
+  v += '<text x="'+T.x1+'" y="133" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0F130F" font-family="inherit" stroke="#FFFFFF" stroke-width="4" paint-order="stroke">você</text>';
+  v += '<use href="#i-pessoa" x="'+(T.x1-10)+'" y="8" width="20" height="20" color="#046B3A"/>';
+  $("voce").innerHTML = v;
+}
+
+/* ================= passageiro ================= */
+function renderETA(){
+  var mn = Math.max(0, S.min), mx = Math.max(0, S.max);
+  $("etaMin").textContent = mn < 1 ? "0" : Math.ceil(mn);
+  $("etaMax").textContent = Math.ceil(mx);
+  var m = $("motivo");
+  if(S.motivo){ m.hidden = false; m.textContent = "a faixa abriu: " + S.motivo; }
+  else m.hidden = true;
+}
+
+function renderPessoas(){
+  var h = "";
+  var n = Math.min(S.waiting, 8);
+  for(var i=0;i<n;i++) h += '<svg viewBox="0 0 24 24"><use href="#i-pessoa"/></svg>';
+  $("pessoas").innerHTML = h;
+  $("nEsperando").textContent = S.waiting;
+  $("pediram").textContent = S.requested + " pediram";
+  $("motoN").textContent = S.waiting;
+  $("motoSub").textContent = S.requested + " pediram parada pelo celular";
+}
+
+function renderLedger(){
+  var pct = Math.round(S.honesty.hit/S.honesty.total*100);
+  $("ledgerNum").textContent = S.honesty.hit + "/" + S.honesty.total;
+  $("ledgerBar").style.width = pct + "%";
+  $("ledgerErr").textContent = S.honesty.total - S.honesty.hit;
+}
+
+var btnEspera = $("btnEspera");
+btnEspera.addEventListener("click", function(){
+  if(S.esperando){
+    S.esperando = false; S.esperaDesde = 0;
+    btnEspera.classList.remove("ok");
+    btnEspera.innerHTML = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M10 10.5V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M13 11V6.5a1.5 1.5 0 0 1 3 0V13"/><path d="M16 10V8a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-7 7h-1.5a7 7 0 0 1-7-7v-2.5A1.5 1.5 0 0 1 5 11"/></svg> Tô esperando aqui';
+    $("esperaNote").hidden = true;
+    S.waiting = Math.max(0, S.waiting-1);
+    if(S.requested>0) S.requested--;
+    renderPessoas();
+    return;
+  }
+  S.esperando = true; S.esperaDesde = S.simMin;
+  btnEspera.classList.add("ok");
+  btnEspera.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6"/></svg> Tô esperando — pode vir';
+  $("esperaNote").hidden = false;
+  S.waiting++; S.requested++;
+  renderPessoas();
+  say("pronto. o motorista acabou de ver você.");
+});
+
+/* voz do app */
+var vozI = 0, vozEl = $("voz");
+function say(frase){
+  vozEl.classList.add("dim");
+  setTimeout(function(){ vozEl.textContent = "“" + frase + "”"; vozEl.classList.remove("dim"); }, 260);
+}
+setInterval(function(){
+  if(vozEl.dataset.travado === "1") return;
+  vozI = (vozI+1) % VOZ.length;
+  say(VOZ[vozI]);
+}, 6200);
+
+/* pergunta da IA */
+function abrePergunta(){
+  if(S.respondeu) return;
+  S.perguntou = true;
+  var c = $("cardIA");
+  c.hidden = false;
+  c.scrollIntoView({behavior:"smooth", block:"center"});
+  say("uma pergunta. só você sabe responder.");
+}
+function fechaPergunta(acertou){
+  S.respondeu = true;
+  S.honesty.total++;
+  if(acertou) S.honesty.hit++;
+  renderLedger();
+  var c = $("cardIA");
+  c.classList.add("valeu");
+  $("iaQ").textContent = acertou ? "valeu. entra na conta do acerto." : "anotado. isso vira faixa mais larga amanhã.";
+  $("iaSub").textContent = acertou
+    ? "sua resposta fecha a faixa de 47 palpites."
+    : "“passou reto” foi enviado pra Central com hora e parada.";
+  c.querySelector(".btns").hidden = true;
+  c.querySelector(".foot").textContent = "OBRIGADO. NÃO VOU PERGUNTAR DE NOVO HOJE.";
+  say(acertou ? "entrou. obrigado." : "vou cobrar isso da Central.");
+
+  if(!acertou){
+    FLAGS.unshift({
+      id:"f"+Date.now(), titulo:"397 passou reto no Largo do Machado", conf:88, estado:"fila",
+      ev:"1 relato novo, com hora exata, de quem estava na calçada. GPS não viu — a pessoa viu.",
+      rascunho:"397: no Largo do Machado, passageiro relata que o ônibus não parou às 18:5x. Vamos ouvir o motorista antes de dizer mais.", hora:"", ana:"0417"
+    });
+    renderFlags();
+    say("abriram um caso na Central com o seu relato.");
+  }
+}
+$("iaSim").addEventListener("click", function(){ fechaPergunta(true); });
+$("iaNao").addEventListener("click", function(){ fechaPergunta(false); });
+
+/* ================= catraca ================= */
+function renderStops(){
+  var h = "";
+  PARADAS.forEach(function(p){
+    h += '<li class="'+(p.next?"next":"")+'"><span class="pin"></span>'+p.nome+
+         '<span class="cnt">'+(p.n)+'</span>'+
+         (p.pediram ? '<span class="plus">+'+p.pediram+' app</span>' : '')+'</li>';
+  });
+  $("stops").innerHTML = h;
+}
+$("btnParada").addEventListener("click", function(){
+  $("paradaOk").hidden = false;
+  this.textContent = "Parada confirmada ✓";
+  say("para aí. alguém tá esperando.");
+});
+
+/* ================= central ================= */
+function renderFlags(){
+  var fila = FLAGS.filter(function(f){return f.estado==="fila";});
+  $("filaCount").textContent = fila.length + " na fila";
+  $("navBolha").textContent = fila.length;
+  $("navBolha").hidden = fila.length === 0;
+
+  var h = "";
+  FLAGS.forEach(function(f){
+    var pub = f.estado !== "fila";
+    h += '<div class="flag" data-id="'+f.id+'">'+
+      '<div class="fhead"><span class="kicker">⚑ a IA marcou</span><span class="conf">confiança '+f.conf+'%</span></div>'+
+      '<div class="ftitle">'+f.titulo+'</div>'+
+      '<div class="fev">'+f.ev+'</div>'+
+      (pub ? '' :
+        '<label for="txt-'+f.id+'">O que o público vai saber</label>'+
+        '<textarea id="txt-'+f.id+'" placeholder="escreva do jeito que o povo lê…">'+f.rascunho+'</textarea>'+
+        '<div class="prev" id="prev-'+f.id+'"></div>'+
+        '<div class="fbtns">'+
+          '<button class="btn btn-ghost btn-sm" data-act="investigar" data-id="'+f.id+'">Investigar</button>'+
+          '<button class="btn btn-go btn-sm" data-act="publicar" data-id="'+f.id+'">Publicar</button>'+
+        '</div>')+
+      (pub ? '<div class="prev">'+(f.rascunho ? 'o público leu: “'+f.rascunho+'”' : 'nada foi dito ao público ainda.')+'</div>'+
+             '<div class="stamp"><span class="dot"></span>'+f.estado.toUpperCase()+' ÀS '+f.hora+'<span class="ana">analista '+f.ana+'</span></div>' : '')+
+      '</div>';
+  });
+  $("flags").innerHTML = h;
+
+  FLAGS.forEach(function(f){
+    if(f.estado === "fila"){
+      var ta = $("txt-"+f.id), pv = $("prev-"+f.id);
+      if(ta) ta.addEventListener("input", function(){
+        pv.textContent = ta.value.trim() ? "como o passageiro vai ver: “" + ta.value.trim() + "”" : "";
+      });
+      if(ta) ta.dispatchEvent(new Event("input"));
+    }
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-act]"), function(b){
+    b.addEventListener("click", function(){
+      var id = b.getAttribute("data-id"), act = b.getAttribute("data-act");
+      var f = FLAGS.filter(function(x){return x.id===id;})[0];
+      if(!f) return;
+      if(act === "investigar"){
+        f.estado = "em análise"; f.hora = clockStr();
+        f.rascunho = ($("txt-"+id).value || "").trim();
+      } else {
+        var t = ($("txt-"+id).value || "").trim();
+        if(!t){ $("txt-"+id).focus(); $("txt-"+id).style.borderColor = "var(--coral)"; return; }
+        f.estado = "publicado"; f.hora = clockStr(); f.rascunho = t;
+        avisaTodoMundo(t);
+      }
+      renderFlags(); renderLog();
+    });
+  });
+}
+
+function renderLog(){
+  var feitos = FLAGS.filter(function(f){return f.estado!=="fila";});
+  if(!feitos.length){ $("log").innerHTML = '<div class="vazio">nada publicado ainda. a fila tá com você.</div>'; return; }
+  var h = "";
+  feitos.forEach(function(f){
+    h += '<li><span><b>'+f.estado==="publicado"?"Publicado":"Em análise"+
+         '</b> · '+f.titulo+'<br><span style="color:var(--cinza)">'+f.rascunho+'</span></span><time>'+f.hora+'</time></li>';
+  });
+  $("log").innerHTML = h;
+}
+
+function avisaTodoMundo(texto){
+  var a = $("avisoCentral");
+  a.hidden = false; $("avisoTexto").textContent = texto; $("avisoHora").textContent = clockStr();
+  var m = $("avisoMotorista");
+  m.hidden = false; $("avisoMTexto").textContent = texto; $("avisoMHora").textContent = clockStr();
+  say("a central avisou. olha o aviso amarelo.");
+}
+
+/* ================= navegação ================= */
+Array.prototype.forEach.call(document.querySelectorAll(".nav button"), function(b){
+  b.addEventListener("click", function(){
+    Array.prototype.forEach.call(document.querySelectorAll(".nav button"), function(x){x.classList.remove("on");});
+    b.classList.add("on");
+    var t = b.getAttribute("data-tela");
+    Array.prototype.forEach.call(document.querySelectorAll(".tela"), function(s){s.classList.remove("on");});
+    $("tela-"+t).classList.add("on");
+    document.querySelector(".screens").scrollTop = 0;
+  });
+});
+
+/* ================= relógio simulado ================= */
+$("btnSim").addEventListener("click", function(){
+  S.playing = !S.playing;
+  this.querySelector("i").style.animationPlayState = S.playing ? "running" : "paused";
+  this.style.opacity = S.playing ? "1" : ".65";
+});
+
+/* ================= loop ================= */
+var ultimo = performance.now(), proxAbertura = 14, proxMotivo = 9, desdeMotivo = 0;
+
+function tick(now){
+  var dt = Math.min(0.05, (now - ultimo)/1000);
+  ultimo = now;
+  if(S.playing){
+    var taxa = 0.435;                    // 1 min simulado a cada ~2,3s reais
+    S.simMin += dt * taxa;
+    var dmin = dt * taxa;                // a faixa consome no mesmo ritmo do relógio
+    S.min -= dmin; S.max -= dmin;
+    phase += dt * 26;
+    desdeMotivo += dt;
+
+    if(S.min < 0.5){
+      say("chegou. corre que a porta aberta.");
+      S.min = 5 + Math.random()*3; S.max = S.min + 5 + Math.random()*4;
+      S.motivo = "";
+    }
+    if(desdeMotivo > proxMotivo && S.max > 2.5 && Math.random() < 0.03){
+      desdeMotivo = 0; proxMotivo = 6 + Math.random()*8;
+      var m = MOTIVOS[Math.floor(Math.random()*MOTIVOS.length)];
+      S.motivo = m; S.motivoHa = 0; S.max += 1.4 + Math.random()*2.2;
+      say("a faixa abriu. " + m + ".");
+    }
+    if(S.motivo){ S.motivoHa += dt; if(S.motivoHa > 4) S.motivo = ""; }
+
+    if(S.esperando){
+      var s = Math.max(0, S.simMin - S.esperaDesde);
+      $("esperaTimer").textContent = Math.floor(s) + ":" + pad(Math.floor((s%1)*60));
+    }
+
+    if(!S.respondeu && S.simMin > proxAbertura){
+      abrePergunta();
+      proxAbertura = S.simMin + 90;
+    }
+
+    $("relogio").textContent = clockStr();
+    $("motoHora").textContent = "horário simulado " + clockStr();
+    S.lot += (Math.random()-0.48)*1.6;
+    S.lot = Math.max(41, Math.min(97, S.lot));
+    var l = Math.round(S.lot);
+    $("lotNum").textContent = l + "%";
+    $("lotBar").style.width = l + "%";
+    $("lotTxt").textContent = l > 88 ? "aí é porta a porta, segura" : l > 70 ? "apertando, mas dá" : "ainda dá pra entrar de pé";
+  }
+  renderETA();
+  desenhaTrilha();
+  requestAnimationFrame(tick);
+}
+
+/* start */
+renderPessoas(); renderLedger(); renderStops(); renderFlags(); renderLog(); desenhaTrilha();
+requestAnimationFrame(tick);
+
+})();
+</script>
+</body>
+</html>
