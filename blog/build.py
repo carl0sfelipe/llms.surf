@@ -135,6 +135,50 @@ def render_table(rows: list[str]) -> str:
     )
 
 
+def render_battle_demo(block_lines: list[str]) -> str:
+    cfg: dict[str, str] = {}
+    for raw in block_lines:
+        if ":" not in raw:
+            continue
+        k, v = raw.split(":", 1)
+        cfg[k.strip()] = v.strip()
+
+    def card(side: str) -> str:
+        label = html.escape(cfg.get(f"{side}_label", side))
+        src = html.escape(cfg.get(f"{side}_src", ""), quote=True)
+        source_url = html.escape(cfg.get(f"{side}_source", ""), quote=True)
+        is_winner = cfg.get(f"{side}_winner", "").lower() == "true"
+        border = "1px solid #3FB950" if is_winner else "1px solid #2b2f36"
+        color = "#3FB950" if is_winner else "#c9d1d9"
+        src_link = (
+            f' <a href="{source_url}" target="_blank" rel="noopener" '
+            'style="color:#8b949e;text-decoration:none;margin-left:10px">source</a>'
+            if source_url
+            else ""
+        )
+        return (
+            f'<div style="border:{border};border-radius:12px;overflow:hidden;background:#111317">'
+            '<div style="display:flex;align-items:center;justify-content:space-between;'
+            'padding:8px 12px;border-bottom:1px solid #22262c;'
+            'font-family:\'JetBrains Mono\',monospace;font-size:12px">'
+            f'<span style="color:{color};font-weight:700">{label}</span>'
+            f'<span><a href="{src}" target="_blank" rel="noopener" '
+            'style="color:#22D3EE;text-decoration:none">open &#8599;</a>'
+            f"{src_link}</span></div>"
+            f'<iframe src="{src}" title="{label}" loading="lazy" '
+            'sandbox="allow-scripts" '
+            'style="width:100%;height:680px;border:0;display:block;background:#0b0b0b"></iframe>'
+            "</div>"
+        )
+
+    return (
+        '<div class="battle-demo-grid" style="display:grid;'
+        'grid-template-columns:repeat(auto-fit,minmax(320px,1fr));'
+        'gap:14px;margin:18px 0 24px">'
+        f'{card("left")}{card("right")}</div>'
+    )
+
+
 def render_md(src: str) -> str:
     lines = src.replace("\r\n", "\n").split("\n")
     out: list[str] = []
@@ -196,6 +240,16 @@ def render_md(src: str) -> str:
             out.append(
                 f'<blockquote class="quote"><p class="q-text">{inline(" ".join(q))}</p></blockquote>'
             )
+            continue
+        if line.strip() == ":::battle-demo":
+            flush_para(para)
+            inner_demo: list[str] = []
+            i += 1
+            while i < n and lines[i].strip() != ":::":
+                inner_demo.append(lines[i])
+                i += 1
+            i += 1
+            out.append(render_battle_demo(inner_demo))
             continue
         det = re.match(r"^:::details (.+)$", line)
         if det:

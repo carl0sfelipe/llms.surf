@@ -105,9 +105,33 @@ In the battle that produced our overall favorite design, **`deepseek-v4.1-flash-
 
 ![Blind battle: deepseek-v4.1-flash-max (winner) vs. qwen3.8-27b](/blog/entropy-prototyping-arena-ai-multi-battle-salvage/img/battle-deepseek-vs-qwen.png)
 
+Try both live, self-contained HTML prototypes below (click through the tabs, simulated GPS, and rider actions—or inspect the raw HTML source) and see if you agree with our call:
+
+:::battle-demo
+left_label: WINNER · deepseek-v4.1-flash-max
+left_src: /blog/entropy-prototyping-arena-ai-multi-battle-salvage/demos/deepseek-v4.1-flash-max.html
+left_source: https://github.com/carl0sfelipe/llms.surf/blob/main/site/blog/entropy-prototyping-arena-ai-multi-battle-salvage/demos/deepseek-v4.1-flash-max.html
+left_winner: true
+right_label: RUNNER-UP · qwen3.8-27b
+right_src: /blog/entropy-prototyping-arena-ai-multi-battle-salvage/demos/qwen3.8-27b.html
+right_source: https://github.com/carl0sfelipe/llms.surf/blob/main/site/blog/entropy-prototyping-arena-ai-multi-battle-salvage/demos/qwen3.8-27b.html
+:::
+
 In another battle from the same session, **`claude-fable-5.2-high`** went for a loud, heavily illustrated highway scene, while **`step-5-preview`** researched the local transit visual identity and shipped a much cleaner, mobile-first passenger flow—winning the blind vote easily.
 
 ![Blind battle: step-5-preview (winner) vs. claude-fable-5.2-high](/blog/entropy-prototyping-arena-ai-multi-battle-salvage/img/battle-step-vs-fable.png)
+
+Compare the two live builds from that battle yourself:
+
+:::battle-demo
+left_label: WINNER · step-5-preview
+left_src: /blog/entropy-prototyping-arena-ai-multi-battle-salvage/demos/step-5-preview.html
+left_source: https://github.com/carl0sfelipe/llms.surf/blob/main/site/blog/entropy-prototyping-arena-ai-multi-battle-salvage/demos/step-5-preview.html
+left_winner: true
+right_label: RUNNER-UP · claude-fable-5.2-high
+right_src: /blog/entropy-prototyping-arena-ai-multi-battle-salvage/demos/claude-fable-5.2-high.html
+right_source: https://github.com/carl0sfelipe/llms.surf/blob/main/site/blog/entropy-prototyping-arena-ai-multi-battle-salvage/demos/claude-fable-5.2-high.html
+:::
 
 If I had just gone straight to a single heavy flagship model in my editor, I probably would have spent two hours polishing an over-engineered layout instead of questioning it. Seeing them side by side without names makes the better product call obvious.
 

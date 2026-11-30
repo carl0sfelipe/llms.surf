@@ -1,0 +1,3010 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#F1EBDD">
+<title>Partiu — a janela é a promessa</title>
+<meta name="description" content="Partiu mostra quando o ônibus chega como uma janela honesta, leva o seu tô aqui ao motorista e deixa a operação decidir o que vira aviso público. Protótipo com horário simulado.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23062E2B'/%3E%3Cpath d='M16 47C23 33 24 17 47 17' fill='none' stroke='%23DDF45B' stroke-width='7' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='47' r='6' fill='%23FFC94A'/%3E%3Ccircle cx='47' cy='17' r='6' fill='%23FFFCF4'/%3E%3C/svg%3E">
+<style>
+/* =========================================================
+   PARTIU — tokens, base, stage
+   ========================================================= */
+:root{
+  --ink:#062E2B;
+  --deep:#083B35;
+  --forest:#0C4A41;
+  --paper:#FFFCF4;
+  --sand:#F1EBDD;
+  --sand2:#E8E1D1;
+  --lime:#DDF45B;
+  --lime-soft:#EDFAA7;
+  --sun:#FFC94A;
+  --coral:#F2674C;
+  --teal:#A9E0D3;
+  --teal-muted:#BBD5CD;
+  --line:#DCD4C3;
+  --line-dark:rgba(255,252,244,.16);
+  --muted:#5D6F68;
+  --muted-2:#83928C;
+  --white:#FFFFFF;
+  --sans:"Inter","Segoe UI","Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SFMono-Regular","Cascadia Mono",Menlo,Consolas,monospace;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  --shadow-phone:0 34px 80px rgba(5,35,31,.24),0 8px 24px rgba(5,35,31,.12);
+  --shadow-card:0 1px 0 rgba(6,46,43,.04);
+  --r-lg:26px;
+  --r-md:18px;
+  --r-sm:12px;
+  --focus:#F2674C;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html,body{margin:0;min-height:100%}
+body{
+  font-family:var(--sans);
+  color:var(--ink);
+  background:var(--sand);
+  -webkit-font-smoothing:antialiased;
+  overflow:hidden;
+}
+body::before{
+  content:"";
+  position:fixed;
+  inset:0;
+  background-image:radial-gradient(rgba(6,46,43,.14) .8px,transparent .8px);
+  background-size:18px 18px;
+  opacity:.32;
+  pointer-events:none;
+}
+button,input,textarea{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit}
+p,h1,h2,h3{margin:0}
+ul{margin:0;padding:0;list-style:none}
+svg{display:block}
+::selection{background:var(--lime);color:var(--ink)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+[hidden]{display:none!important}
+.sr-only{
+  position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;
+  overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0;
+}
+.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.page{position:relative;height:100vh;height:100svh;height:100dvh;overflow:hidden}
+.stage{
+  height:100%;
+  max-width:1180px;
+  margin:0 auto;
+  padding:24px 32px;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 424px;
+  gap:52px;
+  align-items:center;
+}
+/* =========================================================
+   POSTER (desktop only)
+   ========================================================= */
+.poster{position:relative;max-width:520px;justify-self:center;width:100%}
+.poster::before{
+  content:"397";
+  position:absolute;
+  z-index:0;
+  right:-14px;
+  top:-102px;
+  font-weight:900;
+  font-size:220px;
+  line-height:1;
+  letter-spacing:-.10em;
+  color:rgba(6,46,43,.055);
+  pointer-events:none;
+}
+.brand{display:inline-flex;align-items:center;gap:9px;text-decoration:none}
+.brand-mark{width:32px;height:32px;flex:none}
+.brand-word{
+  font-size:25px;
+  font-weight:850;
+  letter-spacing:-.06em;
+  line-height:1;
+  color:currentColor;
+}
+.brand-dot{color:var(--coral)}
+.poster-brand{display:flex;align-items:center;justify-content:space-between;gap:16px;position:relative;z-index:1}
+.poster-brand .brand-mark{width:38px;height:38px}
+.poster-brand .brand-word{font-size:30px}
+.poster-kicker{
+  margin-top:46px;
+  font-family:var(--mono);
+  font-size:10px;
+  line-height:1.5;
+  letter-spacing:.13em;
+  text-transform:uppercase;
+  color:var(--muted);
+  display:flex;align-items:center;gap:9px;
+}
+.poster-kicker::before{content:"";display:block;width:24px;height:1px;background:currentColor}
+.poster-title{
+  position:relative;z-index:1;
+  margin-top:14px;
+  font-size:clamp(52px,5.4vw,72px);
+  font-weight:850;
+  line-height:.9;
+  letter-spacing:-.07em;
+  max-width:520px;
+}
+.poster-title em{
+  font-family:var(--serif);
+  font-weight:400;
+  letter-spacing:-.045em;
+  color:var(--coral);
+}
+.poster-copy{
+  margin-top:24px;
+  max-width:392px;
+  font-size:14.5px;
+  line-height:1.62;
+  color:#40564F;
+  font-weight:450;
+}
+.poster-copy strong{color:var(--ink);font-weight:700}
+.chairs-list{margin-top:26px;border-top:1px solid rgba(6,46,43,.18);position:relative;z-index:1}
+.chair-row{
+  width:100%;
+  display:grid;
+  grid-template-columns:28px 1fr auto;
+  align-items:center;
+  gap:10px;
+  padding:13px 2px;
+  border-bottom:1px solid rgba(6,46,43,.18);
+  text-align:left;
+  color:var(--ink);
+  transition:padding .18s ease,background .18s ease;
+}
+.chair-row:hover{padding-left:8px;padding-right:8px;background:rgba(255,252,244,.44)}
+.chair-row .chair-n{
+  font-family:var(--mono);font-size:9px;font-weight:600;color:var(--muted);
+  width:24px;height:24px;border:1px solid rgba(6,46,43,.22);border-radius:50%;
+  display:grid;place-items:center;transition:background .18s ease,color .18s ease,border-color .18s ease;
+}
+.chair-row .chair-text{min-width:0;display:flex;flex-direction:column;gap:2px}
+.chair-row b{font-size:13px;letter-spacing:-.015em;font-weight:750}
+.chair-row small{font-size:11px;color:var(--muted);line-height:1.35}
+.chair-row .chair-arrow{font-family:var(--mono);font-size:14px;color:var(--muted);transition:transform .18s ease}
+.chair-row:hover .chair-arrow{transform:translateX(3px)}
+.chair-row.is-active{background:var(--ink);color:var(--paper);border-radius:12px;border-color:var(--ink);margin:3px 0;padding-left:10px;padding-right:10px}
+.chair-row.is-active .chair-n{background:var(--lime);border-color:var(--lime);color:var(--ink)}
+.chair-row.is-active small{color:var(--teal-muted)}
+.chair-row.is-active .chair-arrow{color:var(--lime)}
+.poster-foot{
+  margin-top:22px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;
+  font-family:var(--mono);font-size:9px;line-height:1.5;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;
+}
+.palette{display:inline-flex;align-items:center;gap:4px}
+.palette i{display:block;width:10px;height:10px;border-radius:50%;border:1px solid rgba(6,46,43,.13)}
+.palette i:nth-child(1){background:var(--ink)}
+.palette i:nth-child(2){background:var(--lime)}
+.palette i:nth-child(3){background:var(--sun)}
+.palette i:nth-child(4){background:var(--coral)}
+.poster-ticket{display:none}
+.poster-ticket .pt-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:var(--mono);font-size:8px;text-transform:uppercase;letter-spacing:.06em;color:var(--teal-muted)}
+.poster-ticket .pt-line{display:flex;align-items:baseline;gap:6px;margin-top:12px;font-weight:850;letter-spacing:-.05em;line-height:1}
+.poster-ticket .pt-line b{font-size:33px;color:var(--sun)}
+.poster-ticket .pt-line span{font-size:10px;color:var(--teal)}
+.poster-ticket .pt-abs{font-family:var(--mono);font-size:9px;color:var(--teal-muted);margin-top:7px;letter-spacing:.02em}
+.poster-ticket .pt-wave{height:8px;margin-top:10px;background:repeating-linear-gradient(135deg,var(--lime) 0 4px,transparent 4px 8px);opacity:.8;border-radius:2px}
+
+/* =========================================================
+   APP SHELL + TOPBAR
+   ========================================================= */
+.phone{
+  position:relative;
+  width:424px;
+  height:min(920px,calc(100vh - 48px));
+  height:min(920px,calc(100svh - 48px));
+  background:var(--paper);
+  border:7px solid #153B34;
+  border-radius:40px;
+  box-shadow:var(--shadow-phone);
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+  isolation:isolate;
+}
+.topbar{
+  flex:0 0 auto;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:11px 13px 10px 15px;
+  border-bottom:1px solid rgba(6,46,43,.09);
+  background:rgba(255,252,244,.96);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+  z-index:30;
+  min-height:61px;
+}
+.brand-btn{display:flex;align-items:center;gap:7px;min-height:40px;border-radius:10px;padding:0 2px}
+.brand-btn .brand-mark{width:29px;height:29px}
+.brand-btn .brand-word{font-size:23px}
+.sim-chip{
+  display:flex;align-items:center;gap:7px;
+  min-height:38px;padding:5px 10px 5px 9px;
+  border:1px solid rgba(6,46,43,.13);
+  background:var(--sand);
+  border-radius:12px;
+  flex:none;
+}
+.sim-dot{
+  width:7px;height:7px;border-radius:50%;
+  background:var(--coral);flex:none;
+  box-shadow:0 0 0 3px rgba(242,103,76,.12);
+}
+.sim-dot.is-playing{animation:pulse-dot 1.5s ease-in-out infinite;background:var(--deep)}
+.sim-copy{display:flex;flex-direction:column;gap:0;line-height:1.05;min-width:0}
+.sim-copy strong{font-family:var(--mono);font-size:11.5px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.sim-copy span{font-family:var(--mono);font-size:7.5px;text-transform:uppercase;letter-spacing:.035em;color:var(--muted);white-space:nowrap;margin-top:3px}
+.top-actions{display:flex;align-items:center;gap:6px;flex:none}
+.icon-btn{
+  width:40px;height:40px;flex:none;
+  display:grid;place-items:center;
+  border:1px solid rgba(6,46,43,.13);
+  border-radius:50%;
+  background:var(--paper);
+  color:var(--ink);
+  transition:background .16s ease,transform .16s ease;
+}
+.icon-btn:hover{background:var(--lime)}
+.icon-btn:active{transform:scale(.95)}
+.icon-btn .icon{width:18px;height:18px}
+.app-body{
+  flex:1 1 auto;
+  overflow-y:auto;
+  overflow-x:hidden;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+  scrollbar-color:rgba(6,46,43,.2) transparent;
+  position:relative;
+  background:var(--paper);
+}
+.app-body::-webkit-scrollbar{width:5px}
+.app-body::-webkit-scrollbar-thumb{background:rgba(6,46,43,.18);border-radius:99px}
+.app-body::-webkit-scrollbar-track{background:transparent}
+.screen{min-height:100%;background:var(--paper)}
+.screen-pad{padding:18px 15px 30px;display:flex;flex-direction:column;gap:17px;min-width:0}
+.screen[hidden]{display:none!important}
+/* =========================================================
+   BOTTOM NAV / ROLE DOCK
+   ========================================================= */
+.tabbar{
+  flex:0 0 auto;
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:2px;
+  align-items:stretch;
+  padding:6px 6px max(6px,env(safe-area-inset-bottom));
+  background:rgba(255,252,244,.98);
+  border-top:1px solid rgba(6,46,43,.11);
+  z-index:25;
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+}
+.tab{
+  min-height:48px;
+  border-radius:13px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  color:var(--muted);
+  font-size:9px;font-weight:650;letter-spacing:.005em;
+  position:relative;
+  transition:background .15s ease,color .15s ease;
+}
+.tab .icon{width:19px;height:19px;stroke-width:1.7}
+.tab[aria-current="page"]{background:var(--ink);color:var(--paper)}
+.tab[aria-current="page"] .icon{stroke:var(--lime)}
+.tab:hover{background:var(--sand);color:var(--ink)}
+.tab[aria-current="page"]:hover{background:var(--ink);color:var(--paper)}
+.nav-dot{position:absolute;top:8px;right:calc(50% - 15px);width:6px;height:6px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 2px var(--paper)}
+.role-dock{
+  flex:0 0 auto;
+  display:grid;grid-template-columns:repeat(3,1fr);gap:4px;
+  padding:7px 7px max(7px,env(safe-area-inset-bottom));
+  background:var(--ink);
+  border-top:1px solid rgba(255,252,244,.13);
+  z-index:25;
+}
+.role-dock::before{
+  content:"trocar de cadeira";
+  position:absolute;
+  transform:translateY(-20px);
+  font-family:var(--mono);font-size:7.5px;text-transform:uppercase;letter-spacing:.1em;color:rgba(255,252,244,.55);
+  pointer-events:none;
+}
+.role-dock button{
+  min-height:42px;border-radius:10px;
+  color:#BDD3CC;font-size:10px;font-weight:650;
+  display:flex;align-items:center;justify-content:center;gap:5px;
+  transition:background .15s ease,color .15s ease;
+}
+.role-dock button .icon{width:15px;height:15px}
+.role-dock button:hover{background:rgba(255,252,244,.12);color:var(--paper)}
+.role-dock button.is-active{background:var(--lime);color:var(--ink)}
+.role-dock button.is-active .icon{stroke:var(--ink)}
+
+/* =========================================================
+   SHARED UI ATOMS
+   ========================================================= */
+.eyebrow{
+  font-family:var(--mono);
+  font-size:9px;
+  font-weight:600;
+  text-transform:uppercase;
+  letter-spacing:.085em;
+  color:var(--muted);
+  display:flex;align-items:center;gap:7px;min-width:0;
+}
+.eyebrow .bar{display:block;width:16px;height:1px;background:currentColor;flex:none;opacity:.65}
+.eyebrow .grow{flex:1;min-width:0}
+.display{
+  font-size:clamp(38px,10.6vw,44px);
+  font-weight:850;
+  line-height:.95;
+  letter-spacing:-.065em;
+  margin:0;
+  color:var(--ink);
+  overflow-wrap:break-word;
+}
+.hl{
+  position:relative;
+  display:inline;
+  background-image:linear-gradient(transparent 63%,var(--sun) 63%,var(--sun) 94%,transparent 94%);
+  background-repeat:no-repeat;
+  padding:0 .03em;
+}
+.lede{
+  font-size:12.5px;
+  line-height:1.52;
+  color:var(--muted);
+  max-width:34ch;
+}
+.lede strong{color:var(--ink);font-weight:700}
+.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:9px}
+.section-head h2{font-size:17px;font-weight:800;letter-spacing:-.04em;line-height:1.05}
+.text-btn{
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.02em;
+  color:var(--ink);text-decoration:underline;text-underline-offset:3px;
+  display:inline-flex;align-items:center;gap:4px;min-height:28px;
+  white-space:nowrap;
+}
+.text-btn:hover{color:var(--coral)}
+.text-btn .icon{width:12px;height:12px;stroke-width:2}
+.muted{color:var(--muted)}
+.tiny{font-family:var(--mono);font-size:8px;line-height:1.5;letter-spacing:.015em;color:var(--muted)}
+.grow{flex:1;min-width:0}
+/* =========================================================
+   RIDER — greeting, hero, window
+   ========================================================= */
+.rider-top{padding-top:19px;display:flex;flex-direction:column;gap:10px}
+.rider-meta{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rider-meta .eyebrow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rider-title-row{position:relative}
+.rider-title-row .display{max-width:10ch}
+.rider-sub{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;font-size:11.5px;line-height:1.4;color:var(--muted)}
+.rider-sub .dest{color:var(--ink);font-weight:700}
+.rider-sub .dot-sep{width:3px;height:3px;border-radius:50%;background:var(--muted-2)}
+.arrival{
+  position:relative;
+  overflow:hidden;
+  border-radius:var(--r-lg);
+  background:var(--deep);
+  color:var(--paper);
+  padding:15px 15px 13px;
+  box-shadow:0 9px 24px rgba(6,46,43,.14);
+  isolation:isolate;
+}
+.arrival::before{
+  content:"";
+  position:absolute;
+  z-index:-1;
+  width:190px;height:190px;border-radius:50%;
+  right:-72px;top:-78px;
+  background:radial-gradient(circle,rgba(221,244,91,.17),transparent 68%);
+  pointer-events:none;
+}
+.arrival::after{
+  content:"";
+  position:absolute;z-index:-1;left:-16px;right:-16px;bottom:-52px;height:118px;
+  background:repeating-radial-gradient(ellipse at 50% 100%,transparent 0 8px,rgba(255,252,244,.045) 8px 9px);
+  pointer-events:none;
+}
+.arrival-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.route-pill{
+  display:inline-flex;align-items:center;gap:6px;min-width:0;
+  border:1px solid rgba(255,252,244,.17);
+  background:rgba(255,252,244,.07);
+  border-radius:999px;padding:4px 9px 4px 4px;
+  font-size:9.5px;line-height:1.2;color:var(--teal-muted);
+}
+.route-pill b{
+  font-family:var(--mono);font-size:11px;font-weight:750;color:var(--ink);background:var(--sun);
+  border-radius:999px;padding:3px 7px;line-height:1;flex:none;letter-spacing:-.02em;
+}
+.route-pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.replay-pill{
+  display:inline-flex;align-items:center;gap:4px;flex:none;
+  font-family:var(--mono);font-size:7.5px;text-transform:uppercase;letter-spacing:.06em;
+  color:var(--lime);padding-top:4px;
+}
+.replay-pill .rp-dot{width:5px;height:5px;border-radius:50%;background:var(--lime);flex:none}
+.replay-pill.is-playing .rp-dot{animation:pulse-dot 1.4s infinite}
+.arrival-kicker{
+  font-family:var(--mono);font-size:9px;letter-spacing:.11em;text-transform:uppercase;
+  color:var(--teal-muted);margin-top:14px;display:flex;align-items:center;gap:5px;
+}
+.arrival-big{
+  display:flex;align-items:baseline;gap:2px;
+  color:var(--paper);
+  font-size:clamp(66px,21.8vw,82px);
+  font-weight:850;letter-spacing:-.085em;line-height:.78;
+  margin:7px 0 0 -4px;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+.arrival-big .dash{color:var(--sun);font-weight:500;letter-spacing:-.12em;margin:0 2px}
+.arrival-big .unit{
+  color:var(--lime);font-size:13px;font-weight:700;letter-spacing:-.015em;
+  margin-left:5px;font-family:var(--sans);transform:translateY(-4px);
+}
+.arrival-clock{margin:8px 0 0;font-size:11.5px;line-height:1.4;color:var(--teal-muted)}
+.arrival-clock b{color:var(--paper);font-weight:600;font-family:var(--mono);font-size:11px;letter-spacing:-.01em}
+.arrival-closed{margin:10px 0 0;display:flex;flex-direction:column;gap:5px}
+.arrival-closed strong{font-size:25px;line-height:1;letter-spacing:-.045em;color:var(--sun);font-weight:850}
+.arrival-closed span{font-size:11px;line-height:1.4;color:var(--teal-muted);max-width:28ch}
+.window-wrap{margin-top:17px}
+.window{
+  position:relative;height:52px;
+  /* tick labels are positioned from JS; keep overflow visible */
+}
+.window-track{
+  position:absolute;left:0;right:0;top:19px;height:8px;border-radius:99px;
+  background:rgba(255,252,244,.11);
+  box-shadow:inset 0 0 0 1px rgba(255,252,244,.05);
+}
+.window-band{
+  position:absolute;top:16px;height:14px;border-radius:4px;
+  background:repeating-linear-gradient(135deg,var(--lime) 0 5px,#cbe54f 5px 10px);
+  min-width:20px;
+  transition:left .4s ease,width .4s ease;
+}
+.window-band::before,.window-band::after{
+  content:"";position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--paper);opacity:.68;border-radius:2px;
+}
+.window-band::before{left:-1px}
+.window-band::after{right:-1px}
+.window-tick{position:absolute;top:14px;width:1px;height:18px;background:rgba(255,252,244,.27);transition:left .4s ease}
+.window-tick.tick-0{height:8px;top:19px;background:var(--paper);opacity:.72}
+.window-tick.tick-end{height:8px;top:19px;background:rgba(255,252,244,.4)}
+.window-label{
+  position:absolute;top:35px;transform:translateX(-50%);
+  font-family:var(--mono);font-size:8px;letter-spacing:.02em;color:rgba(255,252,244,.54);
+  white-space:nowrap;transition:left .4s ease;
+}
+.window-label.first{transform:none;left:0!important}
+.window-label.last{left:100%;transform:translateX(-100%)}
+.window-label.strong{color:var(--paper)}
+.window-label.lime{color:var(--lime);font-weight:700}
+.window-caption{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:10px;
+  margin-top:0;padding-top:8px;border-top:1px solid rgba(255,252,244,.1);
+  font-size:9px;line-height:1.4;color:var(--teal-muted);
+}
+.window-caption .left{display:flex;gap:5px;align-items:flex-start;max-width:20ch}
+.window-caption .wc-dot{width:5px;height:5px;border-radius:50%;background:var(--sun);margin-top:4px;flex:none}
+.window-caption .right{font-family:var(--mono);font-size:7.5px;color:rgba(255,252,244,.46);text-align:right;white-space:nowrap;padding-top:1px}
+.arrival-actions{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin-top:11px;padding-top:10px;border-top:1px solid rgba(255,252,244,.1);
+}
+.ghost-on-dark{
+  display:inline-flex;align-items:center;gap:5px;
+  border:1px solid rgba(255,252,244,.2);border-radius:9px;
+  min-height:33px;padding:7px 9px;
+  color:var(--paper);font-size:9.5px;font-weight:600;line-height:1;
+  transition:background .15s ease,border-color .15s ease;
+}
+.ghost-on-dark:hover{background:rgba(255,252,244,.1);border-color:rgba(255,252,244,.34)}
+.ghost-on-dark .icon{width:12px;height:12px;stroke-width:2}
+.ghost-on-dark.share{border-color:transparent;padding-left:2px;padding-right:2px}
+.ghost-on-dark.share:hover{background:transparent;color:var(--lime)}
+.why-panel{
+  margin-top:10px;
+  background:rgba(255,252,244,.065);
+  border:1px solid rgba(255,252,244,.12);
+  border-radius:11px;
+  padding:10px 11px;
+}
+.why-panel > p{font-size:10px;line-height:1.5;color:var(--teal-muted);margin:0 0 8px}
+.why-list{display:flex;flex-direction:column;gap:6px}
+.why-list li{display:grid;grid-template-columns:16px 1fr;gap:5px;font-size:9.5px;line-height:1.42;color:rgba(255,252,244,.8)}
+.why-list b{display:block;color:var(--paper);font-size:9.5px;font-weight:650;margin-bottom:1px}
+.why-list .wn{font-family:var(--mono);font-size:7.5px;color:var(--lime);border:1px solid rgba(221,244,91,.35);border-radius:50%;width:14px;height:14px;display:grid;place-items:center;margin-top:1px}
+.why-doubt{margin-top:9px;padding-top:8px;border-top:1px dashed rgba(255,252,244,.16);font-size:9px;line-height:1.45;color:rgba(255,252,244,.55)}
+.why-doubt b{color:var(--sun);font-weight:650}
+.replay-controls{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;
+  border-top:1px dashed rgba(255,252,244,.16);padding-top:9px;
+}
+.replay-btn{
+  display:inline-flex;align-items:center;gap:5px;
+  min-height:28px;border-radius:7px;
+  font-family:var(--mono);font-size:8px;text-transform:uppercase;letter-spacing:.045em;
+  color:var(--lime);
+}
+.replay-btn .icon{width:10px;height:10px;stroke-width:2.2}
+.replay-btn:hover{color:var(--paper)}
+.replay-note{font-family:var(--mono);font-size:7.5px;line-height:1.3;color:rgba(255,252,244,.42);text-align:right}
+
+/* =========================================================
+   RESPONSIVE / MOTION
+   ========================================================= */
+@keyframes pulse-dot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+@keyframes rise-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (max-width:1060px){
+  .stage{grid-template-columns:1fr;place-items:center;gap:0;padding:16px}
+  .poster{display:none}
+  .phone{width:min(100%,460px);height:min(920px,calc(100svh - 32px));height:min(920px,calc(100dvh - 32px))}
+}
+@media (max-width:480px){
+  .stage{padding:0}
+  .phone{width:100%;height:100%;border:0;border-radius:0;box-shadow:none}
+  .topbar{padding-left:12px;padding-right:11px}
+  .screen-pad{padding-left:14px;padding-right:14px}
+}
+@media (max-width:370px){
+  .brand-btn .brand-mark{width:27px;height:27px}
+  .brand-btn .brand-word{font-size:21px}
+  .sim-chip{padding-left:7px;padding-right:8px}
+  .sim-copy strong{font-size:11px}
+  .sim-copy span{font-size:7px}
+  .top-actions{gap:4px}
+  .icon-btn{width:37px;height:37px}
+  .screen-pad{padding-left:12px;padding-right:12px}
+  .arrival{padding-left:13px;padding-right:13px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+}
+/* =========================================================
+   RIDER EXTRAS
+   ========================================================= */
+.role-dock{position:relative}
+.role-dock::before{content:none}
+.ink-eye{color:rgba(6,46,43,.62)}
+.notice-strip{
+  width:100%;
+  display:flex;align-items:center;gap:9px;
+  text-align:left;
+  padding:9px 10px;
+  border:1px solid rgba(6,46,43,.13);
+  border-left:3px solid var(--coral);
+  border-radius:11px;
+  background:var(--sand);
+  color:var(--ink);
+  transition:background .16s ease,border-color .16s ease;
+}
+.notice-strip:hover{background:#EDE6D6;border-color:rgba(6,46,43,.22)}
+.notice-strip > .icon{width:13px;height:13px;color:var(--muted);flex:none}
+.notice-mark{
+  flex:none;width:19px;height:19px;border-radius:50%;
+  background:var(--coral);color:var(--paper);
+  display:grid;place-items:center;
+  font-family:var(--mono);font-size:11px;font-weight:700;
+}
+.notice-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.notice-label{
+  font-family:var(--mono);font-size:7px;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--muted);display:flex;align-items:center;gap:5px;line-height:1.2;
+}
+.notice-label b{color:var(--ink);background:var(--lime);border-radius:3px;padding:2px 4px;font-size:6.5px;letter-spacing:.05em}
+.notice-copy #rider-notice-text{font-size:10px;line-height:1.38;color:#314942;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.here{
+  position:relative;overflow:hidden;
+  background:var(--sun);
+  border-radius:var(--r-lg);
+  padding:14px 14px 13px;
+  color:var(--ink);
+  box-shadow:var(--shadow-card);
+}
+.here::before{
+  content:"";position:absolute;right:-34px;top:-40px;width:140px;height:140px;border-radius:50%;
+  border:1px solid rgba(6,46,43,.13);pointer-events:none;
+}
+.here::after{
+  content:"";position:absolute;right:-8px;top:-7px;width:84px;height:84px;border-radius:50%;
+  border:1px dashed rgba(6,46,43,.17);pointer-events:none;
+}
+.here-top{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative;z-index:1}
+.here-stamp{
+  font-family:var(--mono);font-size:6.5px;text-transform:uppercase;letter-spacing:.08em;
+  border:1.5px solid var(--ink);border-radius:4px;padding:4px 5px;
+  transform:rotate(-4deg);background:rgba(255,252,244,.15);
+  animation:stamp-in .25s ease-out;
+}
+.here h2{
+  position:relative;z-index:1;
+  font-size:23px;line-height:1.01;letter-spacing:-.05em;font-weight:850;
+  max-width:21ch;margin-top:6px;
+}
+.here-row{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin-top:10px;position:relative;z-index:1}
+.waiting{display:flex;align-items:center;gap:7px;min-width:0}
+.pips{display:inline-flex;align-items:center;flex:none}
+.pip{
+  width:23px;height:23px;border-radius:50%;
+  display:grid;place-items:center;
+  background:var(--ink);color:var(--sun);
+  border:2px solid var(--sun);
+  font-family:var(--mono);font-size:8px;font-weight:700;
+  margin-left:-8px;
+}
+.pip:first-child{margin-left:0}
+.pip.is-you{background:var(--paper);color:var(--ink);border-color:var(--ink)}
+.waiting-copy{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.waiting-copy strong{font-size:11.5px;font-weight:800;letter-spacing:-.02em}
+.waiting-copy span{font-size:8.5px;color:rgba(6,46,43,.62);white-space:nowrap}
+.privacy{display:flex;align-items:center;gap:3px;font-size:7.5px;line-height:1.25;color:rgba(6,46,43,.57);max-width:90px;text-align:right;justify-content:flex-end}
+.privacy .icon{width:11px;height:11px;flex:none}
+.here-btn{
+  position:relative;z-index:1;
+  width:100%;min-height:61px;
+  margin-top:11px;
+  background:var(--ink);color:var(--paper);
+  border-radius:15px;
+  padding:8px 10px 8px 9px;
+  display:flex;align-items:center;gap:10px;text-align:left;
+  box-shadow:0 4px 0 #021F1D;
+  transition:transform .12s ease,background .16s ease,box-shadow .12s ease;
+}
+.here-btn:hover{background:var(--forest)}
+.here-btn:active{transform:translateY(3px);box-shadow:0 1px 0 #021F1D}
+.here-btn.is-on{background:var(--deep);box-shadow:0 4px 0 #021F1D}
+.here-ico{
+  flex:none;width:40px;height:40px;border-radius:50%;
+  display:grid;place-items:center;
+  background:var(--sun);color:var(--ink);
+  transition:background .16s ease,color .16s ease;
+}
+.here-ico .icon{width:22px;height:22px;stroke-width:1.7}
+.here-btn.is-on .here-ico{background:var(--lime);color:var(--ink)}
+.here-btn-copy{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.here-btn-copy strong{font-size:19px;line-height:1;font-weight:850;letter-spacing:-.03em;text-transform:uppercase}
+.here-btn-copy small{font-size:8.5px;line-height:1.3;color:#BDD3CC}
+.here-btn.is-on .here-btn-copy small{color:var(--lime)}
+.here-check{flex:none;width:25px;height:25px;border-radius:50%;border:1px solid rgba(221,244,91,.5);display:grid;place-items:center;color:var(--lime)}
+.here-check .icon{width:13px;height:13px;stroke-width:2.5}
+.here-feedback{margin-top:8px;font-size:8.5px;line-height:1.4;color:rgba(6,46,43,.7);position:relative;z-index:1}
+.here-feedback strong{color:var(--ink)}
+.undo-btn{
+  display:inline-flex;margin-top:5px;
+  font-family:var(--mono);font-size:7.5px;text-transform:uppercase;letter-spacing:.04em;
+  color:rgba(6,46,43,.68);text-decoration:underline;text-underline-offset:3px;min-height:24px;
+}
+.undo-btn:hover{color:var(--ink)}
+@keyframes stamp-in{from{opacity:0;transform:rotate(-4deg) scale(.8)}to{opacity:1;transform:rotate(-4deg) scale(1)}}
+
+.question{
+  border:1.5px solid var(--ink);
+  border-radius:22px;
+  background:var(--paper);
+  overflow:hidden;
+  box-shadow:0 4px 0 rgba(6,46,43,.12);
+}
+.question-top{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:8px 11px;
+  background:var(--ink);color:var(--paper);
+  font-family:var(--mono);font-size:7.5px;text-transform:uppercase;letter-spacing:.055em;
+}
+.question-top .tag{display:flex;align-items:center;gap:5px;color:var(--lime);font-weight:600}
+.question-top #q-time{color:rgba(255,252,244,.55);white-space:nowrap;font-size:6.8px}
+.q-pulse{width:5px;height:5px;border-radius:50%;background:var(--sun);animation:pulse-dot 1.8s infinite}
+.question-top{position:relative;z-index:2}
+.q-body{padding:12px 12px 11px;position:relative;overflow:hidden}
+.q-mark{
+  position:absolute;right:4px;top:7px;z-index:0;
+  font-family:var(--serif);font-style:italic;
+  font-size:104px;line-height:1;font-weight:700;
+  color:var(--lime);opacity:.6;pointer-events:none;
+}
+.q-overline{position:relative;z-index:1;font-size:7.5px;color:var(--muted)}
+.q-body h2{position:relative;z-index:1;font-size:26px;line-height:.98;letter-spacing:-.055em;font-weight:850;margin-top:5px;max-width:12ch}
+.q-body > p#q-context{position:relative;z-index:1;font-size:10px;line-height:1.45;color:var(--muted);margin-top:8px;max-width:31ch}
+.q-options{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:11px;position:relative;z-index:1}
+.q-options button{
+  min-height:52px;border:1px solid var(--line);border-radius:10px;background:var(--sand);
+  font-size:10.5px;line-height:1.2;font-weight:650;text-align:left;
+  display:flex;align-items:center;gap:6px;padding:6px 7px;
+  transition:background .14s ease,border-color .14s ease,transform .12s ease;
+}
+.q-options button:hover{background:var(--lime-soft);border-color:rgba(6,46,43,.28)}
+.q-options button:active{transform:scale(.985)}
+.qnum{
+  flex:none;width:16px;height:16px;border-radius:50%;
+  border:1px solid rgba(6,46,43,.28);display:grid;place-items:center;
+  font-family:var(--mono);font-size:7px;color:var(--muted);
+}
+.q-options button:hover .qnum{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.q-options button.is-picked{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.q-options button.is-picked .qnum{border-color:var(--lime);color:var(--ink);background:var(--lime)}
+.q-skip{
+  display:inline-flex;margin-top:8px;
+  font-family:var(--mono);font-size:7px;text-transform:uppercase;letter-spacing:.03em;
+  color:var(--muted);min-height:24px;align-items:center;
+}
+.q-skip:hover{color:var(--coral);text-decoration:underline}
+.q-thanks{display:flex;gap:9px;padding:14px 12px 13px;align-items:flex-start}
+.thanks-check{
+  flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;
+  background:var(--lime);color:var(--ink);
+}
+.thanks-check .icon{width:16px;height:16px;stroke-width:2.5}
+.q-thanks h2{font-size:20px;line-height:1.02;letter-spacing:-.045em;margin-top:4px}
+#q-thanks-copy{font-size:10px;line-height:1.45;color:var(--muted);margin-top:5px;max-width:32ch}
+.q-thanks-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:8px}
+.q-skipped{padding:12px;border-top:1px dashed var(--line);background:var(--sand)}
+.q-skipped p{font-size:10.5px;line-height:1.45;color:var(--muted)}
+.next-buses{padding-top:1px}
+.bus-list{border-top:1px solid var(--line)}
+.bus-row{display:grid;grid-template-columns:60px minmax(0,1fr) auto;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.bus-time{font-family:var(--mono);font-size:17px;font-weight:750;letter-spacing:-.04em;line-height:1;white-space:nowrap}
+.bus-time small{font-family:var(--sans);font-size:8px;font-weight:600;letter-spacing:0;color:var(--muted);margin-left:2px}
+.bus-info{display:flex;align-items:baseline;gap:5px;min-width:0;overflow:hidden}
+.bus-info b{font-family:var(--mono);font-size:9px;background:var(--sand);padding:2px 4px;border-radius:3px;flex:none}
+.bus-info span{font-size:9px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bus-tag{font-family:var(--mono);font-size:6.5px;letter-spacing:.02em;color:#8A5B2C;background:#FBEAC4;border:1px solid #F2DBA8;padding:3px 4px;border-radius:3px;white-space:nowrap}
+.range-note{font-size:9px;line-height:1.5;color:var(--muted);margin-top:8px;padding-left:11px;border-left:2px solid var(--lime)}
+.behind{
+  position:relative;overflow:hidden;
+  background:var(--ink);color:var(--paper);
+  border-radius:var(--r-lg);
+  padding:15px 14px 12px;
+}
+.behind::after{
+  content:"";position:absolute;right:-25px;bottom:-40px;width:130px;height:130px;
+  border-radius:50%;border:1px solid rgba(221,244,91,.22);
+}
+.behind-head{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative;z-index:1}
+.behind .eyebrow{color:var(--teal-muted);font-size:7.5px}
+.behind-wave{width:25px;height:25px;border-radius:50%;background:rgba(255,252,244,.08);display:grid;place-items:center;color:var(--lime)}
+.behind-wave .icon{width:14px;height:14px}
+.behind h2{position:relative;z-index:1;font-size:23px;line-height:1.02;letter-spacing:-.05em;max-width:17ch;margin-top:7px;font-weight:850}
+.behind-copy{position:relative;z-index:1;font-size:10px;line-height:1.5;color:var(--teal-muted);margin-top:7px;max-width:35ch}
+.behind-grid{display:flex;flex-direction:column;gap:5px;margin-top:11px;position:relative;z-index:1}
+.behind-link{
+  display:flex;align-items:center;gap:8px;
+  text-align:left;color:var(--paper);
+  border:1px solid rgba(255,252,244,.16);
+  background:rgba(255,252,244,.055);
+  border-radius:10px;padding:8px 9px;min-height:43px;
+  transition:background .15s ease,border-color .15s ease;
+}
+.behind-link:hover{background:rgba(255,252,244,.11);border-color:rgba(221,244,91,.4)}
+.behind-n{font-family:var(--mono);font-size:7px;color:var(--ink);background:var(--lime);border-radius:50%;width:20px;height:20px;display:grid;place-items:center;flex:none;font-weight:750}
+.behind-txt{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.behind-txt b{font-size:10.5px;font-weight:700;letter-spacing:-.01em}
+.behind-txt span{font-size:8.5px;color:var(--teal-muted);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.behind-link > .icon{width:13px;height:13px;color:var(--lime);flex:none}
+.behind-foot{margin-top:9px;position:relative;z-index:1;font-family:var(--mono);font-size:6.5px;line-height:1.5;letter-spacing:.02em;color:rgba(255,252,244,.42)}
+
+/* =========================================================
+   DRIVER
+   ========================================================= */
+.role-pad{padding:16px 15px 32px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.role-crumbs{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
+.back-chip{
+  display:inline-flex;align-items:center;gap:5px;min-height:30px;
+  border:1px solid rgba(255,252,244,.2);border-radius:999px;
+  padding:6px 9px;color:var(--paper);background:rgba(255,252,244,.075);
+  font-family:var(--mono);font-size:8px;letter-spacing:.01em;line-height:1;
+}
+.back-chip:hover{background:rgba(255,252,244,.14);border-color:rgba(255,252,244,.35)}
+.back-chip.light-chip{color:var(--ink);background:var(--sand);border-color:var(--line)}
+.back-chip.light-chip:hover{background:var(--sand2)}
+.chair-tag{font-family:var(--mono);font-size:7.5px;letter-spacing:.045em;color:var(--lime);text-transform:uppercase}
+.chair-tag.on-paper{color:var(--muted)}
+.eyebrow.on-dark{color:var(--teal-muted);font-size:8px}
+.display.on-dark{color:var(--paper)}
+.driver-screen{background:var(--ink)}
+.driver-screen .lede.on-dark{color:#9ABCB2;font-size:11.5px;max-width:32ch;margin-top:-2px}
+.driver-hl{
+  color:var(--ink);
+  background-image:none;
+  background-color:var(--lime);
+  padding:0 .09em;
+  border-radius:4px;
+}
+.driver-hero{
+  position:relative;overflow:hidden;
+  background:var(--lime);color:var(--ink);
+  border-radius:24px;
+  padding:14px 14px 12px;
+  margin-top:4px;
+  box-shadow:0 12px 28px rgba(0,0,0,.18);
+}
+.driver-ghost{
+  position:absolute;right:-12px;top:-19px;
+  font-size:108px;font-weight:900;letter-spacing:-.1em;line-height:1;
+  color:rgba(6,46,43,.075);pointer-events:none;
+}
+.driver-hero-top{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative;z-index:1}
+.driver-bus{display:flex;align-items:center;gap:5px;min-width:0}
+.driver-bus b{font-family:var(--mono);font-size:10px;background:var(--ink);color:var(--lime);border-radius:4px;padding:3px 5px;line-height:1}
+.driver-bus span{font-size:8px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.driver-sim{font-family:var(--mono);font-size:6.5px;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;color:rgba(6,46,43,.58)}
+.driver-next-label{margin-top:14px;font-family:var(--mono);font-size:7px;text-transform:uppercase;letter-spacing:.09em;color:rgba(6,46,43,.6);position:relative;z-index:1}
+.driver-stop-name{font-size:32px;line-height:.92;letter-spacing:-.06em;font-weight:850;margin-top:3px;position:relative;z-index:1}
+.driver-count-row{display:flex;align-items:center;gap:8px;margin-top:8px;position:relative;z-index:1}
+.driver-count-row > strong{font-size:86px;line-height:.72;letter-spacing:-.09em;font-weight:900;font-variant-numeric:tabular-nums}
+.driver-count-row > span{font-size:11px;font-weight:750;line-height:1.07;letter-spacing:-.015em;max-width:65px}
+.driver-pips{display:flex;flex-wrap:wrap;gap:3px;margin-left:auto;max-width:86px;justify-content:flex-end}
+.d-pip{width:17px;height:17px;border-radius:50%;border:1.4px solid var(--ink);display:grid;place-items:center;background:rgba(255,252,244,.25)}
+.d-pip::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--ink)}
+.d-pip.hollow{background:transparent;border-style:dashed;opacity:.55}
+.d-pip.new{background:var(--ink);animation:pop-in .25s ease-out}
+.d-pip.new::before{background:var(--lime)}
+.driver-signal{
+  display:flex;align-items:center;gap:6px;
+  margin-top:8px;padding:5px 7px;border-radius:7px;
+  background:var(--ink);color:var(--lime);
+  font-family:var(--mono);font-size:7.5px;letter-spacing:.015em;
+  position:relative;z-index:1;
+  animation:rise-in .24s ease-out;
+}
+.sig-dot{width:5px;height:5px;border-radius:50%;background:var(--sun);flex:none;animation:pulse-dot 1.4s infinite}
+.driver-meta{
+  display:flex;align-items:center;gap:5px 10px;flex-wrap:wrap;
+  margin-top:9px;padding-top:8px;border-top:1px solid rgba(6,46,43,.18);
+  font-family:var(--mono);font-size:7px;color:rgba(6,46,43,.7);position:relative;z-index:1;
+}
+.driver-meta span{display:inline-flex;align-items:center;gap:3px}
+.driver-meta .icon{width:10px;height:10px}
+.driver-action{
+  width:100%;min-height:44px;margin-top:9px;
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  background:var(--ink);color:var(--paper);border-radius:11px;
+  font-size:11px;font-weight:750;letter-spacing:-.01em;
+  transition:background .15s ease,color .15s ease;
+}
+.driver-action .icon{width:14px;height:14px;stroke-width:2.3}
+.driver-action:hover{background:var(--deep)}
+.driver-action.is-done{background:transparent;color:var(--ink);border:1.5px solid var(--ink)}
+.driver-action-note{margin-top:6px;font-size:7px;line-height:1.4;color:rgba(6,46,43,.6);text-align:center}
+.driver-received-note{
+  margin-top:7px;padding:5px 7px;border-radius:5px;
+  border:1px dashed rgba(6,46,43,.35);
+  font-family:var(--mono);font-size:7px;line-height:1.4;color:var(--ink);
+  text-align:center;
+}
+.driver-next{margin-top:4px}
+.driver-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding-bottom:7px;border-bottom:1px solid rgba(255,252,244,.14)}
+.driver-section-head h2{font-size:14px;font-weight:750;letter-spacing:-.03em;color:var(--paper)}
+.driver-section-head span{font-size:8.5px;color:var(--teal-muted);white-space:nowrap}
+.driver-section-head b{color:var(--lime);font-family:var(--mono)}
+.driver-stop-list{display:flex;flex-direction:column}
+.driver-stop-row{
+  display:grid;grid-template-columns:41px minmax(0,1fr) auto 22px;align-items:center;gap:7px;
+  padding:9px 0;border-bottom:1px solid rgba(255,252,244,.1);
+}
+.driver-stop-row.is-next{padding-left:6px;margin-left:-6px;background:rgba(221,244,91,.08);border-radius:6px;border-bottom-color:transparent}
+.ds-time{font-family:var(--mono);font-size:6.5px;color:rgba(255,252,244,.5);letter-spacing:-.02em;white-space:nowrap}
+.is-next .ds-time{color:var(--lime)}
+.ds-name{display:flex;flex-direction:column;gap:1px;min-width:0}
+.ds-name b{font-size:9.5px;color:var(--paper);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-name small{font-size:7px;color:rgba(255,252,244,.44);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-pip{display:flex;gap:2px}
+.ds-pip span{width:5px;height:5px;border-radius:50%;border:1px solid rgba(255,252,244,.35)}
+.ds-pip .dot-fill{background:var(--lime);border-color:var(--lime)}
+.muted-pip{opacity:.4}
+.ds-count{font-family:var(--mono);font-size:14px;font-weight:750;color:var(--lime);text-align:right;line-height:1}
+.driver-from-op{
+  margin-top:4px;border:1px solid rgba(255,252,244,.16);
+  background:rgba(255,252,244,.05);border-radius:14px;padding:10px 11px;
+}
+.driver-op-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.op-air{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:6.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--lime)}
+.air-dot{width:4px;height:4px;border-radius:50%;background:var(--lime);animation:pulse-dot 1.6s infinite}
+.driver-from-op p{font-size:9.5px;line-height:1.48;color:var(--paper);margin-top:6px}
+.driver-op-time{display:block;font-family:var(--mono);font-size:6.5px;color:rgba(255,252,244,.43);margin-top:5px}
+.driver-after{
+  margin-top:5px;border-top:1px dashed rgba(255,252,244,.18);padding-top:10px;
+  display:flex;flex-direction:column;gap:7px;
+}
+.after-head{display:flex;align-items:flex-start;gap:7px}
+.after-num{
+  flex:none;width:17px;height:17px;border-radius:50%;border:1px solid rgba(255,252,244,.4);
+  color:var(--lime);display:grid;place-items:center;font-family:var(--serif);font-style:italic;font-size:11px;
+}
+.after-head b{font-size:9.5px;color:var(--paper);font-weight:650}
+.after-head p{font-size:8px;line-height:1.45;color:rgba(255,252,244,.5);margin-top:2px}
+.text-btn.on-dark{color:var(--lime);font-size:8px}
+.text-btn.on-dark:hover{color:var(--paper)}
+@keyframes pop-in{from{transform:scale(.5);opacity:.2}to{transform:scale(1);opacity:1}}
+
+/* =========================================================
+   OPERATOR
+   ========================================================= */
+.operator-screen{background:var(--paper)}
+.operator-screen .role-pad{padding-top:15px;gap:11px}
+.operator-screen .display{font-size:clamp(31px,8.9vw,38px)}
+.operator-screen .lede{font-size:10.5px;line-height:1.5}
+.op-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:2px}
+.metric{background:var(--sand);border-radius:9px;padding:8px 7px 7px;min-width:0}
+.metric b{display:block;font-family:var(--mono);font-size:22px;line-height:1;letter-spacing:-.06em;font-weight:750;color:var(--ink)}
+.metric b span{font-size:10px;color:var(--muted);margin-left:1px}
+.metric small{display:block;font-size:7px;line-height:1.3;color:var(--muted);margin-top:4px;letter-spacing:.005em}
+.op-tabs{display:flex;align-items:stretch;gap:2px;border-bottom:1px solid var(--line);margin-top:2px}
+.op-tab{
+  flex:1;min-height:33px;padding:6px 4px 8px;
+  border-bottom:2px solid transparent;
+  color:var(--muted);font-family:var(--mono);font-size:8px;text-transform:lowercase;letter-spacing:.01em;
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  transition:color .14s ease,border-color .14s ease;
+}
+.op-tab span{display:inline-grid;place-items:center;min-width:14px;height:14px;padding:0 3px;border-radius:7px;background:var(--sand2);font-size:7px;color:var(--ink)}
+.op-tab:hover{color:var(--ink)}
+.op-tab.is-active{color:var(--ink);border-color:var(--ink);font-weight:700}
+.op-tab.is-active span{background:var(--lime)}
+.op-panel{margin-top:5px;animation:rise-in .2s ease-out}
+.flag-card{border:1px solid rgba(6,46,43,.15);border-radius:16px;overflow:hidden;background:var(--paper);box-shadow:0 3px 0 rgba(6,46,43,.07)}
+.flag-head{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:8px 10px;border-bottom:1px dashed rgba(6,46,43,.15);background:var(--sand)}
+.ai-chip{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:7px;text-transform:uppercase;letter-spacing:.05em;font-weight:700;color:var(--ink)}
+.ai-spark{color:var(--coral);font-size:10px;line-height:1}
+.flag-time{font-family:var(--mono);font-size:6.5px;color:var(--muted);white-space:nowrap}
+.flag-body{padding:11px 11px 10px}
+.flag-kicker{font-family:var(--mono);font-size:6.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.flag-body h2{font-size:20px;font-weight:850;line-height:1.02;letter-spacing:-.045em;margin-top:4px;max-width:22ch}
+.flag-lede{font-size:9.5px;line-height:1.45;color:var(--muted);margin-top:5px}
+.incoming-answer{
+  display:flex;align-items:flex-start;gap:6px;
+  margin-top:9px;padding:7px 8px;
+  border-left:2px solid var(--coral);background:#FFF0EA;
+  border-radius:3px 7px 7px 3px;
+  font-size:8.5px;line-height:1.4;color:#593328;
+  animation:rise-in .25s ease-out;
+}
+.ia-mark{flex:none;width:14px;height:14px;border-radius:50%;display:grid;place-items:center;background:var(--coral);color:var(--paper);font-family:var(--mono);font-size:8px;font-weight:700;margin-top:1px}
+.incoming-answer b{font-weight:750}
+.ia-link{margin-left:auto;font-family:var(--mono);font-size:7px;text-decoration:underline;text-underline-offset:2px;flex:none;color:#8E3D27}
+.evidence{margin-top:9px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.ev-row{display:grid;grid-template-columns:44px minmax(0,1fr);gap:7px;padding:7px 0;border-bottom:1px solid rgba(6,46,43,.08)}
+.ev-row:last-child{border-bottom:0}
+.ev-key{font-family:var(--mono);font-size:6px;line-height:1.4;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);padding-top:2px}
+.ev-val{display:flex;flex-direction:column;gap:1px;min-width:0}
+.ev-val b{font-size:9px;font-weight:700;line-height:1.3}
+.ev-val small{font-size:7.5px;line-height:1.4;color:var(--muted)}
+.ev-val small.is-alert{color:var(--coral);font-weight:650}
+.ai-doubt{margin-top:9px;border:1px solid #EAD6A5;background:#FDF5DC;border-radius:9px;padding:8px}
+.doubt-head{display:flex;align-items:center;gap:5px;font-family:var(--mono);font-size:7px;text-transform:uppercase;letter-spacing:.03em;color:#7C5B1F}
+.doubt-head span{width:13px;height:13px;border-radius:50%;border:1px solid #C8A24C;display:grid;place-items:center;font-family:var(--serif);font-style:italic;font-size:9px;line-height:1}
+.doubt-head b{font-weight:700}
+.ai-doubt p{font-size:8px;line-height:1.45;color:#6B5427;margin-top:4px}
+.public-preview{margin-top:10px}
+.pp-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px}
+.pp-head .eyebrow{font-size:6.5px}
+.pp-edit{font-family:var(--mono);font-size:6px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:2px 4px}
+#public-message{
+  width:100%;resize:vertical;min-height:61px;
+  border:1px solid rgba(6,46,43,.2);border-radius:9px;
+  background:var(--paper);padding:8px;
+  font-size:9px;line-height:1.45;color:var(--ink);
+  display:block;
+}
+#public-message:focus{outline:2px solid var(--coral);outline-offset:1px;border-color:transparent}
+.mini-public{margin-top:6px;background:var(--sand);border-left:3px solid var(--coral);border-radius:0 8px 8px 0;padding:7px 8px}
+.mp-label{display:flex;align-items:center;gap:4px;font-family:var(--mono);font-size:6px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.mp-label b{color:var(--ink);background:var(--lime);border-radius:2px;padding:1px 3px;font-size:5.5px}
+.mini-public p{font-size:8.5px;line-height:1.45;color:#314942;margin-top:3px}
+.mp-foot{display:block;font-family:var(--mono);font-size:5.5px;color:var(--muted-2);margin-top:4px}
+.pp-hint{font-size:7px;line-height:1.45;color:var(--muted);margin-top:5px}
+.decision-buttons{display:flex;flex-direction:column;gap:5px;margin-top:10px}
+.decision-primary{
+  width:100%;min-height:44px;border-radius:9px;background:var(--ink);color:var(--paper);
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  font-size:10px;font-weight:700;line-height:1.2;text-align:center;padding:7px 10px;
+  transition:background .15s ease;
+}
+.decision-primary:hover{background:var(--forest)}
+.decision-primary .icon{width:13px;height:13px}
+.decision-secondary{
+  width:100%;min-height:37px;border-radius:9px;
+  border:1px solid rgba(6,46,43,.22);background:transparent;
+  font-size:9px;font-weight:650;color:var(--ink);padding:6px 10px;
+  transition:background .15s ease;
+}
+.decision-secondary:hover{background:var(--sand)}
+.decision-tertiary{
+  min-height:30px;font-family:var(--mono);font-size:7px;color:var(--muted);
+  text-decoration:underline;text-underline-offset:2px;
+}
+.decision-tertiary:hover{color:var(--coral)}
+.flag-sign{margin-top:8px;font-family:var(--mono);font-size:6px;line-height:1.45;letter-spacing:.02em;color:var(--muted-2);text-align:center}
+.operator-settled{border:1px solid rgba(6,46,43,.15);border-radius:16px;padding:14px 12px;background:var(--sand);text-align:center;animation:rise-in .25s ease-out}
+.settled-stamp{width:40px;height:40px;border-radius:50%;background:var(--lime);color:var(--ink);display:grid;place-items:center;margin:0 auto 8px;transform:rotate(-6deg);border:1.5px solid var(--ink)}
+.settled-stamp .icon{width:21px;height:21px;stroke-width:2.3}
+.operator-settled h2{font-size:24px;line-height:1;letter-spacing:-.05em;margin-top:4px;font-weight:850}
+.operator-settled > p#settled-copy{font-size:9.5px;line-height:1.5;color:var(--muted);margin-top:6px;max-width:34ch;margin-left:auto;margin-right:auto}
+.settled-actions{display:flex;flex-direction:column;align-items:center;gap:3px;margin-top:10px}
+.settled-actions .decision-secondary{width:auto;padding-left:14px;padding-right:14px}
+.op-footnote{font-size:7.5px;line-height:1.45;color:var(--muted);margin-top:8px}
+.op-list{display:flex;flex-direction:column;gap:6px}
+.decision-row{border:1px solid var(--line);border-radius:11px;padding:9px 10px;background:var(--paper)}
+.dr-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.dr-time{font-family:var(--mono);font-size:6.5px;color:var(--muted)}
+.dr-badge{font-family:var(--mono);font-size:6px;text-transform:uppercase;letter-spacing:.04em;padding:2px 4px;border-radius:3px;font-weight:650}
+.dr-badge.published{background:var(--lime);color:var(--ink)}
+.dr-badge.held{background:var(--sand2);color:var(--muted)}
+.dr-title{font-size:10px;font-weight:750;line-height:1.25;margin-top:4px;letter-spacing:-.01em}
+.dr-copy{font-size:8px;line-height:1.45;color:var(--muted);margin-top:3px}
+.dr-notice{margin-top:5px;border-left:2px solid var(--coral);padding-left:5px;font-size:8px;line-height:1.4;color:#4C5E57}
+.dr-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
+.dr-remove{font-family:var(--mono);font-size:6.5px;text-decoration:underline;text-underline-offset:2px;color:var(--muted)}
+.dr-remove:hover{color:var(--coral)}
+.op-empty{border:1px dashed var(--line);border-radius:12px;padding:18px 12px;text-align:center}
+.op-empty b{display:block;font-size:13px;letter-spacing:-.03em}
+.op-empty p{font-size:8.5px;line-height:1.45;color:var(--muted);margin-top:3px}
+.operator-rel{margin-top:12px;border-top:1px solid var(--line);padding-top:9px;display:flex;flex-direction:column;gap:6px}
+.op-rel-actions{display:flex;flex-direction:column;gap:2px;align-items:flex-start}
+.op-rel-actions .text-btn{font-size:8px}
+.op-disclaimer{font-family:var(--mono);font-size:6px;line-height:1.5;letter-spacing:.01em;color:var(--muted-2);margin-top:3px}
+.on-paper{color:var(--muted)}
+
+/* =========================================================
+   OVERLAYS / SHEETS
+   ========================================================= */
+.overlay{
+  position:absolute;inset:0;z-index:80;
+  display:flex;align-items:flex-end;justify-content:center;
+  background:rgba(4,27,25,.56);
+  backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
+  opacity:0;transition:opacity .18s ease;
+  pointer-events:none;
+}
+.overlay.open{opacity:1;pointer-events:auto}
+.overlay[hidden]{display:none!important}
+.sheet{
+  width:100%;max-height:92%;
+  overflow-y:auto;overscroll-behavior:contain;
+  background:var(--paper);
+  border-radius:23px 23px 0 0;
+  border-top:1px solid rgba(6,46,43,.18);
+  padding:0 14px max(18px,env(safe-area-inset-bottom));
+  transform:translateY(26px);
+  transition:transform .22s cubic-bezier(.22,.8,.32,1);
+  box-shadow:0 -18px 40px rgba(4,27,25,.18);
+  scrollbar-width:thin;
+}
+.overlay.open .sheet{transform:none}
+.sheet:focus{outline:none}
+.sheet-handle{width:35px;height:4px;border-radius:99px;background:var(--sand2);margin:7px auto 0}
+.sheet-head{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:10px;
+  padding:12px 1px 10px;
+  border-bottom:1px solid var(--line);
+  position:sticky;top:0;z-index:4;background:var(--paper);
+}
+.sheet-head h2{font-size:27px;font-weight:850;line-height:.96;letter-spacing:-.055em;margin-top:5px}
+.sheet-subtitle{font-size:9px;color:var(--muted);line-height:1.4;margin-top:5px}
+.sheet-close{
+  flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);
+  display:grid;place-items:center;background:var(--paper);color:var(--ink);
+  transition:background .15s ease;
+}
+.sheet-close:hover{background:var(--sand)}
+.sheet-close .icon{width:16px;height:16px}
+.sheet-body{padding:12px 0 4px;display:flex;flex-direction:column;gap:11px}
+.sheet-lede{font-size:10.5px;line-height:1.55;color:var(--muted)}
+.role-cards{display:flex;flex-direction:column;gap:5px;margin-top:1px}
+.role-card{
+  display:flex;align-items:flex-start;gap:8px;text-align:left;
+  border:1px solid var(--line);border-radius:12px;background:var(--paper);
+  padding:10px 9px;min-height:62px;
+  transition:background .15s ease,border-color .15s ease;
+}
+.role-card:hover{background:var(--sand);border-color:rgba(6,46,43,.28)}
+.rc-num{flex:none;width:21px;height:21px;border-radius:50%;background:var(--ink);color:var(--lime);display:grid;place-items:center;font-family:var(--mono);font-size:7.5px;font-weight:700}
+.rc-copy{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.rc-copy b{font-size:11.5px;letter-spacing:-.02em;font-weight:800}
+.rc-copy span{font-size:8.5px;line-height:1.45;color:var(--muted)}
+.rc-arrow{width:14px;height:14px;color:var(--muted);flex:none;margin-top:2px}
+.rc-state{font-family:var(--mono);font-size:6px;text-transform:uppercase;letter-spacing:.04em;background:var(--lime);color:var(--ink);border-radius:3px;padding:2px 4px;white-space:nowrap;flex:none}
+.about-partiu{display:flex;gap:8px;background:var(--sand);border-radius:12px;padding:10px;margin-top:2px}
+.about-mark{flex:none;width:25px;height:25px;border-radius:50%;background:var(--ink);color:var(--lime);display:grid;place-items:center}
+.about-mark .icon{width:14px;height:14px}
+.about-partiu b{font-size:9.5px;font-weight:750}
+.about-partiu p{font-size:8px;line-height:1.5;color:var(--muted);margin-top:3px}
+.about-partiu p.tiny{font-family:var(--mono);font-size:6.5px;line-height:1.5;margin-top:4px}
+.sheet-done{
+  width:100%;min-height:41px;border-radius:9px;background:var(--ink);color:var(--paper);
+  font-size:9.5px;font-weight:700;margin-top:2px;
+}
+.sheet-done:hover{background:var(--forest)}
+.sheet-disclaimer{font-family:var(--mono);font-size:6.5px;line-height:1.5;color:var(--muted);margin-top:3px}
+.line-status{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;background:var(--ink);border-radius:8px;color:var(--paper)}
+.ls-bus{display:flex;align-items:center;gap:5px;color:var(--lime);font-size:8px;font-weight:650;white-space:nowrap}
+.ls-bus .icon{width:13px;height:13px}
+.ls-right{font-family:var(--mono);font-size:6.5px;color:var(--teal-muted);text-align:right;line-height:1.4}
+.ls-right b{color:var(--paper);font-weight:600}
+.route-head{display:flex;justify-content:space-between;font-family:var(--mono);font-size:6px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:3px 2px 0}
+.route-head span:last-child{text-align:right}
+.route-list{position:relative;display:flex;flex-direction:column}
+.route-list::before{content:"";position:absolute;left:5px;top:10px;bottom:14px;width:1px;background:repeating-linear-gradient(180deg,var(--line) 0 3px,transparent 3px 6px)}
+.route-stop{position:relative;display:grid;grid-template-columns:13px minmax(0,1fr) auto;gap:7px;align-items:center;padding:7px 2px;position:relative;border-bottom:1px solid rgba(6,46,43,.06)}
+.route-stop:last-child{border-bottom:0}
+.rs-dot{position:relative;z-index:1;width:9px;height:9px;border-radius:50%;background:var(--paper);border:1.5px solid var(--muted-2);margin-left:1px}
+.route-stop.passed{opacity:.6}
+.route-stop.passed .rs-dot{background:var(--muted-2);border-color:var(--muted-2)}
+.route-stop.here{background:#F6FBDA;border-radius:6px;margin:2px 0;padding-left:5px;padding-right:5px}
+.route-stop.here .rs-dot{width:11px;height:11px;background:var(--ink);border:2px solid var(--sun);box-shadow:0 0 0 2px var(--paper)}
+.route-stop.with-bus .rs-dot{background:var(--lime);border-color:var(--ink)}
+.rs-name{display:flex;flex-direction:column;gap:1px;min-width:0}
+.rs-name b{font-size:9.5px;font-weight:650;letter-spacing:-.01em}
+.rs-name small{font-size:6.8px;color:var(--muted);line-height:1.3}
+.route-stop.here .rs-name b{font-size:10.5px;font-weight:800}
+.rs-time{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:-.03em;white-space:nowrap;text-align:right;color:var(--ink)}
+.rs-time small{font-family:var(--sans);font-size:6px;color:var(--muted);margin-left:1px}
+.route-stop.passed .rs-time{color:var(--muted);font-size:9px}
+.route-stop.here .rs-time{background:var(--ink);color:var(--lime);padding:3px 4px;border-radius:3px;font-size:9.5px}
+.route-stop.here .rs-time small{color:var(--teal)}
+.route-window-note{display:flex;gap:7px;align-items:flex-start;background:var(--sand);border-radius:8px;padding:8px;margin-top:2px}
+.rwn-band{flex:none;width:15px;height:15px;background:repeating-linear-gradient(135deg,var(--lime) 0 4px,#cbe54f 4px 8px);border-radius:3px;margin-top:1px}
+.route-window-note p{font-size:8px;line-height:1.45;color:var(--muted)}
+.route-window-note b{color:var(--ink);font-weight:700}
+.line-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px}
+.line-actions .decision-secondary{width:auto;padding-left:12px;padding-right:12px;font-size:8px}
+.line-actions .text-btn{font-size:8px}
+.notice-policy{display:flex;gap:7px;background:var(--ink);color:var(--paper);border-radius:9px;padding:8px}
+.np-icon{flex:none;width:16px;height:16px;border-radius:50%;background:var(--lime);color:var(--ink);display:grid;place-items:center;font-family:var(--mono);font-size:8px;font-weight:700}
+.notice-policy p{font-size:8px;line-height:1.45;color:#D8E6E1}
+.sheet-notices-list{display:flex;flex-direction:column;gap:6px}
+.notice-item{border:1px solid var(--line);border-left:3px solid var(--coral);border-radius:0 9px 9px 0;background:var(--paper);padding:8px 9px}
+.notice-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;font-family:var(--mono);font-size:6px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.notice-meta .nm-live{color:var(--ink);background:var(--lime);border-radius:2px;padding:1px 3px;font-weight:650;letter-spacing:.03em}
+.notice-text{font-size:9.5px;line-height:1.45;color:#2E423B;margin-top:4px}
+.notice-foot{font-family:var(--mono);font-size:5.8px;color:var(--muted-2);margin-top:4px}
+.notice-empty{padding:18px 12px;text-align:center;border:1px dashed var(--line);border-radius:9px;font-size:9px;line-height:1.5;color:var(--muted)}
+.notice-birth{display:flex;gap:7px;align-items:flex-start;margin-top:3px}
+.nb-line{width:2px;height:31px;background:var(--lime);flex:none;border-radius:2px;margin-left:2px}
+.notice-birth b{font-size:9px;font-weight:750}
+.notice-birth p{font-size:7.5px;line-height:1.5;color:var(--muted);margin-top:2px}
+.line-operator-btn{
+  width:100%;min-height:37px;border-radius:8px;border:1px solid var(--line);
+  font-size:8.5px;font-weight:650;display:flex;align-items:center;justify-content:center;gap:5px;
+}
+.line-operator-btn:hover{background:var(--sand)}
+.line-operator-btn .icon{width:12px;height:12px}
+
+/* SHARE POSTER */
+.share-sheet .sheet-head h2{font-size:24px}
+.share-poster{
+  position:relative;overflow:hidden;
+  background:var(--deep);color:var(--paper);
+  border-radius:14px;
+  padding:13px 13px 10px;
+  box-shadow:0 9px 22px rgba(6,46,43,.18);
+}
+.share-poster::before{content:"";position:absolute;width:150px;height:150px;border-radius:50%;right:-50px;top:-50px;background:radial-gradient(circle,rgba(221,244,91,.2),transparent 68%)}
+.sp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative;z-index:1}
+.sp-head .brand-mark{width:21px;height:21px}
+.sp-head .brand-word{font-size:17px;color:var(--paper)}
+.sp-sim{display:flex;align-items:center;gap:4px;font-family:var(--mono);font-size:5.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--lime);line-height:1.2;text-align:right}
+.sp-sim span{width:4px;height:4px;border-radius:50%;background:var(--lime);flex:none}
+.sp-line{display:flex;align-items:center;gap:6px;margin-top:13px;position:relative;z-index:1;min-width:0}
+.sp-route{font-family:var(--mono);font-size:9px;background:var(--sun);color:var(--ink);font-weight:800;padding:3px 5px;border-radius:3px;line-height:1}
+.sp-dir{font-size:7.5px;color:var(--teal-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-kicker{font-family:var(--mono);font-size:6.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--teal-muted);margin-top:12px;position:relative;z-index:1}
+.sp-nums{display:flex;align-items:baseline;gap:1px;color:var(--paper);font-size:58px;line-height:.8;font-weight:900;letter-spacing:-.09em;margin-top:4px;position:relative;z-index:1;font-variant-numeric:tabular-nums}
+.sp-nums > span{color:var(--sun);font-weight:500;letter-spacing:-.1em;margin:0 1px}
+.sp-nums em{font-family:var(--sans);font-size:9px;font-style:normal;color:var(--lime);font-weight:700;letter-spacing:0;margin-left:4px;transform:translateY(-2px)}
+.sp-abs{font-family:var(--mono);font-size:7px;line-height:1.45;color:var(--teal-muted);margin-top:6px;position:relative;z-index:1}
+.sp-band{display:flex;gap:2px;margin-top:9px;position:relative;z-index:1}
+.sp-band span{display:block;height:8px;border-radius:1px;background:repeating-linear-gradient(135deg,var(--lime) 0 4px,#c5df4b 4px 8px);flex:1;opacity:.95}
+.sp-band span:nth-child(1),.sp-band span:nth-child(6){height:3px;background:rgba(255,252,244,.2);align-self:center}
+.sp-band span:nth-child(2),.sp-band span:nth-child(5){height:5px;opacity:.6;align-self:center}
+.sp-copy{font-size:9px;line-height:1.42;color:#D8E8E2;margin-top:8px;position:relative;z-index:1}
+.sp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:7px;border-top:1px solid rgba(255,252,244,.14);position:relative;z-index:1}
+.sp-foot span{font-family:var(--mono);font-size:5.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--teal-muted)}
+.sp-foot span:first-child{color:var(--lime)}
+.sp-wave{width:calc(100% + 26px);height:20px;margin:7px -13px -10px;color:rgba(221,244,91,.45);position:relative;z-index:0}
+.share-message{font-size:9px;line-height:1.5;color:var(--muted);background:var(--sand);border-radius:7px;padding:7px 8px}
+.share-actions{display:flex;flex-direction:column;gap:5px}
+.share-actions .decision-primary{min-height:39px;font-size:9px}
+.share-copy{min-height:31px;font-family:var(--mono);font-size:7.5px;text-decoration:underline;text-underline-offset:3px;color:var(--muted)}
+.share-status{margin-top:-3px;text-align:center}
+/* TOAST */
+.toast{
+  position:absolute;z-index:70;left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));
+  background:var(--ink);color:var(--paper);
+  border:1px solid rgba(221,244,91,.4);
+  border-left:3px solid var(--lime);
+  border-radius:10px;padding:9px 10px;
+  font-size:9px;line-height:1.45;
+  box-shadow:0 10px 25px rgba(4,27,25,.24);
+  opacity:0;transform:translateY(7px);pointer-events:none;
+  transition:opacity .18s ease,transform .18s ease;
+  max-height:96px;overflow:hidden;
+}
+.toast.is-on{opacity:1;transform:none}
+.topbar{padding-top:max(11px,env(safe-area-inset-top))}
+/* final legibility pass */
+.window-caption{font-size:9.5px}
+.window-caption .left{max-width:21ch}
+.flag-lede{font-size:10px;line-height:1.5}
+.ev-val b{font-size:9.5px}
+.ev-val small{font-size:8px;line-height:1.5}
+.ai-doubt p{font-size:8.5px;line-height:1.5}
+.mini-public p{font-size:9px;line-height:1.5}
+.dr-title{font-size:10.5px}
+.dr-copy{font-size:8.5px;line-height:1.5}
+.ds-name b{font-size:10px}
+.ds-name small{font-size:7.5px}
+.driver-action-note{font-size:7.5px}
+.operator-screen .lede{font-size:11px;line-height:1.55}
+.op-footnote{font-size:8px;line-height:1.5}
+.flag-sign{font-size:6.5px}
+.share-message{font-size:9.5px;line-height:1.55}
+.driver-screen .driver-hero{box-shadow:0 14px 30px rgba(0,0,0,.22)}
+@media (max-width:370px){
+  .role-pad{padding-left:12px;padding-right:12px}
+  .driver-stop-name{font-size:29px}
+  .driver-count-row > strong{font-size:78px}
+  .q-body h2{font-size:24px}
+  .here h2{font-size:21px}
+  .here-btn-copy strong{font-size:18px}
+  .screen-pad{gap:15px}
+}
+/* end of Partiu styles */
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+  <symbol id="mk" viewBox="0 0 32 32">
+    <rect width="32" height="32" rx="10" fill="currentColor"/>
+    <path d="M8.4 23.2C11.2 17.4 12.4 9 22.4 9" fill="none" stroke="#DDF45B" stroke-width="2.8" stroke-linecap="round"/>
+    <circle cx="8.4" cy="23.2" r="2.7" fill="#FFC94A"/>
+    <circle cx="22.4" cy="9" r="2.7" fill="#FFFCF4"/>
+  </symbol>
+  <symbol id="i-bus" viewBox="0 0 24 24">
+    <rect x="4" y="3.5" width="16" height="15" rx="3"/><path d="M4 10h16M8 21v-2.5M16 21v-2.5M8 7h.01M16 7h.01"/>
+  </symbol>
+  <symbol id="i-route" viewBox="0 0 24 24">
+    <circle cx="6" cy="5" r="2.3"/><circle cx="18" cy="19" r="2.3"/>
+    <path d="M6 7.5v3.2a3 3 0 0 0 3 3h6a3 3 0 0 1 3 3v0"/>
+  </symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24">
+    <path d="M18 9a6 6 0 0 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M13.7 20a2 2 0 0 1-3.4 0"/>
+  </symbol>
+  <symbol id="i-chairs" viewBox="0 0 24 24">
+    <circle cx="9" cy="8" r="2.6"/><path d="M4.5 20v-2a4.5 4.5 0 0 1 9 0v2"/>
+    <circle cx="17" cy="10" r="2"/><path d="M15.5 20v-1.5a3.5 3.5 0 0 1 4.9-3.2"/>
+  </symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l12 7.5-12 7.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24">
+    <path d="M12 16V3m0 0L7.5 7.5M12 3l4.5 4.5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>
+  </symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24">
+    <path d="M7.2 12.2V6.4a1.5 1.5 0 0 1 3 0v4.4m0-5.2V4.2a1.5 1.5 0 0 1 3 0v6.7m0-4.6a1.5 1.5 0 0 1 3 0v5.1m0-2.2a1.5 1.5 0 0 1 3 0v5.1c0 3.9-2.2 6.5-5.7 6.5h-1.4c-1.6 0-3.1-.8-4-2.1l-3.3-4.8a1.6 1.6 0 0 1 2.3-2.2l1.8 1.3"/>
+  </symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5l4.8 4.8L19.5 7"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5l5 5-5 5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5Z"/><path d="M3 13l9 5 9-5"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 9c2-3 4-3 6 0s4 3 6 0 4-3 6 0M2 15c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/></symbol>
+</svg>
+
+<div class="page">
+  <div class="stage">
+    <aside class="poster" aria-label="Sobre o Partiu">
+      <div class="poster-brand">
+        <span class="brand">
+          <svg class="brand-mark" style="color:var(--ink)" aria-hidden="true"><use href="#mk"/></svg>
+          <span class="brand-word">partiu<span class="brand-dot">.</span></span>
+        </span>
+        <span class="eyebrow">protótipo · rio</span>
+      </div>
+      <p class="poster-kicker">mobilidade que fala como gente</p>
+      <h1 class="poster-title">A janela<br>é a <em>promessa.</em></h1>
+      <p class="poster-copy"><strong>Partiu</strong> não finge saber o minuto exato. Mostra a faixa em que seu ônibus deve chegar, escuta quem está no ponto e deixa gente de verdade decidir o que vira aviso. <strong>Mesma cidade. Outra conversa.</strong></p>
+      <nav class="chairs-list" aria-label="Ver as três cadeiras do Partiu">
+        <button class="chair-row is-active" data-chair="rider" data-view="rider">
+          <span class="chair-n">01</span>
+          <span class="chair-text"><b>Quem espera</b><small>vê a janela, avisa que está aqui e conta o que só ela viu.</small></span>
+          <span class="chair-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button class="chair-row" data-chair="driver" data-view="driver">
+          <span class="chair-n">02</span>
+          <span class="chair-text"><b>Quem dirige</b><small>vê quantas pessoas esperam. Só o número, sem nome.</small></span>
+          <span class="chair-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button class="chair-row" data-chair="operator" data-view="operator">
+          <span class="chair-n">03</span>
+          <span class="chair-text"><b>Quem decide</b><small>revisa o que a IA levantou e escolhe o que o público fica sabendo.</small></span>
+          <span class="chair-arrow" aria-hidden="true">↗</span>
+        </button>
+      </nav>
+      <div class="poster-foot">
+        <span class="palette" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span>projeto independente · dados simulados</span>
+        <span>sem vínculo oficial</span>
+      </div>
+      <div class="poster-ticket" aria-hidden="true">
+        <div class="pt-top"><span>397 · praia do vidro</span><span>↗</span></div>
+        <div class="pt-line"><b>8–13</b><span>min</span></div>
+        <div class="pt-abs">14:14 – 14:19 · janela</div>
+        <div class="pt-wave"></div>
+      </div>
+    </aside>
+
+    <main class="phone" aria-label="Aplicativo Partiu">
+      <header class="topbar">
+        <button class="brand-btn" id="brand-home" aria-label="Partiu, voltar para quem espera">
+          <span class="brand">
+            <svg class="brand-mark" style="color:var(--ink)" aria-hidden="true"><use href="#mk"/></svg>
+            <span class="brand-word">partiu<span class="brand-dot">.</span></span>
+          </span>
+        </button>
+        <div class="sim-chip" role="status" aria-label="Horário simulado">
+          <span class="sim-dot" id="sim-dot" aria-hidden="true"></span>
+          <span class="sim-copy"><strong id="top-clock">14:06</strong><span>horário simulado</span></span>
+        </div>
+        <div class="top-actions">
+          <button class="icon-btn" id="roles-btn" data-open-sheet="roles" aria-label="Ver as três cadeiras" title="Ver as três cadeiras">
+            <svg class="icon" aria-hidden="true"><use href="#i-chairs"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="app-body" id="app-body">
+        <section class="screen" id="screen-rider" aria-labelledby="rider-title">
+          <div class="screen-pad">
+            <div class="rider-top">
+              <div class="rider-meta">
+                <p class="eyebrow"><span class="bar" aria-hidden="true"></span><span>ponto da amendoeira · hoje</span></p>
+                <button class="text-btn" data-open-sheet="line">ver linha <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+              </div>
+              <div class="rider-title-row">
+                <h1 class="display" id="rider-title">O <span class="hl">397</span> vem aí.</h1>
+              </div>
+              <p class="rider-sub"><span class="dest">Praia do Vidro</span><span class="dot-sep" aria-hidden="true"></span><span>sentido orla</span><span class="dot-sep" aria-hidden="true"></span><span>Ponto da Amendoeira</span></p>
+            </div>
+
+            <article class="arrival" aria-labelledby="arrival-heading">
+              <div class="arrival-top">
+                <span class="route-pill"><b>397</b><span>Maré Alta → Praia do Vidro</span></span>
+                <span class="replay-pill" id="replay-state"><span class="rp-dot" aria-hidden="true"></span><span id="replay-pill-text">GPS replay</span></span>
+              </div>
+
+              <h2 class="arrival-kicker" id="arrival-heading"><span id="arrival-kicker">chega entre</span></h2>
+              <div class="arrival-big" id="arrival-big">
+                <span id="arrival-low">8</span><span class="dash" aria-hidden="true">–</span><span id="arrival-high">13</span><span class="unit">min</span>
+              </div>
+              <div class="arrival-closed" id="arrival-closed" hidden>
+                <strong>A janela fechou.</strong>
+                <span>Ainda não temos sinal de que ele parou. Se ele passou por você, a operação precisa saber.</span>
+              </div>
+              <p class="arrival-clock" id="arrival-clock">entre <b>14:14</b> e <b>14:19</b>.</p>
+              <p class="sr-only" id="arrival-announcer">Chega entre 8 e 13 minutos, isto é, entre 14:14 e 14:19. Horário simulado.</p>
+
+              <div class="window-wrap">
+                <div class="window" id="arrival-window" role="img" aria-label="Janela de chegada numa régua de 20 minutos: entre 8 e 13 minutos a partir de agora.">
+                  <div class="window-track" aria-hidden="true"></div>
+                  <div class="window-band" id="window-band" style="left:40%;width:25%" aria-hidden="true"></div>
+                  <span class="window-tick tick-0" style="left:0" aria-hidden="true"></span>
+                  <span class="window-tick" id="tick-low" style="left:40%" aria-hidden="true"></span>
+                  <span class="window-tick" id="tick-high" style="left:65%" aria-hidden="true"></span>
+                  <span class="window-tick tick-end" style="left:100%" aria-hidden="true"></span>
+                  <span class="window-label first" aria-hidden="true">agora</span>
+                  <span class="window-label strong lime" id="tick-low-label" style="left:40%" aria-hidden="true">8</span>
+                  <span class="window-label strong" id="tick-high-label" style="left:65%" aria-hidden="true">13</span>
+                  <span class="window-label last" aria-hidden="true">20 min</span>
+                </div>
+              </div>
+              <div class="window-caption">
+                <span class="left"><span class="wc-dot" aria-hidden="true"></span><span>não é promessa: é onde a gente aposta hoje.</span></span>
+                <span class="right" id="updated-at">atualizado 14:05</span>
+              </div>
+
+              <div class="arrival-actions">
+                <button class="ghost-on-dark share" id="share-window" type="button">
+                  <svg class="icon" aria-hidden="true"><use href="#i-share"/></svg> mandar a janela
+                </button>
+                <button class="ghost-on-dark" id="why-toggle" type="button" aria-expanded="false" aria-controls="why-panel">
+                  por que essa janela? <svg class="icon" aria-hidden="true"><use href="#i-chev"/></svg>
+                </button>
+              </div>
+
+              <div class="why-panel" id="why-panel" hidden>
+                <p>A IA e o GPS chegaram nesta faixa. Ela é larga de propósito.</p>
+                <ul class="why-list">
+                  <li><span class="wn" aria-hidden="true">1</span><span><b>Ponto confirmado</b>O 397 passou na Bica do Cedro às 13:59, no GPS replay.</span></li>
+                  <li><span class="wn" aria-hidden="true">2</span><span><b>Gente no ponto</b>Duas pessoas sinalizaram “tô aqui” na Amendoeira.</span></li>
+                  <li><span class="wn" aria-hidden="true">3</span><span><b>Trânsito</b>A Av. das Gaivotas está 4 min acima do normal neste horário.</span></li>
+                </ul>
+                <p class="why-doubt"><b>A IA não sabe:</b> se o ônibus está lotado, se a porta vai abrir ou se o sinal vai mudar. A janela assume esse risco pra você.</p>
+              </div>
+
+              <div class="replay-controls">
+                <button class="replay-btn" id="replay-btn" type="button" aria-pressed="false">
+                  <svg class="icon" id="replay-icon" aria-hidden="true"><use href="#i-play"/></svg><span id="replay-label">replay do GPS</span>
+                </button>
+                <span class="replay-note" id="replay-note">14:06 · horário simulado<br>reprodução de 13:52</span>
+              </div>
+            </article>
+
+            <button class="notice-strip" id="rider-notice" data-open-sheet="notices" aria-label="Ler o recado da operação">
+              <span class="notice-mark" aria-hidden="true">!</span>
+              <span class="notice-copy"><span class="notice-label">recado da operação <b id="notice-new" hidden>novo</b></span><span id="rider-notice-text" aria-live="polite">Desvio na Rua do Açúcar: o 397 segue pela Av. das Gaivotas até as 16h. Seu ponto não muda.</span></span>
+              <svg class="icon" aria-hidden="true"><use href="#i-chev"/></svg>
+            </button>
+
+            <section class="here" id="here-card" aria-labelledby="here-title">
+              <div class="here-top">
+                <p class="eyebrow ink-eye"><span class="bar" aria-hidden="true"></span>seu sinal no ponto</p>
+                <span class="here-stamp" id="here-stamp" hidden>visto pela cabine</span>
+              </div>
+              <h2 id="here-title">Tem gente esperando. Diz que você também.</h2>
+              <div class="here-row">
+                <div class="waiting">
+                  <span class="pips" id="rider-pips" aria-hidden="true">
+                    <span class="pip">1</span><span class="pip">2</span>
+                  </span>
+                  <span class="waiting-copy"><strong id="rider-waiting-count">2 pessoas</strong><span>esperando na Amendoeira</span></span>
+                </div>
+                <span class="privacy"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>só a contagem chega na cabine</span>
+              </div>
+              <button class="here-btn" id="here-btn" type="button" aria-pressed="false" aria-describedby="here-feedback">
+                <span class="here-ico"><svg class="icon" aria-hidden="true"><use href="#i-hand"/></svg></span>
+                <span class="here-btn-copy"><strong id="here-label">Tô aqui</strong><small id="here-sub">avisa o motorista. sem nome, sem exposição.</small></span>
+                <span class="here-check" id="here-check" hidden><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>
+              </button>
+              <div class="here-feedback" id="here-feedback" aria-live="polite">O motorista vê o número no painel antes de chegar.</div>
+              <button class="undo-btn" id="here-undo" type="button" hidden>desfazer meu sinal</button>
+            </section>
+
+            <section class="question" id="question-card" aria-labelledby="q-title">
+              <div class="question-top">
+                <span class="tag"><span class="q-pulse" aria-hidden="true"></span>a IA pergunta</span>
+                <span id="q-time">13:58 · horário simulado</span>
+              </div>
+              <div class="q-body" id="question-body">
+                <span class="q-mark" aria-hidden="true">?</span>
+                <p class="eyebrow q-overline">só quem está no ponto viu</p>
+                <h2 id="q-title">O 397 parou pra você?</h2>
+                <p id="q-context">Ele passou na Amendoeira às 13:58. O GPS viu o ônibus, mas não viu a porta abrir.</p>
+                <div class="q-options" id="question-options" role="group" aria-labelledby="q-title">
+                  <button type="button" data-answer="stopped-in"><span class="qnum">1</span>Parou e eu entrei</button>
+                  <button type="button" data-answer="stopped-out"><span class="qnum">2</span>Parou, não entrei</button>
+                  <button type="button" data-answer="passed"><span class="qnum">3</span>Passou sem parar</button>
+                  <button type="button" data-answer="absent"><span class="qnum">4</span>Não estava aqui</button>
+                </div>
+                <button class="q-skip" id="question-skip" type="button">agora não, valeu</button>
+              </div>
+              <div class="q-thanks" id="question-thanks" hidden>
+                <span class="thanks-check" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                <div>
+                  <p class="eyebrow q-overline">anotado · obrigado</p>
+                  <h2 id="q-thanks-title">Você viu o que o GPS não viu.</h2>
+                  <p id="q-thanks-copy">Sua resposta foi junto para a fila da operação. Ninguém publica nada sem revisar antes.</p>
+                  <div class="q-thanks-actions">
+                    <button type="button" class="text-btn" data-view="operator">ver a operação decidir <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+                    <button type="button" class="text-btn muted" id="q-change">mudar resposta</button>
+                  </div>
+                </div>
+              </div>
+              <div class="q-skipped" id="question-skipped" hidden>
+                <p>Sem problema. A pergunta fica aqui e volta só se fizer diferença.</p>
+                <button type="button" class="text-btn" id="q-reopen">responder depois <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+              </div>
+            </section>
+
+            <section class="next-buses" aria-labelledby="next-title">
+              <div class="section-head">
+                <h2 id="next-title">Depois dele</h2>
+                <button class="text-btn" type="button" data-open-sheet="line">a linha inteira <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+              </div>
+              <div class="bus-list">
+                <div class="bus-row">
+                  <span class="bus-time">19–27<small>min</small></span>
+                  <span class="bus-info"><b>397</b><span>próximo · mesmo trajeto</span></span>
+                  <span class="bus-tag">menos dados</span>
+                </div>
+                <div class="bus-row">
+                  <span class="bus-time">34–46<small>min</small></span>
+                  <span class="bus-info"><b>397</b><span>se o primeiro não vier</span></span>
+                  <span class="bus-tag">intervalo largo</span>
+                </div>
+              </div>
+              <p class="range-note">Quando a gente sabe menos, a janela abre mais. É de propósito.</p>
+            </section>
+
+            <section class="behind" aria-labelledby="behind-title">
+              <div class="behind-head">
+                <p class="eyebrow"><span class="bar" aria-hidden="true"></span>do outro lado do sinal</p>
+                <span class="behind-wave" aria-hidden="true"><svg class="icon"><use href="#i-wave"/></svg></span>
+              </div>
+              <h2 id="behind-title">Seu “tô aqui” não some no vácuo.</h2>
+              <p class="behind-copy">Ele chega na cabine como número. A sua resposta chega na operação como sinal. Gente revisa o que a IA levanta.</p>
+              <div class="behind-grid">
+                <button type="button" class="behind-link" data-view="driver">
+                  <span class="behind-n">02</span>
+                  <span class="behind-txt"><b>Quem dirige</b><span id="teaser-driver">vê 2 pessoas no próximo ponto</span></span>
+                  <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
+                </button>
+                <button type="button" class="behind-link" data-view="operator">
+                  <span class="behind-n">03</span>
+                  <span class="behind-txt"><b>Quem decide</b><span>revisa 1 pergunta da IA</span></span>
+                  <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
+                </button>
+              </div>
+              <p class="behind-foot">a janela é a mesma para todo mundo. o que cada um vê é diferente.</p>
+            </section>
+          </div>
+        </section>
+
+        <section class="screen role-screen driver-screen" id="screen-driver" aria-labelledby="driver-title" hidden>
+          <div class="role-pad">
+            <div class="role-crumbs">
+              <button class="back-chip" type="button" data-view="rider"><span aria-hidden="true">←</span> voltar a quem espera</button>
+              <span class="chair-tag">cadeira 02 / 03</span>
+            </div>
+            <p class="eyebrow on-dark"><span class="bar" aria-hidden="true"></span>cabine · linha 397</p>
+            <h1 class="display on-dark" id="driver-title">Quem espera <span class="driver-hl">aparece aqui.</span></h1>
+            <p class="lede on-dark">Só o número. Sem nome, sem rosto, sem tempo perdido.</p>
+
+            <div class="driver-hero">
+              <span class="driver-ghost" aria-hidden="true">397</span>
+              <div class="driver-hero-top">
+                <span class="driver-bus"><b>397</b><span>Maré Alta → Praia do Vidro</span></span>
+                <span class="driver-sim">horário simulado</span>
+              </div>
+              <p class="driver-next-label">próximo ponto</p>
+              <h2 class="driver-stop-name">Ponto da<br>Amendoeira</h2>
+              <div class="driver-count-row">
+                <strong id="driver-count">2</strong>
+                <span>pessoas<br>esperando</span>
+                <div class="driver-pips" id="driver-pips" aria-hidden="true"></div>
+              </div>
+              <div class="driver-signal" id="driver-new-signal" hidden>
+                <span class="sig-dot" aria-hidden="true"></span><span id="driver-signal-text">+1 recado “tô aqui” agora</span>
+              </div>
+              <div class="driver-meta">
+                <span><svg class="icon" aria-hidden="true"><use href="#i-route"/></svg>≈ 8–13 min</span>
+                <span>3,2 km</span>
+                <span>ponto com sombra</span>
+              </div>
+              <button class="driver-action" type="button" id="driver-received" aria-describedby="driver-action-note">
+                <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>
+                <span id="driver-received-label">Recebi o recado</span>
+              </button>
+              <p class="driver-action-note" id="driver-action-note">toque com o ônibus parado · só uma confirmação vai para a operação</p>
+              <p class="driver-received-note" id="driver-received-note" hidden>Cabine confirmou o recado às 14:06 · horário simulado.</p>
+            </div>
+
+            <div class="driver-next">
+              <div class="driver-section-head">
+                <h2>Próximos pontos</h2>
+                <span>5 pontos · <b id="driver-total">8</b> pessoas</span>
+              </div>
+              <div class="driver-stop-list">
+                <div class="driver-stop-row is-next">
+                  <span class="ds-time">8–13 min</span>
+                  <span class="ds-name"><b>Ponto da Amendoeira</b><small>o próximo ponto</small></span>
+                  <span class="ds-pip" aria-hidden="true"><span class="dot-fill"></span><span class="dot-fill"></span></span>
+                  <span class="ds-count" id="stop-amendoeira-count">2</span>
+                </div>
+                <div class="driver-stop-row">
+                  <span class="ds-time">+3 min</span>
+                  <span class="ds-name"><b>Rua do Açúcar</b><small>sem recado</small></span>
+                  <span class="ds-pip muted-pip" aria-hidden="true"><span></span><span></span></span>
+                  <span class="ds-count">0</span>
+                </div>
+                <div class="driver-stop-row">
+                  <span class="ds-time">+6 min</span>
+                  <span class="ds-name"><b>Praia do Vidro</b><small>2 recados “tô aqui”</small></span>
+                  <span class="ds-pip" aria-hidden="true"><span class="dot-fill"></span><span class="dot-fill"></span></span>
+                  <span class="ds-count">3</span>
+                </div>
+                <div class="driver-stop-row">
+                  <span class="ds-time">+11 min</span>
+                  <span class="ds-name"><b>Canal do Sol</b><small>1 recado “tô aqui”</small></span>
+                  <span class="ds-pip" aria-hidden="true"><span class="dot-fill"></span><span></span></span>
+                  <span class="ds-count">2</span>
+                </div>
+                <div class="driver-stop-row">
+                  <span class="ds-time">+15 min</span>
+                  <span class="ds-name"><b>Feira da Lua</b><small>1 pessoa</small></span>
+                  <span class="ds-pip" aria-hidden="true"><span class="dot-fill"></span><span></span></span>
+                  <span class="ds-count">1</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="driver-from-op" id="driver-from-op">
+              <div class="driver-op-head">
+                <span class="eyebrow on-dark">da operação</span>
+                <span class="op-air"><span class="air-dot" aria-hidden="true"></span>no ar</span>
+              </div>
+              <p id="driver-notice-text">Desvio na Rua do Açúcar: o 397 segue pela Av. das Gaivotas até as 16h. Seu ponto não muda.</p>
+              <span class="driver-op-time" id="driver-notice-time">publicado 13:40 · horário simulado</span>
+            </div>
+
+            <div class="driver-after">
+              <div class="after-head"><span class="after-num">i</span><div><b>Sem pergunta enquanto dirige.</b><p>Se a IA precisar da cabine, ela pergunta depois da viagem. A sua atenção fica na rua.</p></div></div>
+              <button class="text-btn on-dark" type="button" data-view="operator">ver a mesa da operação <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+            </div>
+          </div>
+        </section>
+
+        <section class="screen role-screen operator-screen" id="screen-operator" aria-labelledby="operator-title" hidden>
+          <div class="role-pad">
+            <div class="role-crumbs">
+              <button class="back-chip light-chip" type="button" data-view="rider"><span aria-hidden="true">←</span> voltar a quem espera</button>
+              <span class="chair-tag on-paper">cadeira 03 / 03</span>
+            </div>
+            <p class="eyebrow"><span class="bar" aria-hidden="true"></span>sala de controle · turno da tarde</p>
+            <h1 class="display" id="operator-title">A IA aponta.<br><span class="hl">Gente decide.</span></h1>
+            <p class="lede">Ela reúne sinais. A operação revisa e escolhe o que a cidade fica sabendo. Nada vai ao ar sozinho.</p>
+
+            <div class="op-metrics">
+              <div class="metric"><b>82<span>%</span></b><small>das janelas cumpridas no dia</small></div>
+              <div class="metric"><b id="metric-answers">12</b><small>respostas de quem espera</small></div>
+              <div class="metric"><b id="metric-live">1</b><small>aviso no ar agora</small></div>
+            </div>
+
+            <div class="op-tabs" role="tablist" aria-label="Mesa da operação">
+              <button class="op-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="op-panel-review" data-op-tab="review">revisar <span id="review-count">1</span></button>
+              <button class="op-tab" type="button" role="tab" aria-selected="false" aria-controls="op-panel-decided" data-op-tab="decided">decididos <span id="decided-count">1</span></button>
+              <button class="op-tab" type="button" role="tab" aria-selected="false" aria-controls="op-panel-live" data-op-tab="live">no ar <span id="live-count">1</span></button>
+            </div>
+
+            <div class="op-panel" id="op-panel-review" role="tabpanel">
+              <article class="flag-card" id="flag-card">
+                <header class="flag-head">
+                  <span class="ai-chip"><span class="ai-spark" aria-hidden="true">✳</span>a IA levantou</span>
+                  <span class="flag-time" id="flag-time">14:02 · simulado</span>
+                </header>
+                <div class="flag-body">
+                  <p class="flag-kicker">ponto da amendoeira · sentido orla</p>
+                  <h2>O 397 passou sem abrir a porta?</h2>
+                  <p class="flag-lede">O GPS registrou o ônibus por 12 segundos às 13:58 e não registrou abertura de porta. Duas pessoas esperavam no ponto.</p>
+
+                  <div class="incoming-answer" id="incoming-answer" hidden>
+                    <span class="ia-mark" aria-hidden="true">!</span>
+                    <span><b>Chegou uma resposta de quem espera.</b> <span id="incoming-answer-text">Passou sem parar.</span></span>
+                    <button class="ia-link" type="button" id="incoming-anchor" aria-label="Ver a resposta na evidência">ver</button>
+                  </div>
+
+                  <div class="evidence" id="evidence">
+                    <div class="ev-row">
+                      <span class="ev-key">GPS<br>replay</span>
+                      <span class="ev-val"><b>Parada de 12 s</b><small>porta não registrada · 13:58</small></span>
+                    </div>
+                    <div class="ev-row" id="ev-rider-row">
+                      <span class="ev-key">quem<br>espera</span>
+                      <span class="ev-val"><b id="ev-rider-count">2 sinais “tô aqui”</b><small id="ev-rider-answer">Ninguém respondeu ainda. A pergunta foi enviada há 4 min.</small></span>
+                    </div>
+                    <div class="ev-row">
+                      <span class="ev-key">a<br>cabine</span>
+                      <span class="ev-val"><b id="ev-driver-title">Ainda não confirmou</b><small id="ev-driver-note">o recado está no painel do 397</small></span>
+                    </div>
+                  </div>
+
+                  <div class="ai-doubt">
+                    <div class="doubt-head"><span aria-hidden="true">?</span><b>o que a IA não sabe</b></div>
+                    <p>Ela não viu a porta. Pode ter sido lotação, falha do GPS ou uma passada de verdade. Por isso a decisão não é dela.</p>
+                  </div>
+
+                  <div class="public-preview">
+                    <div class="pp-head">
+                      <label class="eyebrow" for="public-message">o que o público vai ler</label>
+                      <span class="pp-edit">editável</span>
+                    </div>
+                    <textarea id="public-message" rows="3" spellcheck="true">O 397 pode ter passado sem parar na Amendoeira. O próximo está previsto entre 8 e 13 min. Se você está no ponto, toque em “Tô aqui”.</textarea>
+                    <div class="mini-public" aria-live="polite">
+                      <span class="mp-label">recado da operação <b>agora</b></span>
+                      <p id="preview-text">O 397 pode ter passado sem parar na Amendoeira. O próximo está previsto entre 8 e 13 min. Se você está no ponto, toque em “Tô aqui”.</p>
+                      <span class="mp-foot">horário simulado · operação</span>
+                    </div>
+                    <p class="pp-hint">A sugestão da IA não vai ao ar sozinha. Se publicar, seu turno fica registrado.</p>
+                  </div>
+
+                  <div class="decision-buttons">
+                    <button class="decision-primary" type="button" id="publish-btn">Publicar na tela de quem espera <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+                    <button class="decision-secondary" type="button" id="hold-btn">Não publicar agora</button>
+                    <button class="decision-tertiary" type="button" id="ask-more">pedir mais sinais antes de decidir</button>
+                  </div>
+                  <p class="flag-sign">quem assina · escala da tarde, OP-04 · dados simulados</p>
+                </div>
+              </article>
+
+              <div class="operator-settled" id="operator-settled" hidden>
+                <span class="settled-stamp" id="settled-stamp" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                <p class="eyebrow">decisão registrada</p>
+                <h2 id="settled-title">Aviso no ar.</h2>
+                <p id="settled-copy">Quem espera e a cabine já veem o recado. Se mudar, você pode retirar na aba “no ar”.</p>
+                <div class="settled-actions">
+                  <button class="decision-secondary" type="button" id="reopen-last">reabrir revisão</button>
+                  <button class="text-btn" type="button" data-view="rider">ver a tela de quem espera <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+                </div>
+              </div>
+
+              <p class="op-footnote">Sem nomes, sem localização individual. A operação vê sinais agregados e a resposta de quem topou responder.</p>
+            </div>
+
+            <div class="op-panel" id="op-panel-decided" role="tabpanel" hidden>
+              <div class="op-list" id="decided-list"></div>
+            </div>
+
+            <div class="op-panel" id="op-panel-live" role="tabpanel" hidden>
+              <div class="op-list" id="live-list"></div>
+              <p class="op-footnote">Retirar do ar também é uma decisão. A cidade inteira vê a mesma mudança.</p>
+            </div>
+
+            <div class="operator-rel">
+              <p class="eyebrow">a mesma cidade, outra cadeira</p>
+              <div class="op-rel-actions">
+                <button class="text-btn" type="button" data-view="driver">ver o painel do motorista <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+                <button class="text-btn" type="button" data-view="rider">voltar para quem espera <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+              </div>
+              <p class="op-disclaimer">Partiu é um protótipo independente. Linhas, pontos, pessoas e horários são inventados e simulados.</p>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <nav class="tabbar" id="rider-tabbar" aria-label="Navegação de quem espera">
+        <button class="tab" id="tab-now" aria-current="page">
+          <svg class="icon" aria-hidden="true"><use href="#i-bus"/></svg>
+          <span>Agora</span>
+        </button>
+        <button class="tab" data-open-sheet="line">
+          <svg class="icon" aria-hidden="true"><use href="#i-route"/></svg>
+          <span>Linha</span>
+        </button>
+        <button class="tab" data-open-sheet="notices">
+          <svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>
+          <span>Avisos</span>
+          <span class="nav-dot" id="nav-notice-dot" aria-hidden="true"></span>
+        </button>
+        <button class="tab" data-open-sheet="roles">
+          <svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>
+          <span>Cadeiras</span>
+        </button>
+      </nav>
+
+      <nav class="role-dock" id="role-dock" aria-label="Trocar de visão" hidden>
+        <button data-view="rider"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>Espera</button>
+        <button data-view="driver"><svg class="icon" aria-hidden="true"><use href="#i-bus"/></svg>Direção</button>
+        <button data-view="operator"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg>Operação</button>
+      </nav>
+
+      <div class="overlay" id="sheet-roles" hidden>
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="roles-title" tabindex="-1">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="sheet-head">
+            <div><p class="eyebrow">partiu · por dentro</p><h2 id="roles-title">Três cadeiras.<br>Uma cidade.</h2></div>
+            <button class="sheet-close" type="button" data-close-sheet aria-label="Fechar"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+          </div>
+          <div class="sheet-body">
+            <p class="sheet-lede">A mesma informação, recortada pelo que cada pessoa precisa ver. Entre numa cadeira e veja a sua tela mudar.</p>
+            <div class="role-cards">
+              <button class="role-card" type="button" data-view="rider">
+                <span class="rc-num">01</span>
+                <span class="rc-copy"><b>Quem espera</b><span>vê a janela honesta, sinaliza “tô aqui” e responde o que só quem está no ponto viu.</span></span>
+                <span class="rc-state">você está aqui</span>
+              </button>
+              <button class="role-card" type="button" data-view="driver">
+                <span class="rc-num">02</span>
+                <span class="rc-copy"><b>Quem dirige</b><span>vê quantas pessoas esperam nos próximos pontos. Só a contagem. Nenhum nome.</span></span>
+                <svg class="icon rc-arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+              </button>
+              <button class="role-card" type="button" data-view="operator">
+                <span class="rc-num">03</span>
+                <span class="rc-copy"><b>Quem decide</b><span>revisa o que a IA levantou, edita o texto e escolhe o que vira aviso público.</span></span>
+                <svg class="icon rc-arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+              </button>
+            </div>
+            <div class="about-partiu">
+              <span class="about-mark" aria-hidden="true"><svg class="icon"><use href="#i-wave"/></svg></span>
+              <div>
+                <b>Da família do Jaé, com voz própria.</b>
+                <p>Partiu é a irmã que prefere uma faixa honesta a um minuto inventado. Um protótipo independente, sem vínculo com a Prefeitura. Linhas, pontos, passageiros, motoristas e operadores são fictícios.</p>
+                <p class="tiny">Tudo que parece ao vivo é replay. A hora é sempre “horário simulado”.</p>
+              </div>
+            </div>
+            <button class="sheet-done" type="button" data-close-sheet>voltar ao seu ponto</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="overlay" id="sheet-line" hidden>
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="line-title" tabindex="-1">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="sheet-head">
+            <div><p class="eyebrow">linha · horário simulado</p><h2 id="line-title">397</h2><p class="sheet-subtitle">Maré Alta ↔ Praia do Vidro · via Amendoeira</p></div>
+            <button class="sheet-close" type="button" data-close-sheet aria-label="Fechar"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+          </div>
+          <div class="sheet-body">
+            <div class="line-status">
+              <span class="ls-bus"><svg class="icon" aria-hidden="true"><use href="#i-bus"/></svg>397 · em replay</span>
+              <span class="ls-right"><b>GPS real em replay</b><br>horário simulado · 2 ônibus na linha</span>
+            </div>
+            <div class="route-head">
+              <span>parada</span><span>previsão honesta</span>
+            </div>
+            <ol class="route-list">
+              <li class="route-stop passed">
+                <span class="rs-dot" aria-hidden="true"></span>
+                <span class="rs-name"><b>Largo do Feijão</b><small>já passou · 13:49</small></span>
+                <span class="rs-time">—</span>
+              </li>
+              <li class="route-stop passed">
+                <span class="rs-dot" aria-hidden="true"></span>
+                <span class="rs-name"><b>Bica do Cedro</b><small>já passou · 13:59</small></span>
+                <span class="rs-time">—</span>
+              </li>
+              <li class="route-stop passed with-sun">
+                <span class="rs-dot" aria-hidden="true"></span>
+                <span class="rs-name"><b>Praça do Cão Sentado</b><small>já passou · 14:02</small></span>
+                <span class="rs-time">—</span>
+              </li>
+              <li class="route-stop here">
+                <span class="rs-dot" aria-hidden="true"></span>
+                <span class="rs-name"><b>Ponto da Amendoeira</b><small>você está aqui</small></span>
+                <span class="rs-time" id="line-here-window">8–13<small>min</small></span>
+              </li>
+              <li class="route-stop with-bus">
+                <span class="rs-dot" aria-hidden="true"></span>
+                <span class="rs-name"><b>Rua do Açúcar</b><small>o próximo depois do seu</small></span>
+                <span class="rs-time">16–25<small>min</small></span>
+              </li>
+              <li class="route-stop">
+                <span class="rs-dot" aria-hidden="true"></span>
+                <span class="rs-name"><b>Praia do Vidro</b><small>destino</small></span>
+                <span class="rs-time">24–38<small>min</small></span>
+              </li>
+              <li class="route-stop faded">
+                <span class="rs-dot" aria-hidden="true"></span>
+                <span class="rs-name"><b>Canal do Sol</b><small>fora do seu trecho</small></span>
+                <span class="rs-time">32–49<small>min</small></span>
+              </li>
+              <li class="route-stop faded">
+                <span class="rs-dot" aria-hidden="true"></span>
+                <span class="rs-name"><b>Feira da Lua</b><small>fora do seu trecho</small></span>
+                <span class="rs-time">41–58<small>min</small></span>
+              </li>
+            </ol>
+            <div class="route-window-note">
+              <span class="rwn-band" aria-hidden="true"></span>
+              <p><b>A faixa existe porque o futuro não é nosso.</b> O GPS mostra onde ele esteve. A janela mostra onde ele pode chegar. O motorista vê quem espera.</p>
+            </div>
+            <div class="line-actions">
+              <button class="decision-secondary" type="button" data-open-sheet="notices">recados da operação</button>
+              <button class="text-btn" type="button" id="line-share">mandar a janela <svg class="icon" aria-hidden="true"><use href="#i-share"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="overlay" id="sheet-notices" hidden>
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="notices-title" tabindex="-1">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="sheet-head">
+            <div><p class="eyebrow">mural da cidade</p><h2 id="notices-title">O que a operação<br>está dizendo.</h2></div>
+            <button class="sheet-close" type="button" data-close-sheet aria-label="Fechar"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+          </div>
+          <div class="sheet-body">
+            <div class="notice-policy">
+              <span class="np-icon" aria-hidden="true">✓</span>
+              <p>Cada aviso abaixo passou por uma pessoa da operação. A IA levanta suspeitas; gente decide o que vira palavra pública.</p>
+            </div>
+            <div class="sheet-notices-list" id="notices-sheet-list"></div>
+            <div class="notice-birth">
+              <span class="nb-line" aria-hidden="true"></span>
+              <div>
+                <b>Como nasce um aviso</b>
+                <p>sinal de quem espera → GPS em replay → pergunta da IA → revisão humana → texto no ar.</p>
+              </div>
+            </div>
+            <button class="line-operator-btn" type="button" data-view="operator">entrar na mesa da operação <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+            <p class="tiny sheet-disclaimer">Sem avisos não é sinônimo de tudo normal. Também significa que ninguém achou um sinal forte o bastante para te interromper.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="overlay share-overlay" id="sheet-share" hidden>
+        <div class="sheet share-sheet" role="dialog" aria-modal="true" aria-labelledby="share-title" tabindex="-1">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="sheet-head">
+            <div><p class="eyebrow">print honesto</p><h2 id="share-title">Manda pra quem<br>te espera.</h2></div>
+            <button class="sheet-close" type="button" data-close-sheet aria-label="Fechar"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+          </div>
+          <div class="sheet-body">
+            <div class="share-poster" id="share-poster">
+              <div class="sp-head">
+                <span class="brand">
+                  <svg class="brand-mark" style="color:var(--paper)" aria-hidden="true"><use href="#mk"/></svg>
+                  <span class="brand-word">partiu<span class="brand-dot">.</span></span>
+                </span>
+                <span class="sp-sim"><span aria-hidden="true"></span>horário simulado</span>
+              </div>
+              <div class="sp-line">
+                <span class="sp-route">397</span>
+                <span class="sp-dir">Maré Alta → Praia do Vidro</span>
+              </div>
+              <p class="sp-kicker">meu ônibus chega entre</p>
+              <div class="sp-nums"><strong id="share-low">8</strong><span>–</span><strong id="share-high">13</strong><em>min</em></div>
+              <p class="sp-abs" id="share-abs">14:14 – 14:19 · no Ponto da Amendoeira</p>
+              <div class="sp-band" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+              <p class="sp-copy">Não é um minuto inventado.<br>É a janela que o GPS e o pessoal do ponto sustentam agora.</p>
+              <div class="sp-foot"><span>a janela é a promessa.</span><span>397 · rio</span></div>
+              <svg class="sp-wave" viewBox="0 0 300 26" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M0 8c20-9 35-9 55 0s35 9 55 0 35-9 55 0 35 9 55 0 35-9 55 0 25 7 25 7" fill="none" stroke="currentColor" stroke-width="2"/>
+                <path d="M0 19c20-9 35-9 55 0s35 9 55 0 35-9 55 0 35 9 55 0 35-9 55 0 25 7 25 7" fill="none" stroke="currentColor" stroke-width="2"/>
+              </svg>
+            </div>
+            <p class="share-message" id="share-message">Partiu me disse: o 397 chega entre 8 e 13 min. É a janela, não um minuto inventado. Horário simulado.</p>
+            <div class="share-actions">
+              <button class="decision-primary" type="button" id="share-native"><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg><span>compartilhar recado</span></button>
+              <button class="decision-secondary" type="button" id="share-download">baixar cartaz</button>
+              <button class="share-copy" type="button" id="share-copy">copiar texto</button>
+            </div>
+            <p class="share-status tiny" id="share-status" role="status" aria-live="polite">a imagem é gerada aqui, sem internet.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+    </main>
+  </div>
+</div>
+<script>
+(() => {
+  'use strict';
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const fmt = (mins) => {
+    const m = ((Math.round(mins) % 1440) + 1440) % 1440;
+    return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  };
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+
+  const START = 14 * 60 + 6;
+  const WINDOW_LOW = 14 * 60 + 14;
+  const WINDOW_HIGH = 14 * 60 + 19;
+  const BASE_SIGNALS = 2;
+  const MAX_REPLAY = 14 * 60 + 19;
+
+  const ANSWERS = {
+    'stopped-in': {
+      label: 'Parou e eu entrei',
+      short: 'parou e entrou',
+      thanksTitle: 'A porta abriu. A IA errou.',
+      thanks: 'Sua resposta foi junto para a fila da operação. O GPS marcou uma passada sem porta; você viu outra coisa. Gente decide o que fazer com essa diferença.'
+    },
+    'stopped-out': {
+      label: 'Parou, mas não entrei',
+      short: 'parou, mas não entrou',
+      thanksTitle: 'Anotado: a porta abriu.',
+      thanks: 'O ônibus parou e você viu. Sua resposta vai para a revisão da operação e ajuda a corrigir o que a IA achou que sabia.'
+    },
+    'passed': {
+      label: 'Passou sem parar',
+      short: 'passou sem parar',
+      thanksTitle: 'Você viu o que o GPS não viu.',
+      thanks: 'Sua resposta foi junto para a fila da operação. Ninguém publica nada sem revisar antes — e o seu nome não vai junto.'
+    },
+    'absent': {
+      label: 'Não estava aqui',
+      short: 'não estava aqui',
+      thanksTitle: 'Melhor um “não sei” que um chute.',
+      thanks: 'Você não estava no ponto. A operação recebeu seu “não estava aqui” e não vai usar isso como confirmação. Obrigado pela honestidade.'
+    }
+  };
+
+  const state = {
+    view: 'rider',
+    now: START,
+    playing: false,
+    replayTimer: null,
+    here: false,
+    answer: null,
+    editing: false,
+    skipped: false,
+    driverSeen: false,
+    driverSeenAt: null,
+    newNotice: false,
+    opTab: 'review',
+    messageTouched: false,
+    flag: { status: 'pending', at: 14 * 60 + 2, noticeId: null },
+    notices: [{
+      id: 'n-inicial',
+      at: 13 * 60 + 40,
+      text: 'Desvio na Rua do Açúcar: o 397 segue pela Av. das Gaivotas até as 16h. Seu ponto não muda.',
+      author: 'OP-04',
+      source: 'op'
+    }],
+    decided: [{
+      id: 'd-inicial',
+      at: 13 * 60 + 12,
+      title: 'GPS sumiu por 4 minutos na Av. das Gaivotas',
+      outcome: 'held',
+      copy: 'Sem aviso público. A operação preferiu alargar a janela de quem espera até o sinal voltar.'
+    }]
+  };
+
+  const remaining = () => {
+    const low = Math.max(0, WINDOW_LOW - state.now);
+    const high = Math.max(0, WINDOW_HIGH - state.now);
+    return { low, high, closed: state.now >= WINDOW_HIGH };
+  };
+
+  const countSignals = () => BASE_SIGNALS + (state.here ? 1 : 0);
+  const totalSignals = () => countSignals() + 6;
+
+  /* ---------------- toast ---------------- */
+  let toastTimer = null;
+  function toast(message) {
+    const el = $('#toast');
+    if (!el) return;
+    el.textContent = message;
+    el.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('is-on'), 3800);
+  }
+
+  /* ---------------- arrival + replay ---------------- */
+  function renderArrival() {
+    const lowEl = $('#arrival-low');
+    const highEl = $('#arrival-high');
+    const big = $('#arrival-big');
+    const closed = $('#arrival-closed');
+    const kicker = $('#arrival-kicker');
+    const win = $('#arrival-window');
+    const r = remaining();
+
+    $('#top-clock').textContent = fmt(state.now);
+
+    if (r.closed) {
+      big.hidden = true;
+      closed.hidden = false;
+      kicker.textContent = 'janela fechada';
+      win.hidden = true;
+      $('#arrival-clock').innerHTML = 'fechou às <b>14:19</b> · horário simulado';
+    } else {
+      big.hidden = false;
+      closed.hidden = true;
+      win.hidden = false;
+      lowEl.textContent = r.low;
+      highEl.textContent = r.high;
+      kicker.textContent = r.low <= 0 ? 'chega a qualquer momento' : 'chega entre';
+      $('#arrival-clock').innerHTML = 'entre <b>14:14</b> e <b>14:19</b>.';
+      const left = Math.min(98, (r.low / 20) * 100);
+      const width = Math.max(6, Math.min(100 - left, ((r.high - r.low) / 20) * 100));
+      $('#window-band').style.left = left + '%';
+      $('#window-band').style.width = width + '%';
+      $('#tick-low').style.left = left + '%';
+      $('#tick-high').style.left = Math.min(100, left + width) + '%';
+      $('#tick-low-label').style.left = left + '%';
+      $('#tick-low-label').textContent = r.low;
+      $('#tick-high-label').style.left = Math.min(100, left + width) + '%';
+      $('#tick-high-label').textContent = r.high;
+      win.setAttribute('aria-label', `Janela de chegada numa régua de 20 minutos: entre ${r.low} e ${r.high} minutos a partir de agora.`);
+      $('#arrival-announcer').textContent = `Chega entre ${r.low} e ${r.high} minutos, isto é, entre 14:14 e 14:19. Horário simulado.`;
+    }
+
+    $('#updated-at').textContent = 'atualizado ' + fmt(Math.min(state.now - 1, WINDOW_HIGH));
+    $('#replay-note').innerHTML = `${fmt(state.now)} · horário simulado<br>GPS real em replay`;
+    const lineWindow = $('#line-here-window');
+    if (lineWindow) {
+      lineWindow.innerHTML = r.closed ? 'fechou' : `${r.low}–${r.high}<small>min</small>`;
+    }
+    renderReplayMeta();
+  }
+
+  function renderReplayMeta() {
+    const playing = state.playing;
+    const pill = $('#replay-state');
+    pill.classList.toggle('is-playing', playing);
+    $('#replay-pill-text').textContent = playing ? 'reproduzindo' : 'GPS replay';
+    $('#sim-dot').classList.toggle('is-playing', playing);
+    $('#replay-btn').setAttribute('aria-pressed', playing ? 'true' : 'false');
+    $('#replay-icon').querySelector('use').setAttribute('href', playing ? '#i-pause' : '#i-play');
+    if (playing) {
+      $('#replay-label').textContent = 'pausar replay';
+    } else if (state.now >= WINDOW_HIGH) {
+      $('#replay-label').textContent = 'reiniciar replay';
+    } else if (state.now > START) {
+      $('#replay-label').textContent = 'continuar replay';
+    } else {
+      $('#replay-label').textContent = 'replay do GPS';
+    }
+  }
+
+  function stopReplay(announce = false) {
+    if (state.replayTimer) clearInterval(state.replayTimer);
+    state.replayTimer = null;
+    state.playing = false;
+    renderReplayMeta();
+    if (announce) toast('O replay chegou ao fim da janela. A imagem é simulada — a decisão de esperar é sua.');
+  }
+
+  function startReplay() {
+    if (state.now >= WINDOW_HIGH) {
+      state.now = START;
+      renderArrival();
+      toast('Replay reiniciado das 14:06. Horário simulado.');
+    }
+    if (state.replayTimer) clearInterval(state.replayTimer);
+    state.playing = true;
+    renderReplayMeta();
+    state.replayTimer = setInterval(() => {
+      if (state.now >= MAX_REPLAY) {
+        state.now = MAX_REPLAY;
+        renderArrival();
+        stopReplay(true);
+        return;
+      }
+      state.now += 1;
+      renderArrival();
+      if (state.now >= MAX_REPLAY) {
+        stopReplay(true);
+      }
+    }, 1350);
+  }
+
+  function toggleReplay() {
+    if (state.playing) { stopReplay(); return; }
+    startReplay();
+  }
+
+  /* ---------------- rider signal ---------------- */
+  function renderHere() {
+    const n = countSignals();
+    $('#rider-waiting-count').textContent = n + ' pessoas';
+    const pips = [];
+    for (let i = 1; i <= n; i += 1) {
+      const isYou = state.here && i === n;
+      pips.push(`<span class="pip${isYou ? ' is-you' : ''}">${isYou ? 'V' : i}</span>`);
+    }
+    $('#rider-pips').innerHTML = pips.join('');
+
+    const btn = $('#here-btn');
+    btn.classList.toggle('is-on', state.here);
+    btn.setAttribute('aria-pressed', state.here ? 'true' : 'false');
+    $('#here-label').textContent = state.here ? 'Tô aqui' : 'Tô aqui';
+    $('#here-sub').textContent = state.here ? 'sinal na cabine · sem seus dados' : 'avisa o motorista. sem nome, sem exposição.';
+    $('#here-check').hidden = !state.here;
+    $('#here-stamp').hidden = !(state.here && state.driverSeen);
+    if (state.here && state.driverSeen) {
+      $('#here-stamp').textContent = 'visto ' + fmt(state.driverSeenAt) + ' · cabine';
+    }
+    $('#here-undo').hidden = !state.here;
+
+    if (state.here && state.driverSeen) {
+      $('#here-feedback').innerHTML = `<strong>Recado confirmado pela cabine às ${fmt(state.driverSeenAt)}.</strong> O motorista vê ${n} pessoas na Amendoeira — só isso.`;
+    } else if (state.here) {
+      $('#here-feedback').innerHTML = `<strong>Sinal enviado.</strong> A cabine já vê ${n} pessoas neste ponto. Seu nome não vai junto.`;
+    } else {
+      $('#here-feedback').textContent = 'O motorista vê o número no painel antes de chegar.';
+    }
+
+    $('#driver-count').textContent = n;
+    $('#stop-amendoeira-count').textContent = n;
+    $('#driver-total').textContent = totalSignals();
+    $('#teaser-driver').textContent = `vê ${n} pessoas no próximo ponto`;
+
+    const pipsDriver = [];
+    const slots = 4;
+    for (let i = 0; i < slots; i += 1) {
+      pipsDriver.push(`<span class="d-pip${i < n ? (i === n - 1 && state.here ? ' new' : '') : ' hollow'}"></span>`);
+    }
+    $('#driver-pips').innerHTML = pipsDriver.join('');
+    $('#driver-new-signal').hidden = !state.here;
+    if (state.here) {
+      $('#driver-signal-text').textContent = `+1 recado “tô aqui” · ${n} pessoas no ponto`;
+    }
+
+    const dbtn = $('#driver-received');
+    dbtn.classList.toggle('is-done', state.driverSeen);
+    dbtn.disabled = state.driverSeen;
+    $('#driver-received-label').textContent = state.driverSeen ? 'Recado recebido' : 'Recebi o recado';
+    $('#driver-received-note').hidden = !state.driverSeen;
+    if (state.driverSeen) {
+      $('#driver-received-note').textContent = `Cabine confirmou o recado às ${fmt(state.driverSeenAt)} · horário simulado.`;
+      $('#driver-action-note').textContent = 'confirmado. a operação também viu este gesto.';
+    } else {
+      $('#driver-action-note').textContent = 'toque com o ônibus parado · só uma confirmação vai para a operação';
+    }
+  }
+
+  function handleHere() {
+    if (state.here) {
+      toast('O sinal já está na cabine. Sem repetir, sem encher o painel do motorista.');
+      return;
+    }
+    state.here = true;
+    renderHere();
+    renderOperator();
+    toast(`Pronto. O motorista vê ${countSignals()} pessoas no Ponto da Amendoeira — nenhum dado seu.`);
+  }
+
+  function undoHere() {
+    state.here = false;
+    state.driverSeen = false;
+    state.driverSeenAt = null;
+    renderHere();
+    renderOperator();
+    toast('Sinal desfeito. A cabine não vê mais a sua contagem.');
+  }
+
+  function driverReceived() {
+    if (state.driverSeen) return;
+    state.driverSeen = true;
+    state.driverSeenAt = state.now;
+    renderHere();
+    renderOperator();
+    toast('Recado recebido. Quem espera vê a confirmação; a operação vê o gesto.');
+  }
+
+  /* ---------------- AI question ---------------- */
+  function renderQuestion() {
+    const body = $('#question-body');
+    const thanks = $('#question-thanks');
+    const skipped = $('#question-skipped');
+    const answered = Boolean(state.answer) && !state.editing;
+
+    body.hidden = answered || (state.skipped && !state.answer && !state.editing);
+    thanks.hidden = !answered;
+    skipped.hidden = answered || !state.skipped;
+
+    if (answered) {
+      const a = ANSWERS[state.answer];
+      $('#q-thanks-title').textContent = a.thanksTitle;
+      $('#q-thanks-copy').textContent = a.thanks;
+    }
+
+    $$('#question-options [data-answer]').forEach(btn => {
+      btn.classList.toggle('is-picked', state.editing && btn.dataset.answer === state.answer);
+    });
+  }
+
+  function answerQuestion(key) {
+    if (!ANSWERS[key]) return;
+    const wasAnswer = Boolean(state.answer);
+    state.answer = key;
+    state.editing = false;
+    state.skipped = false;
+    renderQuestion();
+    if (!state.messageTouched) {
+      const msg = $('#public-message');
+      if (msg) {
+        msg.value = suggestedPublic();
+        $('#preview-text').textContent = msg.value;
+      }
+    }
+    renderOperator();
+    toast(wasAnswer ? 'Resposta atualizada. A operação recebeu a mudança.' : 'Resposta guardada. Obrigado por responder o que a IA não viu.');
+  }
+
+  function skipQuestion() {
+    if (state.answer) {
+      state.editing = false;
+      renderQuestion();
+      return;
+    }
+    state.skipped = true;
+    state.editing = false;
+    renderQuestion();
+    toast('Tudo bem. A pergunta fica guardada e volta só se for útil.');
+  }
+
+  /* ---------------- operator ---------------- */
+  function suggestedPublic() {
+    const r = remaining();
+    const windowText = r.closed ? 'A próxima janela está sendo recalculada com dados novos.' : `O próximo está previsto entre ${r.low} e ${r.high} min.`;
+    if (state.answer === 'passed') {
+      return `Quem espera na Amendoeira relatou que o 397 passou sem parar. ${windowText} Se você está no ponto, toque em “Tô aqui”.`;
+    }
+    if (state.answer === 'stopped-in' || state.answer === 'stopped-out') {
+      return `Uma pessoa no Ponto da Amendoeira viu o 397 parar às 13:58. ${windowText} Se você está no ponto, toque em “Tô aqui”.`;
+    }
+    return `O 397 pode ter passado sem parar na Amendoeira. ${windowText} Se você está no ponto, toque em “Tô aqui”.`;
+  }
+
+  function setOperatorTab(tab) {
+    if (!['review', 'decided', 'live'].includes(tab)) return;
+    state.opTab = tab;
+    renderOperator();
+  }
+
+  function decisionRow(item, removable) {
+    const isPublished = item.outcome === 'published';
+    const notice = item.noticeId ? state.notices.find(n => n.id === item.noticeId) : null;
+    return `
+      <div class="decision-row">
+        <div class="dr-top">
+          <span class="dr-time">${fmt(item.at)} · simulado</span>
+          <span class="dr-badge ${isPublished ? 'published' : 'held'}">${isPublished ? 'no ar' : 'sem aviso'}</span>
+        </div>
+        <p class="dr-title">${esc(item.title)}</p>
+        <p class="dr-copy">${esc(item.copy)}</p>
+        ${notice ? `<p class="dr-notice">${esc(notice.text)}</p>` : ''}
+        <div class="dr-actions">
+          <span class="tiny">revisado por OP-04</span>
+          ${notice && removable ? `<button type="button" class="dr-remove" data-remove-notice="${esc(notice.id)}">retirar do ar</button>` : ''}
+        </div>
+      </div>`;
+  }
+
+  function renderOperator() {
+    $('#metric-answers').textContent = state.answer ? 13 : 12;
+    $('#metric-live').textContent = state.notices.length;
+    $('#review-count').textContent = state.flag.status === 'pending' ? '1' : '0';
+    $('#decided-count').textContent = state.decided.length;
+    $('#live-count').textContent = state.notices.length;
+
+    $$('[data-op-tab]').forEach(tab => {
+      const on = tab.dataset.opTab === state.opTab;
+      tab.classList.toggle('is-active', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    $('#op-panel-review').hidden = state.opTab !== 'review';
+    $('#op-panel-decided').hidden = state.opTab !== 'decided';
+    $('#op-panel-live').hidden = state.opTab !== 'live';
+
+    const pending = state.flag.status === 'pending';
+    $('#flag-card').hidden = !pending;
+    $('#operator-settled').hidden = pending;
+
+    $('#flag-time').textContent = fmt(state.flag.at) + ' · simulado';
+
+    const answer = state.answer ? ANSWERS[state.answer] : null;
+    const incoming = $('#incoming-answer');
+    incoming.hidden = !answer;
+    if (answer) {
+      $('#incoming-answer-text').textContent = '“' + answer.label + '.”';
+    }
+    $('#ev-rider-count').textContent = countSignals() + ' sinais “tô aqui”';
+    const evAnswer = $('#ev-rider-answer');
+    if (answer) {
+      evAnswer.textContent = 'Resposta agora: “' + answer.label + '”. Sem nome, enviada de quem espera.';
+      evAnswer.classList.toggle('is-alert', state.answer === 'passed');
+    } else {
+      evAnswer.textContent = 'Ninguém respondeu ainda. A pergunta foi enviada ao ponto há 4 min.';
+      evAnswer.classList.remove('is-alert');
+    }
+    $('#ev-driver-title').textContent = state.driverSeen ? 'Confirmou o recado' : 'Ainda não confirmou';
+    $('#ev-driver-note').textContent = state.driverSeen
+      ? `A cabine viu ${countSignals()} pessoas às ${fmt(state.driverSeenAt)}. Isso não confirma a parada de 13:58.`
+      : 'o recado está no painel do 397, mas ainda sem confirmação';
+
+    const message = $('#public-message');
+    if (message && !state.messageTouched && document.activeElement !== message) {
+      message.value = suggestedPublic();
+    }
+    $('#preview-text').textContent = (message && message.value.trim()) || suggestedPublic();
+
+    const settled = $('#operator-settled');
+    const stamp = $('#settled-stamp');
+    if (!pending) {
+      const published = state.flag.status === 'published';
+      $('#settled-title').textContent = published ? 'Aviso no ar.' : 'Revisão guardada.';
+      $('#settled-copy').textContent = published
+        ? 'Quem espera e a cabine já veem o recado. Você pode retirar na aba “no ar” — e assumir a mudança.'
+        : 'A operação decidiu esperar. Nada novo foi publicado; a pergunta e os sinais ficam no histórico.';
+      stamp.innerHTML = published
+        ? '<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>'
+        : '<span style="font-family:var(--mono);font-size:18px;font-weight:700">—</span>';
+      stamp.style.background = published ? 'var(--lime)' : 'var(--sun)';
+      stamp.style.transform = published ? 'rotate(-6deg)' : 'rotate(4deg)';
+      settled.dataset.status = state.flag.status;
+    }
+
+    const decidedList = $('#decided-list');
+    decidedList.innerHTML = state.decided.length
+      ? state.decided.map(item => decisionRow(item, true)).join('')
+      : `<div class="op-empty"><b>Nenhuma decisão ainda.</b><p>O histórico começa quando alguém revisar o primeiro sinal.</p></div>`;
+
+    const liveList = $('#live-list');
+    liveList.innerHTML = state.notices.length
+      ? state.notices.map(n => `
+        <div class="decision-row">
+          <div class="dr-top">
+            <span class="dr-time">${fmt(n.at)} · simulado</span>
+            <span class="dr-badge published">no ar</span>
+          </div>
+          <p class="dr-title">recado da operação</p>
+          <p class="dr-notice">${esc(n.text)}</p>
+          <div class="dr-actions">
+            <span class="tiny">assinado por ${esc(n.author)}</span>
+            <button type="button" class="dr-remove" data-remove-notice="${esc(n.id)}">retirar do ar</button>
+          </div>
+        </div>`).join('')
+      : `<div class="op-empty"><b>Nenhum aviso no ar.</b><p>Quando alguém decide publicar, o texto aparece aqui e na tela de quem espera.</p></div>`;
+  }
+
+  function publishNotice() {
+    const message = $('#public-message');
+    const text = ((message && message.value) || suggestedPublic()).trim();
+    if (!text) return;
+    const notice = {
+      id: 'n-' + Date.now(),
+      at: state.now,
+      text,
+      author: 'OP-04',
+      source: state.answer ? 'ia+humano' : 'ia'
+    };
+    state.notices.unshift(notice);
+    state.newNotice = true;
+    state.flag = { status: 'published', at: state.now, noticeId: notice.id };
+    state.decided.unshift({
+      id: 'd-' + Date.now(),
+      at: state.now,
+      title: 'O 397 passou sem abrir a porta?',
+      outcome: 'published',
+      copy: 'A IA levantou o sinal. A operação revisou, escolheu as palavras e assinou o aviso.',
+      noticeId: notice.id
+    });
+    state.opTab = 'review';
+    renderAll();
+    toast('Aviso no ar. Passageiros e cabine já leem o mesmo texto.');
+  }
+
+  function holdDecision() {
+    state.flag = { status: 'held', at: state.now, noticeId: null };
+    state.decided.unshift({
+      id: 'd-' + Date.now(),
+      at: state.now,
+      title: 'O 397 passou sem abrir a porta?',
+      outcome: 'held',
+      copy: 'A operação escolheu não publicar. A pergunta e os sinais ficam registrados; ninguém foi interrompido.'
+    });
+    state.opTab = 'review';
+    renderAll();
+    toast('Nada novo foi publicado. A decisão ficou registrada e pode ser reaberta.');
+  }
+
+  function reopenReview() {
+    const pending = state.flag.status === 'pending';
+    if (!pending) {
+      state.flag = { status: 'pending', at: state.now, noticeId: state.flag.noticeId };
+    }
+    state.opTab = 'review';
+    renderAll();
+    toast('Revisão reaberta. Nada muda para o público até você publicar de novo.');
+  }
+
+  function removeNotice(id) {
+    const wasTheFlag = state.flag.noticeId === id;
+    state.notices = state.notices.filter(n => n.id !== id);
+    if (wasTheFlag) {
+      state.flag = { status: 'held', at: state.now, noticeId: null };
+      const entry = state.decided.find(item => item.noticeId === id);
+      if (entry) {
+        entry.outcome = 'held';
+        entry.copy = 'A operação revisou a própria decisão e retirou o aviso do ar.';
+      }
+    }
+    if (state.notices.length === 0) state.newNotice = false;
+    renderAll();
+    toast('Aviso retirado do ar. Passageiros e cabine veem a mudança.');
+  }
+
+  /* ---------------- notices everywhere ---------------- */
+  function renderNotices() {
+    const latest = state.notices[0];
+    const riderNotice = $('#rider-notice');
+    const driverNotice = $('#driver-from-op');
+    riderNotice.hidden = !latest;
+    driverNotice.hidden = !latest;
+    if (latest) {
+      $('#rider-notice-text').textContent = latest.text;
+      $('#notice-new').hidden = !state.newNotice;
+      $('#driver-notice-text').textContent = latest.text;
+      $('#driver-notice-time').textContent = 'publicado ' + fmt(latest.at) + ' · horário simulado';
+      driverNotice.querySelector('.op-air').lastChild.textContent = 'no ar';
+    }
+    $('#nav-notice-dot').hidden = !state.newNotice;
+
+    const list = $('#notices-sheet-list');
+    if (list) {
+      list.innerHTML = state.notices.length
+        ? state.notices.map(n => `
+          <div class="notice-item">
+            <div class="notice-meta"><span>recado da operação</span><span class="nm-live">no ar</span></div>
+            <p class="notice-text">${esc(n.text)}</p>
+            <p class="notice-foot">publicado ${fmt(n.at)} · horário simulado · revisado por ${esc(n.author)}</p>
+          </div>`).join('')
+        : `<div class="notice-empty">Nenhum recado no seu trecho agora.<br>Isso não quer dizer que está tudo normal — quer dizer que ninguém publicou uma mudança.</div>`;
+    }
+    $('#metric-live').textContent = state.notices.length;
+    $('#live-count').textContent = state.notices.length;
+  }
+
+  /* ---------------- view switching ---------------- */
+  const screens = {
+    rider: $('#screen-rider'),
+    driver: $('#screen-driver'),
+    operator: $('#screen-operator')
+  };
+
+  function syncChairs() {
+    $$('[data-chair]').forEach(btn => btn.classList.toggle('is-active', btn.dataset.chair === state.view));
+    $$('#role-dock [data-view]').forEach(btn => btn.classList.toggle('is-active', btn.dataset.view === state.view));
+    $$('.role-card').forEach(card => {
+      const current = card.dataset.view === state.view;
+      card.setAttribute('aria-current', current ? 'true' : 'false');
+      let badge = card.querySelector('.rc-state');
+      if (current) {
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.className = 'rc-state';
+          const arrow = card.querySelector('.rc-arrow');
+          if (arrow) card.insertBefore(badge, arrow); else card.appendChild(badge);
+        }
+        badge.textContent = 'sua cadeira';
+      } else if (badge) {
+        badge.remove();
+      }
+    });
+  }
+
+  function go(view, announce = true) {
+    if (!screens[view]) view = 'rider';
+    state.view = view;
+    Object.keys(screens).forEach(key => { screens[key].hidden = key !== view; });
+    $('#rider-tabbar').hidden = view !== 'rider';
+    $('#role-dock').hidden = view === 'rider';
+    $('#app-body').scrollTop = 0;
+    syncChairs();
+    if (announce) {
+      if (view === 'driver') toast('Agora você vê o que a cabine vê. A contagem é a mesma da sua tela.');
+      if (view === 'operator') toast('Agora você vê a mesa. Nada vai ao ar sem uma pessoa decidir.');
+    }
+  }
+
+  function renderAll() {
+    renderArrival();
+    renderHere();
+    renderQuestion();
+    renderOperator();
+    renderNotices();
+    syncChairs();
+  }
+
+  /* ---------------- sheets ---------------- */
+  let lastFocus = null;
+  function closeSheet(overlay, restore = true) {
+    if (!overlay) return;
+    overlay.classList.remove('open');
+    if (overlay._hideTimer) clearTimeout(overlay._hideTimer);
+    overlay._hideTimer = setTimeout(() => {
+      overlay.hidden = true;
+      overlay._hideTimer = null;
+    }, 190);
+    if (restore && lastFocus && typeof lastFocus.focus === 'function') {
+      lastFocus.focus({ preventScroll: true });
+    }
+  }
+
+  function closeAllSheets(restore = false) {
+    $$('.overlay').forEach(overlay => closeSheet(overlay, restore));
+  }
+
+  function openSheet(name) {
+    const overlay = $('#sheet-' + name);
+    if (!overlay) return;
+    $$('.overlay').forEach(other => {
+      if (other !== overlay) closeSheet(other, false);
+    });
+    if (overlay._hideTimer) {
+      clearTimeout(overlay._hideTimer);
+      overlay._hideTimer = null;
+    }
+    lastFocus = document.activeElement;
+    if (name === 'notices') {
+      state.newNotice = false;
+      renderNotices();
+    }
+    if (name === 'share') renderShare();
+    overlay.hidden = false;
+    requestAnimationFrame(() => overlay.classList.add('open'));
+    const sheet = overlay.querySelector('.sheet');
+    if (sheet) {
+      sheet.scrollTop = 0;
+      setTimeout(() => sheet.focus({ preventScroll: true }), 30);
+    }
+  }
+
+  /* ---------------- share ---------------- */
+  function shareMessage() {
+    const r = remaining();
+    if (r.closed) {
+      return 'Partiu · 397 pra Praia do Vidro: a janela de 14:14–14:19 fechou e o ônibus ainda não apareceu no meu ponto. Horário simulado. A operação decide o que vira aviso público.';
+    }
+    return `Partiu · 397 pra Praia do Vidro: chega entre 14:14 e 14:19 (janela de ${r.low}–${r.high} min). Não é um minuto inventado. Horário simulado. Se mudar, eu aviso.`;
+  }
+
+  function setShareStatus(text) {
+    const el = $('#share-status');
+    if (el) el.textContent = text;
+  }
+
+  function renderShare() {
+    const r = remaining();
+    const low = $('#share-low');
+    const high = $('#share-high');
+    if (r.closed) {
+      low.textContent = '—';
+      high.textContent = '—';
+      $('#share-abs').textContent = 'janela fechada · Ponto da Amendoeira';
+    } else {
+      low.textContent = r.low;
+      high.textContent = r.high;
+      $('#share-abs').textContent = '14:14 – 14:19 · no Ponto da Amendoeira';
+    }
+    $('#share-message').textContent = shareMessage().replace('Partiu · ', '');
+    setShareStatus('a imagem é gerada aqui, sem internet.');
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (error) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch (err) {
+        return false;
+      }
+    }
+  }
+
+  async function shareRecado() {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'Partiu · janela do 397', text: shareMessage() });
+        setShareStatus('Recado compartilhado. A janela é a promessa.');
+        return;
+      } catch (error) {
+        if (error && error.name === 'AbortError') return;
+      }
+    }
+    const ok = await copyText(shareMessage());
+    setShareStatus(ok ? 'Recado copiado. Cola no WhatsApp — a janela vai junto.' : 'Não deu para copiar. Selecione o texto acima.');
+  }
+
+  async function copyRecado() {
+    const ok = await copyText(shareMessage());
+    setShareStatus(ok ? 'Texto copiado. Sem print, sem ruído.' : 'Não deu para copiar. O texto está aí em cima.');
+  }
+
+  function canvasRoundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function canvasWrap(ctx, text, x, y, maxWidth, lineHeight, maxLines = 4) {
+    const words = text.split(' ');
+    let line = '';
+    let lines = 0;
+    for (let i = 0; i < words.length; i += 1) {
+      const test = line + words[i] + ' ';
+      if (ctx.measureText(test).width > maxWidth && line) {
+        ctx.fillText(line.trim(), x, y + lines * lineHeight);
+        line = words[i] + ' ';
+        lines += 1;
+        if (lines >= maxLines - 1) break;
+      } else {
+        line = test;
+      }
+    }
+    if (lines < maxLines) ctx.fillText((line + (lines >= maxLines - 1 ? '…' : '')).trim(), x, y + lines * lineHeight);
+  }
+
+  function downloadPoster() {
+    try {
+      const r = remaining();
+      const c = document.createElement('canvas');
+      c.width = 1080;
+      c.height = 1350;
+      const ctx = c.getContext('2d');
+      if (!ctx) throw new Error('sem canvas');
+
+      ctx.fillStyle = '#F1EBDD';
+      ctx.fillRect(0, 0, 1080, 1350);
+      ctx.fillStyle = '#083B35';
+      canvasRoundRect(ctx, 38, 38, 1004, 1274, 46);
+      ctx.fill();
+      ctx.fillStyle = '#FFFCF4';
+      canvasRoundRect(ctx, 68, 68, 944, 1214, 30);
+      ctx.fill();
+
+      // brand mark
+      ctx.fillStyle = '#062E2B';
+      canvasRoundRect(ctx, 106, 104, 64, 64, 18);
+      ctx.fill();
+      ctx.strokeStyle = '#DDF45B';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(126, 149);
+      ctx.bezierCurveTo(139, 125, 142, 113, 156, 119);
+      ctx.stroke();
+      ctx.fillStyle = '#FFC94A';
+      ctx.beginPath(); ctx.arc(126, 149, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#FFFCF4';
+      ctx.beginPath(); ctx.arc(156, 119, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#062E2B';
+      ctx.font = '800 48px Arial, sans-serif';
+      ctx.fillText('partiu', 188, 150);
+      ctx.fillStyle = '#F2674C';
+      ctx.fillText('.', 328, 150);
+
+      // sim chip
+      ctx.strokeStyle = '#DCD4C3';
+      ctx.lineWidth = 2;
+      canvasRoundRect(ctx, 696, 107, 282, 58, 29);
+      ctx.stroke();
+      ctx.fillStyle = '#F2674C';
+      ctx.beginPath(); ctx.arc(726, 136, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#062E2B';
+      ctx.font = '700 24px "Courier New", monospace';
+      ctx.fillText(fmt(state.now), 744, 143);
+      ctx.fillStyle = '#5D6F68';
+      ctx.font = '600 13px "Courier New", monospace';
+      ctx.fillText('HORÁRIO SIMULADO', 744, 158);
+
+      // divider
+      ctx.strokeStyle = '#DCD4C3';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(106, 195); ctx.lineTo(974, 195); ctx.stroke();
+
+      // line pill
+      ctx.fillStyle = '#FFC94A';
+      canvasRoundRect(ctx, 106, 228, 85, 48, 9);
+      ctx.fill();
+      ctx.fillStyle = '#062E2B';
+      ctx.font = '800 26px "Courier New", monospace';
+      ctx.fillText('397', 126, 260);
+      ctx.font = '600 24px Arial, sans-serif';
+      ctx.fillText('Maré Alta → Praia do Vidro', 209, 260);
+
+      // kicker
+      ctx.fillStyle = '#5D6F68';
+      ctx.font = '700 20px "Courier New", monospace';
+      ctx.fillText('MEU ÔNIBUS CHEGA ENTRE', 106, 342);
+
+      // numbers
+      const nums = r.closed ? '—' : `${r.low}–${r.high}`;
+      ctx.fillStyle = '#062E2B';
+      ctx.font = '900 220px Arial, sans-serif';
+      ctx.fillText(nums, 96, 540);
+      const numsWidth = ctx.measureText(nums).width;
+      ctx.fillStyle = '#5D6F68';
+      ctx.font = '800 32px Arial, sans-serif';
+      ctx.fillText('min', 112 + numsWidth, 540);
+      ctx.fillStyle = '#3D5B52';
+      ctx.font = '400 30px Arial, sans-serif';
+      ctx.fillText(r.closed ? 'janela fechada · 14:14–14:19' : '14:14 – 14:19 · Ponto da Amendoeira', 108, 592);
+
+      // window ruler
+      const bx = 108, by = 654, bw = 864, bh = 42;
+      ctx.fillStyle = '#E8E1D1';
+      canvasRoundRect(ctx, bx, by, bw, bh, 16);
+      ctx.fill();
+      if (!r.closed) {
+        const left = bx + (r.low / 20) * bw;
+        const width = Math.max(56, ((r.high - r.low) / 20) * bw);
+        ctx.save();
+        canvasRoundRect(ctx, left, by, width, bh, 12);
+        ctx.clip();
+        ctx.fillStyle = '#DDF45B';
+        ctx.fillRect(left, by, width, bh);
+        ctx.strokeStyle = 'rgba(6,46,43,.17)';
+        ctx.lineWidth = 6;
+        for (let s = -bh; s < width + bh; s += 26) {
+          ctx.beginPath();
+          ctx.moveTo(left + s, by + bh);
+          ctx.lineTo(left + s + bh, by);
+          ctx.stroke();
+        }
+        ctx.restore();
+        ctx.strokeStyle = '#062E2B';
+        ctx.lineWidth = 3;
+        canvasRoundRect(ctx, left, by, width, bh, 12);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#062E2B';
+      ctx.font = '700 22px "Courier New", monospace';
+      ctx.fillText('agora', 108, 746);
+      ctx.fillStyle = '#5D6F68';
+      ctx.font = '400 18px "Courier New", monospace';
+      ctx.fillText('20 min', 925, 746);
+      ctx.fillStyle = '#5D6F68';
+      ctx.font = '400 26px Arial, sans-serif';
+      canvasWrap(ctx, r.closed ? 'A janela fechou. A gente prefere dizer isso a inventar um novo minuto.' : 'Não é um minuto inventado. É a janela que o GPS e o pessoal do ponto sustentam agora.', 108, 814, 820, 38, 3);
+
+      // bottom statement
+      ctx.fillStyle = '#083B35';
+      canvasRoundRect(ctx, 106, 1034, 840, 132, 20);
+      ctx.fill();
+      ctx.fillStyle = '#DDF45B';
+      ctx.font = '800 38px Arial, sans-serif';
+      ctx.fillText('A janela é a promessa.', 136, 1090);
+      ctx.fillStyle = '#BBD5CD';
+      ctx.font = '600 17px "Courier New", monospace';
+      ctx.fillText('HORÁRIO SIMULADO · SEM NOMES · SEM INVENÇÃO', 136, 1124);
+      ctx.fillStyle = '#DDF45B';
+      ctx.font = '700 17px "Courier New", monospace';
+      ctx.fillText('PARTIU · 397 · RIO', 136, 1148);
+
+      // waves
+      ctx.strokeStyle = 'rgba(6,46,43,.22)';
+      ctx.lineWidth = 5;
+      for (let row = 0; row < 2; row += 1) {
+        ctx.beginPath();
+        for (let x = 108; x <= 972; x += 6) {
+          const y = 1206 + row * 22 + Math.sin(x / 24) * 8;
+          if (x === 108) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      c.toBlob((blob) => {
+        if (!blob) { setShareStatus('Não deu para gerar a imagem neste navegador.'); return; }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'partiu-397-janela.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        setShareStatus('Cartaz baixado. É o print honesto do Partiu.');
+      }, 'image/png');
+    } catch (error) {
+      setShareStatus('Não deu para gerar o cartaz. O recado ainda pode ser copiado.');
+    }
+  }
+
+  /* ---------------- listeners ---------------- */
+  $('#why-toggle').addEventListener('click', () => {
+    const panel = $('#why-panel');
+    const open = panel.hidden;
+    panel.hidden = !open;
+    $('#why-toggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  $('#replay-btn').addEventListener('click', toggleReplay);
+  $('#here-btn').addEventListener('click', handleHere);
+  $('#here-undo').addEventListener('click', undoHere);
+  $('#driver-received').addEventListener('click', driverReceived);
+  $('#q-change').addEventListener('click', () => {
+    state.editing = true;
+    state.skipped = false;
+    renderQuestion();
+    const first = $('#question-options [data-answer]');
+    if (first) first.focus();
+  });
+  $('#question-skip').addEventListener('click', skipQuestion);
+  $('#q-reopen').addEventListener('click', () => {
+    state.skipped = false;
+    state.editing = true;
+    renderQuestion();
+  });
+  $('#question-options').addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-answer]');
+    if (btn) answerQuestion(btn.dataset.answer);
+  });
+
+  $('#brand-home').addEventListener('click', () => { closeAllSheets(false); go('rider', false); });
+  $('#tab-now').addEventListener('click', () => {
+    closeAllSheets(false);
+    go('rider', false);
+    $('#app-body').scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  $('#publish-btn').addEventListener('click', publishNotice);
+  $('#hold-btn').addEventListener('click', holdDecision);
+  $('#reopen-last').addEventListener('click', reopenReview);
+  $('#ask-more').addEventListener('click', () => {
+    toast('Pergunta reenviada a quem espera. Nada foi publicado; a IA vai juntar mais sinais.');
+  });
+  $('#incoming-anchor').addEventListener('click', () => {
+    const evidence = $('#evidence');
+    if (evidence) evidence.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  const publicMessage = $('#public-message');
+  if (publicMessage) {
+    publicMessage.addEventListener('input', () => {
+      state.messageTouched = true;
+      $('#preview-text').textContent = publicMessage.value.trim() || suggestedPublic();
+    });
+  }
+
+  $('#share-window').addEventListener('click', () => openSheet('share'));
+  $('#line-share').addEventListener('click', () => openSheet('share'));
+  $('#share-copy').addEventListener('click', copyRecado);
+  $('#share-native').addEventListener('click', shareRecado);
+  $('#share-download').addEventListener('click', downloadPoster);
+
+  $$('.overlay').forEach(overlay => {
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) closeSheet(overlay, true);
+    });
+  });
+
+  document.addEventListener('click', (event) => {
+    const viewBtn = event.target.closest('[data-view]');
+    if (viewBtn) {
+      event.preventDefault();
+      closeAllSheets(false);
+      go(viewBtn.dataset.view);
+      return;
+    }
+    const openBtn = event.target.closest('[data-open-sheet]');
+    if (openBtn) {
+      event.preventDefault();
+      openSheet(openBtn.dataset.openSheet);
+      return;
+    }
+    const closeBtn = event.target.closest('[data-close-sheet]');
+    if (closeBtn) {
+      closeSheet(closeBtn.closest('.overlay'), true);
+      return;
+    }
+    const tabBtn = event.target.closest('[data-op-tab]');
+    if (tabBtn) {
+      setOperatorTab(tabBtn.dataset.opTab);
+      return;
+    }
+    const removeBtn = event.target.closest('[data-remove-notice]');
+    if (removeBtn) {
+      removeNotice(removeBtn.dataset.removeNotice);
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      const openOverlay = $$('.overlay').find(overlay => !overlay.hidden && overlay.classList.contains('open'));
+      if (openOverlay) closeSheet(openOverlay, true);
+    }
+  });
+
+  /* ---------------- start ---------------- */
+  Object.keys(screens).forEach(key => { screens[key].hidden = key !== 'rider'; });
+  renderAll();
+  go('rider', false);
+})();
+</script>
+</body>
+</html>
