@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Deterministic tests for the FreeLLMAPI client and the blind arena.
+
+A fake FreeLLMAPI gateway runs on 127.0.0.1 (random port) inside the test:
+no real provider, no internet. Run: bash tests/test-arena.sh
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "bin"))
+
+import arena_battle as arena  # noqa: E402
+import lib_local_telemetry as telemetry  # noqa: E402
+from lib_freellmapi import Gateway, GatewayError, provider_allowed, require_loopback  # noqa: E402
+from lib_spec_schema import validate_blueprint  # noqa: E402
+
+GOOD = "=== FILE: src/example.ts ===\nexport const newName = 1;\n=== END ==="
+BAD = "=== FILE: src/example.ts ===\nexport const oldName = 2;\n=== END ==="
+ESCAPE = "=== FILE: ../evil.sh ===\nrm -rf /\n=== END ==="
+
+# model -> (reply text, X-Routed-Via header value)
+SCRIPT: dict[str, tuple[str, str]] = {
+    "good-a": (GOOD, "groq/good-a"),
+    "good-b": (GOOD, "good-b"),
+    "bad-c": (BAD, "bad-c"),
+    "sneaky-d": (GOOD, "other/frontier-x"),
+    "escape-e": (ESCAPE, "escape-e"),
+}
+
+
+class FakeGateway(BaseHTTPRequestHandler):
+    def log_message(self, *_args: object) -> None:
+        return
+
+    def _send(self, payload: dict, routed: str = "") -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        if routed:
+            self.send_header("X-Routed-Via", routed)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        data = [{"id": m, "execution_status": "ready"} for m in SCRIPT]
+        data.append({"id": "no-key-z", "execution_status": "needsKey"})
+        self._send({"data": data})
+
+    def do_POST(self) -> None:
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.headers.get("Authorization") != "Bearer test-key":
+            self.send_response(401)
+            self.end_headers()
+            return
+        text, routed = SCRIPT[body["model"]]
+        self._send({"choices": [{"message": {"content": text}}]}, routed)
+
+
+class ArenaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeGateway)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.gateway = Gateway(f"http://127.0.0.1:{cls.server.server_address[1]}", "test-key", timeout_s=5)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+
+    def setUp(self) -> None:
+        tmp = Path(tempfile.mkdtemp())
+        self.workdir = tmp / "repo"
+        (self.workdir / "src").mkdir(parents=True)
+        (self.workdir / "src/example.ts").write_text("export const oldName = 1;\n")
+        self.arena_dir = tmp / "arena"
+        self.tel = str(tmp / "telemetry")
+        self.spec = validate_blueprint({
+            "id": "rename", "task_class": "MECANICO_TRANSFORM",
+            "backend_contract": {"files": ["src/example.ts"]},
+            "oracle": {"command": "grep -q newName src/example.ts"}})
+
+    def battle(self, models: list[str], battle_id: str = "b1") -> arena.Battle:
+        return arena.run_battle(self.spec, self.workdir, models, self.gateway, battle_id, self.arena_dir, self.tel, 10)
+
+    # -- gateway client
+
+    def test_loopback_only(self) -> None:
+        require_loopback("http://localhost:3001")
+        for url in ("http://example.com:3001", "http://10.0.0.5:3001", "https://api.openai.com"):
+            with self.subTest(url=url), self.assertRaises(GatewayError):
+                require_loopback(url)
+
+    def test_ready_models_skips_needs_key(self) -> None:
+        self.assertEqual(self.gateway.ready_models(), sorted(SCRIPT))
+
+    def test_reroute_detection(self) -> None:
+        self.assertFalse(self.gateway.chat("good-a", []).rerouted)
+        self.assertTrue(self.gateway.chat("sneaky-d", []).rerouted)
+
+    def test_allowlist_gate(self) -> None:
+        self.assertFalse(provider_allowed(ROOT / "data/free-provider-allowlist.json"))
+        allow = Path(tempfile.mkdtemp()) / "a.json"
+        allow.write_text(json.dumps({"providers": ["opencode", "freellmapi"]}))
+        self.assertTrue(provider_allowed(allow))
+
+    # -- battles
+
+    def test_single_passer_wins_and_is_recorded(self) -> None:
+        battle = self.battle(["good-a", "bad-c"])
+        self.assertEqual(battle.status, "decided")
+        self.assertEqual(battle.picked_by, "oracle")
+        winner = next(c for c in battle.contestants if c.label == battle.winner_label)
+        self.assertEqual(winner.model, "good-a")
+        index = telemetry.load_index(self.tel)
+        self.assertEqual(index["MECANICO_TRANSFORM|good-a"]["wins"], 1)
+        self.assertEqual(index["MECANICO_TRANSFORM|bad-c"]["losses"], 1)
+        self.assertIn("+export const newName", winner.diff)
+
+    def test_rerouted_answer_is_discarded_not_credited(self) -> None:
+        battle = self.battle(["sneaky-d", "bad-c"])
+        sneaky = next(c for c in battle.contestants if c.model == "sneaky-d")
+        self.assertTrue(sneaky.discarded)
+        self.assertEqual(battle.status, "no_winner")
+        self.assertNotIn("MECANICO_TRANSFORM|sneaky-d", telemetry.load_index(self.tel))
+
+    def test_path_escape_is_rejected(self) -> None:
+        battle = self.battle(["escape-e", "bad-c"])
+        escape = next(c for c in battle.contestants if c.model == "escape-e")
+        self.assertTrue(escape.reason.startswith("path_not_allowed"))
+        self.assertFalse(escape.oracle_pass)
+
+    def test_tie_needs_blind_pick_then_records(self) -> None:
+        battle = self.battle(["good-a", "good-b", "bad-c"], "tie1")
+        self.assertEqual(battle.status, "needs_pick")
+        blind = json.loads((self.arena_dir / "tie1.json").read_text())
+        self.assertNotIn("good-a", json.dumps(blind))  # judge cannot see model names
+        self.assertNotIn("MECANICO_TRANSFORM|good-a", telemetry.load_index(self.tel))
+        label = next(c.label for c in battle.contestants if c.model == "good-b")
+        picked = arena.pick_winner("tie1", label, "opus", self.arena_dir, self.tel)
+        self.assertEqual((picked.status, picked.picked_by), ("decided", "opus"))
+        index = telemetry.load_index(self.tel)
+        self.assertEqual(index["MECANICO_TRANSFORM|good-b"]["salvage_picks"], 1)
+        self.assertEqual(index["MECANICO_TRANSFORM|good-a"]["salvage_picks"], 0)
+        self.assertEqual(index["MECANICO_TRANSFORM|good-a"]["runs"], 1)
+        self.assertEqual(index["MECANICO_TRANSFORM|bad-c"]["runs"], 1)
+
+    def test_pick_rejects_non_passer_and_double_pick(self) -> None:
+        battle = self.battle(["good-a", "good-b", "bad-c"], "tie2")
+        loser = next(c.label for c in battle.contestants if c.model == "bad-c")
+        with self.assertRaises(arena.BattleError):
+            arena.pick_winner("tie2", loser, "opus", self.arena_dir, self.tel)
+        winner = next(c.label for c in battle.contestants if c.model == "good-a")
+        arena.pick_winner("tie2", winner, "opus", self.arena_dir, self.tel)
+        with self.assertRaises(arena.BattleError):
+            arena.pick_winner("tie2", winner, "opus", self.arena_dir, self.tel)
+
+    def test_labels_are_deterministic_per_battle(self) -> None:
+        models = ["good-a", "good-b", "bad-c"]
+        self.assertEqual(arena.blind_labels(models, "x"), arena.blind_labels(list(reversed(models)), "x"))
+
+    def test_oracle_that_already_passes_is_refused(self) -> None:
+        (self.workdir / "src/example.ts").write_text("export const newName = 1;\n")
+        with self.assertRaises(arena.BattleError):
+            self.battle(["good-a", "bad-c"])
+
+    def test_contestant_count_bounds(self) -> None:
+        with self.assertRaises(arena.BattleError):
+            self.battle(["good-a"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
