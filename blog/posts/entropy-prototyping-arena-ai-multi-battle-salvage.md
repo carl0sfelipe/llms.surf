@@ -12,8 +12,11 @@ tags:
   - llms-surf
   - frontend
   - dev-workflow
+image: /blog/entropy-prototyping-arena-ai-multi-battle-salvage/img/hero.jpg
 canonical: https://llms.surf/blog/entropy-prototyping-arena-ai-multi-battle-salvage
 ---
+
+![Entropy Prototyping: locked deterministic backend feeding five blind UI prototypes into human-in-the-loop salvage](/blog/entropy-prototyping-arena-ai-multi-battle-salvage/img/hero.jpg)
 
 Last weekend, I joined a hackathon. We didn't win, but at the end of the day my teammate sent me a message that meant a lot more to me than a prize. He said that just picking up the workflow we used to build the interface made the whole weekend worth it, and that it was going to solve a bunch of headaches in his daily work.
 
@@ -63,11 +66,17 @@ In blind mode, you never know which models you drew or how much reasoning effort
 That's completely fine. I treat those 4 to 5 battles as parallel exploration tracks, park the good finalists as they mature, and only move to assembly once there's a solid pool to compare.
 
 ### 4. Clarity Usually Beats Spectacle
-Lining up blind outputs next to each other recalibrates your eye pretty quickly. Flashy complexity rarely holds up against simple, usable clarity.
+Lining up blind outputs next to each other recalibrates your eye pretty quickly. Flashy complexity rarely holds up against simple, usable clarity—and the model reveal afterward is often humbling.
 
-In one run, a model went all-in on an elaborate 3D interface packed with visual effects. Right next to it, a leaner model (it turned out to be DeepSeek once revealed) produced a minimalist, focused UI that you could actually operate immediately.
+In the battle that produced our overall favorite design, **`deepseek-v4.1-flash-max`** won with a calm, minimalist layout you could operate immediately, going head-to-head against **`qwen3.8-27b`**, which also turned in a genuinely useful take (including clean role tabs and a live route map worth salvaging ideas from).
 
-If I had just gone straight to a heavy flagship model in my editor, I probably would have spent two hours polishing that over-engineered 3D idea instead of questioning it. Seeing them side by side without names makes the better product call obvious.
+![Blind battle: deepseek-v4.1-flash-max (winner) vs. qwen3.8-27b](/blog/entropy-prototyping-arena-ai-multi-battle-salvage/img/battle-deepseek-vs-qwen.png)
+
+In another battle from the same session, **`claude-fable-5.2-high`** went for a loud, heavily illustrated highway scene, while **`step-5-preview`** researched the local transit visual identity and shipped a much cleaner, mobile-first passenger flow—winning the blind vote easily.
+
+![Blind battle: step-5-preview (winner) vs. claude-fable-5.2-high](/blog/entropy-prototyping-arena-ai-multi-battle-salvage/img/battle-step-vs-fable.png)
+
+If I had just gone straight to a single heavy flagship model in my editor, I probably would have spent two hours polishing an over-engineered layout instead of questioning it. Seeing them side by side without names makes the better product call obvious.
 
 ### 5. Human-in-the-Loop Salvage Across the Finalists
 It's tempting to treat battles as winner-take-all: pick Model A, throw Model B away. Over time I realized that leaves a lot of good work on the table.

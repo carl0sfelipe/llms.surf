@@ -17,11 +17,11 @@
 <meta property="og:title" content="Entropy Prototyping: How Multi-Battle Blind Runs on Arena.ai Changed the Way I Build Frontends">
 <meta property="og:description" content="Lock the backend contract first, run 4 to 5 open-ended blind battles on Arena.ai, give them the time they need, and salvage the best components by hand—and how that workflow is reshaping Auto Mode in llms.surf.">
 <meta property="og:url" content="https://llms.surf/blog/entropy-prototyping-arena-ai-multi-battle-salvage">
-<meta property="og:image" content="../../og.png">
+<meta property="og:image" content="https://llms.surf/blog/entropy-prototyping-arena-ai-multi-battle-salvage/img/hero.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Entropy Prototyping: How Multi-Battle Blind Runs on Arena.ai Changed the Way I Build Frontends">
 <meta name="twitter:description" content="Lock the backend contract first, run 4 to 5 open-ended blind battles on Arena.ai, give them the time they need, and salvage the best components by hand—and how that workflow is reshaping Auto Mode in llms.surf.">
-
+<meta name="twitter:image" content="https://llms.surf/blog/entropy-prototyping-arena-ai-multi-battle-salvage/img/hero.jpg">
 <script src="../../journey.js" data-key="llms.surf.journey"></script>
 <style>html,body{background:#0b0b0b!important;background-color:#0b0b0b!important;color:#e8e8e8!important;color-scheme:only dark;min-height:100%;min-height:100dvh;forced-color-adjust:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style>
 <link rel="stylesheet" href="../../styles.css?v=202611010300">
@@ -74,6 +74,7 @@
   <p class="doc-crumb"><a href="../../index.html">llms.surf</a> / <a href="../">blog</a> / entropy-prototyping-arena-ai-multi-battle-salvage</p>
   <h1>Entropy Prototyping: How Multi-Battle Blind Runs on Arena.ai Changed the Way I Build Frontends</h1>
   <p class="doc-sub blog-meta">2026-11-30 · Carlos · ai · local-llm · arena-ai · llms-surf · frontend · dev-workflow</p>
+<figure class="post-fig"><img src="/blog/entropy-prototyping-arena-ai-multi-battle-salvage/img/hero.jpg" alt="Entropy Prototyping: locked deterministic backend feeding five blind UI prototypes into human-in-the-loop salvage" loading="lazy" style="width:100%;height:auto;border-radius:14px"></figure>
 <p>Last weekend, I joined a hackathon. We didn&#x27;t win, but at the end of the day my teammate sent me a message that meant a lot more to me than a prize. He said that just picking up the workflow we used to build the interface made the whole weekend worth it, and that it was going to solve a bunch of headaches in his daily work.</p>
 <p>That caught me off guard, because I didn&#x27;t really think of it as a &quot;technique.&quot; I didn&#x27;t learn it from a blog post or a course, and I haven&#x27;t personally seen it written down this way. It just emerged naturally in my workflow over time while trying to build faster without settling for generic UIs. Seeing how excited he was about it made me realize it might actually be worth sharing.</p>
 <p>It doesn&#x27;t require a secret framework or a giant system prompt. It mostly comes down to using <b>Arena.ai</b> as a day-to-day design exploration loop rather than just a leaderboard.</p>
@@ -99,9 +100,12 @@
 <p>In blind mode, you never know which models you drew or how much reasoning effort they&#x27;re putting into each turn. Sometimes a pair comes back fast in a couple of minutes. Other times you land on heavy reasoning models or get into a deep multi-turn refinement where a single battle takes an hour, or even two hours, to reach a genuinely good result.</p>
 <p>That&#x27;s completely fine. I treat those 4 to 5 battles as parallel exploration tracks, park the good finalists as they mature, and only move to assembly once there&#x27;s a solid pool to compare.</p>
 <h3>4. Clarity Usually Beats Spectacle</h3>
-<p>Lining up blind outputs next to each other recalibrates your eye pretty quickly. Flashy complexity rarely holds up against simple, usable clarity.</p>
-<p>In one run, a model went all-in on an elaborate 3D interface packed with visual effects. Right next to it, a leaner model (it turned out to be DeepSeek once revealed) produced a minimalist, focused UI that you could actually operate immediately.</p>
-<p>If I had just gone straight to a heavy flagship model in my editor, I probably would have spent two hours polishing that over-engineered 3D idea instead of questioning it. Seeing them side by side without names makes the better product call obvious.</p>
+<p>Lining up blind outputs next to each other recalibrates your eye pretty quickly. Flashy complexity rarely holds up against simple, usable clarity—and the model reveal afterward is often humbling.</p>
+<p>In the battle that produced our overall favorite design, <b><code>deepseek-v4.1-flash-max</code></b> won with a calm, minimalist layout you could operate immediately, going head-to-head against <b><code>qwen3.8-27b</code></b>, which also turned in a genuinely useful take (including clean role tabs and a live route map worth salvaging ideas from).</p>
+<figure class="post-fig"><img src="/blog/entropy-prototyping-arena-ai-multi-battle-salvage/img/battle-deepseek-vs-qwen.png" alt="Blind battle: deepseek-v4.1-flash-max (winner) vs. qwen3.8-27b" loading="lazy" style="width:100%;height:auto;border-radius:14px"></figure>
+<p>In another battle from the same session, <b><code>claude-fable-5.2-high</code></b> went for a loud, heavily illustrated highway scene, while <b><code>step-5-preview</code></b> researched the local transit visual identity and shipped a much cleaner, mobile-first passenger flow—winning the blind vote easily.</p>
+<figure class="post-fig"><img src="/blog/entropy-prototyping-arena-ai-multi-battle-salvage/img/battle-step-vs-fable.png" alt="Blind battle: step-5-preview (winner) vs. claude-fable-5.2-high" loading="lazy" style="width:100%;height:auto;border-radius:14px"></figure>
+<p>If I had just gone straight to a single heavy flagship model in my editor, I probably would have spent two hours polishing an over-engineered layout instead of questioning it. Seeing them side by side without names makes the better product call obvious.</p>
 <h3>5. Human-in-the-Loop Salvage Across the Finalists</h3>
 <p>It&#x27;s tempting to treat battles as winner-take-all: pick Model A, throw Model B away. Over time I realized that leaves a lot of good work on the table.</p>
 <p>Instead, I like doing a <b>human-in-the-loop salvage</b> pass across all 4 to 5 battles once the finalists are lined up.</p>
