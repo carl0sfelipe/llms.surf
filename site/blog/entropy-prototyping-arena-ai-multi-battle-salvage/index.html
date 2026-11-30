@@ -92,6 +92,30 @@
 <h3>2. Run 4 to 5 Open-Ended Blind Battles on Arena.ai</h3>
 <p>With the contract ready, I take the problem context into <b>Arena.ai</b> in blind battle mode and intentionally leave the layout open.</p>
 <p>Instead of micromanaging pixels, I describe the user&#x27;s goal, the real constraints (like one-handed mobile use, dense information scanning, or fast operator actions), and the exact data shapes available. Then I let the models propose their own spatial and interaction structure.</p>
+<p>Here is the exact prompt we used in our hackathon battles for <b>Partiu</b>, a Rio de Janeiro bus app built on top of real replayed GPS data:</p>
+<div class="term"><div class="term-bar"><span class="dot r"></span><span class="dot a"></span><span class="dot g"></span><span class="term-title">text</span></div><pre class="term-body"><code>Design the app a Rio de Janeiro bus rider would screenshot and send to a friend.
+The app is &quot;Partiu&quot;. It knows where every city bus is (real GPS, replayed — label the time
+as &quot;horário simulado&quot;). It tells you when your bus arrives as an honest range, lets you
+tell the driver &quot;I&#x27;m waiting here&quot; from your phone, and once in a while an AI asks you one
+quick question only you can answer (&quot;did the bus stop for you?&quot;). The driver sees how many
+people wait at the next stops. A city operator reviews what the AI flags and decides what
+the public is told.
+VISUAL DNA — Jaé, the city&#x27;s transit card app.
+Partiu should feel like a sibling of Jaé, the Prefeitura do Rio&#x27;s
+transport card that now unifies bus, BRT, VLT and metro: same family, not a copy. Take its spirit,
+not its logo or name. If you don&#x27;t know its look, invent what the official, proud, popular
+transit identity of Rio should be.
+[JAÉ REFERENCE: cole aqui as cores, a fonte e/ou prints do app]
+Use any made-up sample data you need (line &quot;397&quot;, fictional stop names, no real people).
+Build ONE self-contained HTML file (no libraries, no network, works at 360 px, Portuguese UI).
+Everything else is yours: what the first screen is, how the three people&#x27;s views relate,
+what the bus looks like, how waiting feels, how uncertainty looks, what the app sounds like
+in words. Surprise me. If another model would build it, don&#x27;t.
+After the code, in under 120 words: the one idea behind it, and the single component you&#x27;d
+fight to keep.
+SEED: &lt;sortear uma por rodada&gt;</code></pre></div>
+<p>A few small details in that prompt made a big difference:</p>
+<ul><li><b>Hard technical and domain constraints, open layout:</b> <code>360 px</code>, single self-contained HTML file, honest arrival range, three distinct roles (rider, driver, city operator)—but zero instructions on tabs, cards, or visual hierarchy.</li><li><b>Anti-average nudge:</b> <em>&quot;Surprise me. If another model would build it, don&#x27;t.&quot;</em> pushes models away from default SaaS templates.</li><li><b>Built-in salvage cue:</b> Asking for <em>&quot;the single component you&#x27;d fight to keep&quot;</em> forces each model to make one opinionated bet, which makes component-level salvage much easier later.</li><li><b>An accidental stress test:</b> Notice the two bracketed placeholders (<code>[JAÉ REFERENCE: ...]</code> and <code>SEED: &lt;sortear uma por rodada&gt;</code>) went in unfilled in those runs. Watching how different models reacted was revealing in itself: <code>step-5-preview</code> and <code>qwen3.8-27b</code> ran a web search to look up Jaé&#x27;s real colors and identity, while <code>claude-fable-5.2-high</code> noted the empty placeholders and invented its own theme (&quot;mormaço&quot;).</li></ul>
 <p>One important lesson I learned by trial and error: <b>don&#x27;t stop at a single battle.</b> One run is basically a coin flip. The sweet spot for me has been running <b>4 to 5 blind battles</b> and keeping the strong results parked side by side.</p>
 <p>Doing that gives you two practical benefits:</p>
 <ul><li><b>Less brand bias:</b> You judge the interface itself without knowing which lab or price tier generated it.</li><li><b>Real divergence:</b> Across 4 to 5 battles, you see 8 to 10 independent takes on the same problem from different model families. You constantly run into layout ideas and interaction shortcuts you wouldn&#x27;t have thought to ask for.</li></ul>
