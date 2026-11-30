@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "core/schemas/spec-blueprint.schema.json",
+  "title": "Spec blueprint",
+  "description": "Typed dispatch spec. Enforced by bin/lib_spec_schema.py (stdlib validator). Legacy .md specs are wrapped with legacy_markdown=true.",
+  "type": "object",
+  "required": ["id", "task_class"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
+    "task_class": {"enum": ["MECANICO_TRANSFORM", "T0", "COPY", "ARCH", "SCAFFOLD", "PLANNING", "DECOMPOSITION"]},
+    "backend_contract": {
+      "type": "object",
+      "properties": {
+        "files": {"type": "array", "items": {"type": "string"}},
+        "interface": {"type": "string"}
+      }
+    },
+    "constraints": {"type": "array", "items": {"type": "string"}},
+    "oracle": {
+      "type": "object",
+      "properties": {
+        "command": {"type": "string"},
+        "kind": {"type": "string"}
+      }
+    },
+    "hardware_budget": {
+      "type": "object",
+      "properties": {
+        "vram_gb": {"type": "number", "exclusiveMinimum": 0},
+        "ram_gb": {"type": "number", "exclusiveMinimum": 0},
+        "allow_remote": {"type": "boolean"}
+      }
+    },
+    "library_source": {"enum": ["community", "local", "relay"]}
+  }
+}

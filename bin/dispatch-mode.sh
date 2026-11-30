@@ -469,6 +469,17 @@ if [ "$allowed" != "true" ]; then
   exit 1
 fi
 
+# Smart Auto Mode (opt-in): route by empirical task-to-model fit. Advisory —
+# exports ORACFIT_AUTO_MODEL for the runner; a failed decision never blocks.
+if [ "${ORACFIT_CLASSIFY_AUTO:-0}" = "1" ]; then
+  auto_decision="$("$SCRIPT_DIR/classify-dispatch.sh" --auto --spec "$spec_file" --class "$detected_class" 2>/dev/null)" || true
+  auto_model="$(printf '%s' "$auto_decision" | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("selected_model",""))
+except Exception: print("")')"
+  oracfit_emit_event classify_auto selected_model="$auto_model"
+  [ -n "$auto_model" ] && export ORACFIT_AUTO_MODEL="$auto_model"
+fi
+
 # preflight (AD-11) — before any model
 set +e
 oracfit_preflight "$spec_file" "$ORACFIT_WORKDIR"

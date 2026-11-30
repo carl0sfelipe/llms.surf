@@ -1,0 +1,16 @@
+id: example-rename-symbol
+task_class: MECANICO_TRANSFORM
+library_source: local
+backend_contract:
+  interface: "rename one exported symbol, keep public signature"
+  files: ["src/example.ts"]
+constraints:
+  - no new dependencies
+  - touch only files listed in backend_contract
+oracle:
+  kind: shell
+  command: "grep -q 'newName' src/example.ts"
+hardware_budget:
+  vram_gb: 24
+  ram_gb: 32
+  allow_remote: true
