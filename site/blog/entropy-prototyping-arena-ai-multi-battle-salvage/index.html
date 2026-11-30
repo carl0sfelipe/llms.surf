@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entropy Prototyping: How Multi-Battle Blind Runs on Arena.ai Changed the Way I Build Frontends — llms.surf</title>
+<meta name="description" content="Lock the backend contract first, run 4 to 5 open-ended blind battles on Arena.ai, give them the time they need, and salvage the best components by hand—and how that workflow is reshaping Auto Mode in llms.surf.">
+<meta name="color-scheme" content="only dark">
+<meta name="supported-color-schemes" content="dark">
+<meta name="theme-color" content="#0b0b0b">
+<link rel="canonical" href="https://llms.surf/blog/entropy-prototyping-arena-ai-multi-battle-salvage">
+<link rel="icon" type="image/svg+xml" href="../../logo.svg">
+<link rel="icon" type="image/png" href="../../logo.png">
+<link rel="alternate" type="text/plain" href="../../llms.txt" title="llms.txt — agent surface">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="LLMs.surf">
+<meta property="og:title" content="Entropy Prototyping: How Multi-Battle Blind Runs on Arena.ai Changed the Way I Build Frontends">
+<meta property="og:description" content="Lock the backend contract first, run 4 to 5 open-ended blind battles on Arena.ai, give them the time they need, and salvage the best components by hand—and how that workflow is reshaping Auto Mode in llms.surf.">
+<meta property="og:url" content="https://llms.surf/blog/entropy-prototyping-arena-ai-multi-battle-salvage">
+<meta property="og:image" content="../../og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Entropy Prototyping: How Multi-Battle Blind Runs on Arena.ai Changed the Way I Build Frontends">
+<meta name="twitter:description" content="Lock the backend contract first, run 4 to 5 open-ended blind battles on Arena.ai, give them the time they need, and salvage the best components by hand—and how that workflow is reshaping Auto Mode in llms.surf.">
+
+<script src="../../journey.js" data-key="llms.surf.journey"></script>
+<style>html,body{background:#0b0b0b!important;background-color:#0b0b0b!important;color:#e8e8e8!important;color-scheme:only dark;min-height:100%;min-height:100dvh;forced-color-adjust:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style>
+<link rel="stylesheet" href="../../styles.css?v=202611010300">
+<script>(function(){function p(){var h=document.documentElement,b=document.body;h.style.setProperty("color-scheme","only dark");h.style.setProperty("background-color","#0b0b0b","important");h.style.setProperty("color","#e8e8e8","important");if(!b)return;b.style.setProperty("color-scheme","only dark");b.style.setProperty("background-color","#0b0b0b","important");b.style.setProperty("color","#e8e8e8","important");}if(document.body)p();else document.addEventListener("DOMContentLoaded",p);})();</script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.1.2/latin-400.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.1.2/latin-700.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.1.1/latin-400.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.1.1/latin-600.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.1.1/latin-700.css" media="print" onload="this.media='all'">
+
+
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="ls-mark" viewBox="26 64 158 58">
+      <path d="M32 116 C48 116 58 113 70 102 C82 91 92 76 106 72.5 C118 69.5 128 76 129 85 C129.6 90.5 127 95 123 96.5" fill="none" stroke="#22D3EE" stroke-width="6" stroke-linecap="round"/>
+      <path d="M124.5 112.5 C112 117 99.5 110 99.5 99.5 C99.5 89.5 107.5 83 115.5 84.2 C120.5 85 123.5 88 124.6 91.5" fill="none" stroke="#22D3EE" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="135.5" cy="110.5" r="4.6" fill="#3FB950"/>
+      <path d="M145.5 103.5 L153.5 112 L175.5 88.5" fill="none" stroke="#3FB950" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="logo" href="../../index.html" aria-label="llms.surf — home">
+      <svg class="logo-mark" aria-hidden="true"><use href="#ls-mark"></use></svg>
+      <span class="logo-word">llms.surf</span>
+    </a>
+    <nav class="nav-links" aria-label="Site">
+      <a href="../../index.html#loop">oracle loop</a>
+      <a href="../../blog/">blog</a>
+      <a href="../../incidents.html">incidents/</a>
+      <a href="../../readme.html">README</a>
+    </nav>
+    <div class="journey" data-journey-ui>
+      <span class="journey-kicker">who is reading</span>
+      <div class="journey-seg" role="group" aria-label="Choose human or agent journey">
+        <button type="button" class="journey-btn" data-as="human" aria-pressed="false">human</button>
+        <button type="button" class="journey-btn" data-as="agent" aria-pressed="false">agent</button>
+      </div>
+      <a class="journey-llms" href="../../llms.txt">llms.txt</a>
+    </div>
+    <a class="btn btn-sm" href="../../index.html#quickstart">paddle out</a>
+  </div>
+</header>
+<main class="doc">
+  <p class="doc-crumb"><a href="../../index.html">llms.surf</a> / <a href="../">blog</a> / entropy-prototyping-arena-ai-multi-battle-salvage</p>
+  <h1>Entropy Prototyping: How Multi-Battle Blind Runs on Arena.ai Changed the Way I Build Frontends</h1>
+  <p class="doc-sub blog-meta">2026-11-30 · Carlos · ai · local-llm · arena-ai · llms-surf · frontend · dev-workflow</p>
+<p>Last weekend, I joined a hackathon. We didn&#x27;t win, but at the end of the day my teammate sent me a message that meant a lot more to me than a prize. He said that just picking up the workflow we used to build the interface made the whole weekend worth it, and that it was going to solve a bunch of headaches in his daily work.</p>
+<p>That caught me off guard, because I didn&#x27;t really think of it as a &quot;technique.&quot; I didn&#x27;t learn it from a blog post or a course, and I haven&#x27;t personally seen it written down this way. It just emerged naturally in my workflow over time while trying to build faster without settling for generic UIs. Seeing how excited he was about it made me realize it might actually be worth sharing.</p>
+<p>It doesn&#x27;t require a secret framework or a giant system prompt. It mostly comes down to using <b>Arena.ai</b> as a day-to-day design exploration loop rather than just a leaderboard.</p>
+<hr>
+<h2>Where I Used to Get Stuck</h2>
+<p>When I&#x27;m building under time pressure with AI, my old reflex was always the same two habits:</p>
+<ol><li>Pick my favorite frontier model and stay inside one long chat thread.</li><li>Write a very rigid prompt describing every button, sidebar, and card upfront.</li></ol>
+<p>In practice, that usually led to the same place. Over-specifying the layout too early tends to pull the model toward the statistical average of the web, giving you that familiar generic SaaS look. And whenever I started with the UI before locking down the backend logic, I ended up spending hours tweaking screens on top of an unstable foundation.</p>
+<p>What started working much better for me was splitting the two concerns: <b>keep the backend strict and deterministic, and leave room for controlled entropy in the frontend.</b></p>
+<hr>
+<h2>The Workflow in 5 Steps</h2>
+<h3>1. Lock the Backend and Data Contract First</h3>
+<p>Before opening any chat to think about screens, I try to nail down what shouldn&#x27;t change: the data schema, API endpoints, state transitions, and the core actions a user actually needs to finish.</p>
+<p>Once the backend is real and testable, the frontend stops being the place where you&#x27;re guessing what the product does. It becomes a clean projection layer on top of a working contract.</p>
+<h3>2. Run 4 to 5 Open-Ended Blind Battles on Arena.ai</h3>
+<p>With the contract ready, I take the problem context into <b>Arena.ai</b> in blind battle mode and intentionally leave the layout open.</p>
+<p>Instead of micromanaging pixels, I describe the user&#x27;s goal, the real constraints (like one-handed mobile use, dense information scanning, or fast operator actions), and the exact data shapes available. Then I let the models propose their own spatial and interaction structure.</p>
+<p>One important lesson I learned by trial and error: <b>don&#x27;t stop at a single battle.</b> One run is basically a coin flip. The sweet spot for me has been running <b>4 to 5 blind battles</b> and keeping the strong results parked side by side.</p>
+<p>Doing that gives you two practical benefits:</p>
+<ul><li><b>Less brand bias:</b> You judge the interface itself without knowing which lab or price tier generated it.</li><li><b>Real divergence:</b> Across 4 to 5 battles, you see 8 to 10 independent takes on the same problem from different model families. You constantly run into layout ideas and interaction shortcuts you wouldn&#x27;t have thought to ask for.</li></ul>
+<h3>3. Don&#x27;t Expect Instant Results (Some Battles Take an Hour or Two)</h3>
+<p>It&#x27;s easy to imagine this as a 30-second slot machine, so it&#x27;s worth being honest about the pacing: it isn&#x27;t.</p>
+<p>In blind mode, you never know which models you drew or how much reasoning effort they&#x27;re putting into each turn. Sometimes a pair comes back fast in a couple of minutes. Other times you land on heavy reasoning models or get into a deep multi-turn refinement where a single battle takes an hour, or even two hours, to reach a genuinely good result.</p>
+<p>That&#x27;s completely fine. I treat those 4 to 5 battles as parallel exploration tracks, park the good finalists as they mature, and only move to assembly once there&#x27;s a solid pool to compare.</p>
+<h3>4. Clarity Usually Beats Spectacle</h3>
+<p>Lining up blind outputs next to each other recalibrates your eye pretty quickly. Flashy complexity rarely holds up against simple, usable clarity.</p>
+<p>In one run, a model went all-in on an elaborate 3D interface packed with visual effects. Right next to it, a leaner model (it turned out to be DeepSeek once revealed) produced a minimalist, focused UI that you could actually operate immediately.</p>
+<p>If I had just gone straight to a heavy flagship model in my editor, I probably would have spent two hours polishing that over-engineered 3D idea instead of questioning it. Seeing them side by side without names makes the better product call obvious.</p>
+<h3>5. Human-in-the-Loop Salvage Across the Finalists</h3>
+<p>It&#x27;s tempting to treat battles as winner-take-all: pick Model A, throw Model B away. Over time I realized that leaves a lot of good work on the table.</p>
+<p>Instead, I like doing a <b>human-in-the-loop salvage</b> pass across all 4 to 5 battles once the finalists are lined up.</p>
+<p>I don&#x27;t think an LLM-as-a-judge is the right fit here. Taste, visual hierarchy, and whether a flow actually feels natural for your users are still very human calls. Sitting down with your pair or your team to review the finalists together is where the real value shows up:</p>
+<ul><li>Maybe Battle 1&#x27;s Model B nailed the main navigation and overall pacing, so it becomes the structural shell.</li><li>Maybe Battle 3&#x27;s &quot;losing&quot; run had a surprisingly clean filter bar or empty state, so you pull just that component.</li><li>Maybe Battle 5 got the density of a single status card or modal flow just right, so you grab that piece too.</li></ul>
+<p>Instead of accepting one monolithic output, you pick multiple components across different battles, combine them into the base layout, and wire everything into the backend from Step 1.</p>
+<hr>
+<h2>Seeing Arena.ai Beyond the Leaderboard</h2>
+<p>I used to think of Arena.ai mainly as a place to check how frontier labs rank against each other. Using it directly inside a build changed how I see it: <b>model diversity itself is a genuinely useful design tool.</b></p>
+<p>Different models clearly carry different instincts around density, restraint, and user flow. Putting those differences side by side—while keeping humans in the loop to curate what actually works—has made a noticeable difference in what a small team can ship.</p>
+<hr>
+<h2>A Side Effect That Changed How I Think About Auto Mode</h2>
+<p>Doing these blind runs didn&#x27;t just help with frontends. It also challenged an assumption I had been carrying into my own tooling.</p>
+<p>It&#x27;s really easy to assume model quality is a simple vertical ladder: pay more, get a better output. Because of that, &quot;Auto Mode&quot; in a lot of dev tools ends up meaning either &quot;route everything to the most expensive model&quot; or &quot;use a cheap model when you&#x27;re willing to sacrifice quality to save money.&quot;</p>
+<p>Running blind battles kept poking holes in that idea.</p>
+<p>Quite often, a cheaper or leaner model isn&#x27;t just &quot;good enough for the price.&quot; <b>For a specific task, it can genuinely outperform the expensive flagship model.</b> Where a heavy model sometimes overthinks a straightforward UI or over-architects a small feature, a leaner model often hits the mark with cleaner restraint on the first try.</p>
+<p>That observation is making me rethink the <b><code>classify</code></b> layer in a project I&#x27;ve been building called <b><code>llms.surf</code></b>.</p>
+<p>When someone doesn&#x27;t manually pick a model, Auto Mode shouldn&#x27;t feel like a fallback. It might actually be one of the most important pieces of the pipeline. Rather than routing purely by cost tier, <code>classify</code> needs to focus on task-to-model fit: figuring out what kind of spec is coming in and matching it to the model family most likely to produce the best result for that specific job, even when that happens to be a cheaper or local model.</p>
+<hr>
+<h2>What I&#x27;m Exploring Next</h2>
+<p>Doing this multi-battle workflow manually across browser tabs already works well enough for hackathons and weekend sprints, though the friction adds up fast: copying specs and code back and forth, keeping track of finalists across 4 or 5 tabs, manually extracting components, and staying disconnected from local tests and hardware.</p>
+<p>That&#x27;s the itch I&#x27;m trying to scratch in the next version of <b><code>llms.surf</code></b>. The direction I&#x27;m working toward is turning this into a more structured, spec-driven, <b>local-first</b> flow:</p>
+<ul><li>Rebuilding the <b><code>classify</code> layer and Auto Mode</b> around empirical task fit instead of price-tag bias.</li><li>Driving runs from structured <b>spec libraries</b> (both reusable community specs and a local live library) with support for private, spec-level collaboration rather than raw code handoffs.</li><li>Running structured multi-battle exploration directly from project specs.</li><li>Adding a <b>human-in-the-loop salvage UI</b> so you (or your team) can review finalists across 4–5 battles side by side and visually select individual components from each run to assemble the final result.</li><li>Keeping verification deterministic with local shell and test oracles, built to run locally where possible (targeting ~30B execution models on 24GB RAM/VRAM machines, while using frontier models mainly for higher-level planning).</li><li>Keeping <b>telemetry and learning strictly local and private by default</b>—turning execution logs, salvage picks, and losing runs into local intelligence on your own machine, with zero mandatory public telemetry.</li></ul>
+<p>It&#x27;s still a work in progress, and I&#x27;ll share more as the pieces come together. In the meantime, if you give the manual workflow a shot on your next build—locking the backend, running 4 or 5 open-ended blind battles on Arena.ai, giving them the time they need, and salvaging pieces with your own eyes—I&#x27;d be curious to see how it goes. And if you&#x27;re already doing something similar (or have a totally different way of using blind battles while building), I&#x27;d genuinely love to hear how you run it.</p>
+
+  <div class="doc-links">
+    <a class="btn btn-ghost" href="../../index.html">← front page</a>
+    <a class="btn btn-ghost" href="../../blog/">blog</a>
+    <a class="btn btn-ghost" href="../../readme.html">README</a>
+    <a class="btn btn-ghost" href="../../incidents.html">incidents/</a>
+  </div>
+</main>
+<footer class="footer">
+  <div class="wrap foot-grid">
+    <div class="foot-brand">
+      <a class="logo" href="../../index.html" aria-label="llms.surf — home">
+        <svg class="logo-mark" aria-hidden="true"><use href="#ls-mark"></use></svg>
+        <span class="logo-word">llms.surf</span>
+      </a>
+      <p class="foot-surf">Built in Saquarema, Brazil.</p>
+    </div>
+    <nav class="foot-links" aria-label="Project links">
+      <a href="../../llms.txt">llms.txt</a>
+      <a href="../../blog/">blog</a>
+      <a href="../../readme.html">README</a>
+      <a href="../../incidents.html">incidents/</a>
+      <a href="../../v4-plan.html">docs/v4-plan.md</a>
+      <a href="https://github.com/carl0sfelipe/llms.surf">github</a>
+    </nav>
+  </div>
+</footer>
+<script src="../../app.js" defer></script>
+</body>
+</html>
