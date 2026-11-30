@@ -51,6 +51,39 @@ With the contract ready, I take the problem context into **Arena.ai** in blind b
 
 Instead of micromanaging pixels, I describe the user's goal, the real constraints (like one-handed mobile use, dense information scanning, or fast operator actions), and the exact data shapes available. Then I let the models propose their own spatial and interaction structure.
 
+Here is the exact prompt we used in our hackathon battles for **Partiu**, a Rio de Janeiro bus app built on top of real replayed GPS data:
+
+```text
+Design the app a Rio de Janeiro bus rider would screenshot and send to a friend.
+The app is "Partiu". It knows where every city bus is (real GPS, replayed — label the time
+as "horário simulado"). It tells you when your bus arrives as an honest range, lets you
+tell the driver "I'm waiting here" from your phone, and once in a while an AI asks you one
+quick question only you can answer ("did the bus stop for you?"). The driver sees how many
+people wait at the next stops. A city operator reviews what the AI flags and decides what
+the public is told.
+VISUAL DNA — Jaé, the city's transit card app.
+Partiu should feel like a sibling of Jaé, the Prefeitura do Rio's
+transport card that now unifies bus, BRT, VLT and metro: same family, not a copy. Take its spirit,
+not its logo or name. If you don't know its look, invent what the official, proud, popular
+transit identity of Rio should be.
+[JAÉ REFERENCE: cole aqui as cores, a fonte e/ou prints do app]
+Use any made-up sample data you need (line "397", fictional stop names, no real people).
+Build ONE self-contained HTML file (no libraries, no network, works at 360 px, Portuguese UI).
+Everything else is yours: what the first screen is, how the three people's views relate,
+what the bus looks like, how waiting feels, how uncertainty looks, what the app sounds like
+in words. Surprise me. If another model would build it, don't.
+After the code, in under 120 words: the one idea behind it, and the single component you'd
+fight to keep.
+SEED: <sortear uma por rodada>
+```
+
+A few small details in that prompt made a big difference:
+
+* **Hard technical and domain constraints, open layout:** `360 px`, single self-contained HTML file, honest arrival range, three distinct roles (rider, driver, city operator)—but zero instructions on tabs, cards, or visual hierarchy.
+* **Anti-average nudge:** *"Surprise me. If another model would build it, don't."* pushes models away from default SaaS templates.
+* **Built-in salvage cue:** Asking for *"the single component you'd fight to keep"* forces each model to make one opinionated bet, which makes component-level salvage much easier later.
+* **An accidental stress test:** Notice the two bracketed placeholders (`[JAÉ REFERENCE: ...]` and `SEED: <sortear uma por rodada>`) went in unfilled in those runs. Watching how different models reacted was revealing in itself: `step-5-preview` and `qwen3.8-27b` ran a web search to look up Jaé's real colors and identity, while `claude-fable-5.2-high` noted the empty placeholders and invented its own theme ("mormaço").
+
 One important lesson I learned by trial and error: **don't stop at a single battle.** One run is basically a coin flip. The sweet spot for me has been running **4 to 5 blind battles** and keeping the strong results parked side by side.
 
 Doing that gives you two practical benefits:
