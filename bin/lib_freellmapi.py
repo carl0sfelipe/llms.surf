@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -36,7 +37,44 @@ ROUTED_HEADER = "X-Routed-Via"
 
 
 class GatewayError(RuntimeError):
-    """Typed gateway failure: bad config, refused host, HTTP or parse error."""
+    """Typed gateway failure: bad config, refused host, HTTP or parse error.
+
+    `status` is the HTTP status (0 when no response). `retry_after_s` is the wait the
+    gateway asked for on a rate limit, when it said so."""
+
+    def __init__(self, message: str, status: int = 0, retry_after_s: float | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.retry_after_s = retry_after_s
+
+    @property
+    def retryable(self) -> bool:
+        return self.status in (429, 500, 502, 503, 504)
+
+
+RETRY_AT_MS = re.compile(r'"retryAtMs"\s*:\s*(\d+)')
+RESET_IN_S = re.compile(r"reset ~(\d+)s")
+
+
+def parse_retry_after(body: str, now_s: float | None = None) -> float | None:
+    match = RETRY_AT_MS.search(body)
+    if match:
+        wait = int(match.group(1)) / 1000 - (time.time() if now_s is None else now_s)
+        return max(0.0, wait)
+    match = RESET_IN_S.search(body)
+    return float(match.group(1)) if match else None
+
+
+def normalize_model_id(model: str) -> str:
+    return model.strip().lower().split("/")[-1]
+
+
+def same_model(requested: str, routed: str) -> bool:
+    """The gateway may report the provider's spelling of the same model, e.g.
+    'qwen3.5-397b' answered as 'ovh/Qwen3.5-397B-A17B'. Same model when the
+    normalized names are equal or one extends the other at a '-' boundary."""
+    want, got = normalize_model_id(requested), normalize_model_id(routed)
+    return want == got or got.startswith(want + "-") or want.startswith(got + "-")
 
 
 @dataclass(frozen=True)
@@ -90,7 +128,10 @@ class Gateway:
                 headers = {k: v for k, v in resp.headers.items()}
                 payload = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            raise GatewayError(f"HTTP {exc.code} on {path}") from exc
+            body = exc.read(2048).decode("utf-8", errors="replace") if exc.fp else ""
+            exc.close()
+            raise GatewayError(f"HTTP {exc.code} on {path}: {body[:160]}", exc.code,
+                               parse_retry_after(body)) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise GatewayError(f"gateway unreachable on {path}: {exc}") from exc
         except json.JSONDecodeError as exc:
@@ -135,7 +176,7 @@ class Gateway:
         except (KeyError, IndexError, TypeError) as exc:
             raise GatewayError("response has no choices[0].message.content") from exc
         routed = next((v for k, v in headers.items() if k.lower() == ROUTED_HEADER.lower()), "")
-        rerouted = bool(routed) and routed != model and not routed.endswith("/" + model)
+        rerouted = bool(routed) and not same_model(model, routed)
         return ChatResult(model=model, text=text, routed_via=routed, latency_ms=latency_ms, rerouted=rerouted)
 
 

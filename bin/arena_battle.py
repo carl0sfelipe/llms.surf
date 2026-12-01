@@ -31,6 +31,7 @@ import string
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -230,36 +231,78 @@ def blind_labels(models: list[str], seed: str) -> list[tuple[str, str]]:
     return list(zip(string.ascii_uppercase, shuffled))
 
 
+REPAIRABLE_PREFIXES = ("search_matched_", "no_file_blocks", "edit_without_search_replace", "edit_missing_file")
+MAX_PARALLEL = 2
+RETRIES = 3
+MAX_WAIT_S = 60.0
+SLEEP = time.sleep  # tests replace this
+
+
+def chat_with_retry(gateway: Gateway, model: str, messages: list[dict[str, str]]) -> ChatResult | GatewayError:
+    """Retry rate limits and upstream hiccups, waiting what the gateway asked for (capped)."""
+    last: GatewayError | None = None
+    for attempt in range(RETRIES):
+        try:
+            return gateway.chat(model, messages)
+        except GatewayError as exc:
+            last = exc
+            if not exc.retryable or attempt == RETRIES - 1:
+                break
+            wait = exc.retry_after_s if exc.retry_after_s is not None else 5.0 * (2 ** attempt)
+            SLEEP(min(MAX_WAIT_S, wait + 1.0))
+    return last if last is not None else GatewayError("no attempt made")
+
+
+def repair_messages(messages: list[dict[str, str]], answer: str, error: str) -> list[dict[str, str]]:
+    hint = ("Your edit blocks could not be applied: " + error + ". "
+            "A SEARCH text must match the CURRENT file exactly once: add surrounding lines to make it unique, "
+            "or use one SEARCH/REPLACE pair per occurrence. Reply again with ALL edit blocks, corrected.")
+    return [*messages, {"role": "assistant", "content": answer}, {"role": "user", "content": hint}]
+
+
+def apply_and_judge(entrant: Contestant, text: str, spec: SpecBlueprint, workdir: Path,
+                    oracle_timeout_s: float, hidden_dir: Path | None) -> str:
+    """Apply one answer on a fresh copy and run the oracle. Returns the apply error, if any."""
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = make_copy(workdir, Path(tmp) / "work", hidden_dir)
+        entrant.diff, error = apply_answer(text, spec, workdir, copy)
+        if error:
+            entrant.reason = error
+            return error
+        overlay_hidden(hidden_dir, copy)
+        entrant.oracle_pass, entrant.oracle_tail = run_oracle(spec.oracle.command, copy, oracle_timeout_s)
+    entrant.reason = "oracle_pass" if entrant.oracle_pass else "oracle_fail"
+    return ""
+
+
 def judge_contestant(label: str, model: str, answer: ChatResult | GatewayError, spec: SpecBlueprint,
-                     workdir: Path, oracle_timeout_s: float, hidden_dir: Path | None = None) -> Contestant:
+                     workdir: Path, oracle_timeout_s: float, hidden_dir: Path | None = None,
+                     gateway: Gateway | None = None, messages: list[dict[str, str]] | None = None) -> Contestant:
     entrant = Contestant(label=label, model=model)
     if isinstance(answer, GatewayError):
-        entrant.discarded, entrant.reason = True, f"gateway_error:{answer}"
+        entrant.discarded, entrant.reason = True, f"gateway_error:{answer}"[:300]
         return entrant
     entrant.latency_ms = answer.latency_ms
     if answer.rerouted:
         entrant.discarded, entrant.reason = True, f"rerouted_to:{answer.routed_via}"
         return entrant
-    with tempfile.TemporaryDirectory() as tmp:
-        copy = make_copy(workdir, Path(tmp) / "work", hidden_dir)
-        entrant.diff, error = apply_answer(answer.text, spec, workdir, copy)
-        if error:
-            entrant.reason = error
-            return entrant
-        overlay_hidden(hidden_dir, copy)
-        entrant.oracle_pass, entrant.oracle_tail = run_oracle(spec.oracle.command, copy, oracle_timeout_s)
-    entrant.reason = "oracle_pass" if entrant.oracle_pass else "oracle_fail"
+    error = apply_and_judge(entrant, answer.text, spec, workdir, oracle_timeout_s, hidden_dir)
+    if not error or not error.startswith(REPAIRABLE_PREFIXES) or gateway is None or messages is None:
+        return entrant
+    # One repair round: same model, told exactly why its blocks did not apply.
+    retry = chat_with_retry(gateway, model, repair_messages(messages, answer.text, error))
+    if isinstance(retry, GatewayError) or retry.rerouted:
+        entrant.reason = f"{error};repair_unavailable"
+        return entrant
+    entrant.latency_ms += retry.latency_ms
+    second = apply_and_judge(entrant, retry.text, spec, workdir, oracle_timeout_s, hidden_dir)
+    entrant.reason = f"repaired:{entrant.reason}" if not second else f"{error};repair_failed:{second}"
     return entrant
 
 
 def collect_answers(gateway: Gateway, models: list[str], messages: list[dict[str, str]]) -> dict[str, ChatResult | GatewayError]:
-    def ask(model: str) -> ChatResult | GatewayError:
-        try:
-            return gateway.chat(model, messages)
-        except GatewayError as exc:
-            return exc
-    with ThreadPoolExecutor(max_workers=len(models)) as pool:
-        return dict(zip(models, pool.map(ask, models)))
+    with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL, len(models))) as pool:
+        return dict(zip(models, pool.map(lambda m: chat_with_retry(gateway, m, messages), models)))
 
 
 def settle(battle: Battle) -> None:
@@ -352,11 +395,12 @@ def run_battle(spec: SpecBlueprint, workdir: Path, models: list[str], gateway: G
     if not MIN_CONTESTANTS <= len(set(models)) <= MAX_CONTESTANTS:
         raise BattleError(f"need {MIN_CONTESTANTS}-{MAX_CONTESTANTS} distinct models, got {len(set(models))}")
     check_oracle_strength(spec, workdir, hidden_dir, oracle_timeout_s)
-    answers = collect_answers(gateway, sorted(set(models)), build_prompt(spec, workdir))
+    messages = build_prompt(spec, workdir)
+    answers = collect_answers(gateway, sorted(set(models)), messages)
     battle = Battle(battle_id=battle_id, spec_id=spec.id, task_class=spec.task_class, status="running")
     for label, model in blind_labels(list(answers), battle_id):
         battle.contestants.append(judge_contestant(label, model, answers[model], spec, workdir,
-                                                   oracle_timeout_s, hidden_dir))
+                                                   oracle_timeout_s, hidden_dir, gateway, messages))
     settle(battle)
     record_battle(battle, telemetry_dir)
     save_battle(battle, arena_dir)

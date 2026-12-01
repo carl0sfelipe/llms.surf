@@ -44,7 +44,9 @@ SCRIPT: dict[str, tuple[str, str]] = {
     "edit-f": (EDIT, "edit-f"),
     "fuzzy-g": (FUZZY, "fuzzy-g"),
     "rename-h": (RENAME, "rename-h"),
+    "qwen-big": (GOOD, "ovh/Qwen-Big-A17B"),
 }
+CALLS: dict[str, int] = {}
 
 
 class FakeGateway(BaseHTTPRequestHandler):
@@ -71,7 +73,21 @@ class FakeGateway(BaseHTTPRequestHandler):
             self.send_response(401)
             self.end_headers()
             return
-        text, routed = SCRIPT[body["model"]]
+        model = body["model"]
+        CALLS[model] = CALLS.get(model, 0) + 1
+        if model == "flaky-k" and CALLS[model] == 1:
+            payload = json.dumps({"error": {"message": "rate limited", "retryAtMs": 1}}).encode()
+            self.send_response(429)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if model == "flaky-k":
+            text, routed = GOOD, "flaky-k"
+        elif model == "repair-j":
+            text, routed = (EDIT if len(body["messages"]) > 2 else FUZZY), "repair-j"
+        else:
+            text, routed = SCRIPT[model]
         self._send({"choices": [{"message": {"content": text}}]}, routed)
 
 
@@ -87,6 +103,8 @@ class ArenaTests(unittest.TestCase):
         cls.server.shutdown()
 
     def setUp(self) -> None:
+        arena.SLEEP = lambda _seconds: None
+        CALLS.clear()
         tmp = Path(tempfile.mkdtemp())
         self.workdir = tmp / "repo"
         (self.workdir / "src").mkdir(parents=True)
@@ -264,6 +282,32 @@ class ArenaTests(unittest.TestCase):
         dest = arena.make_copy(self.workdir, Path(tempfile.mkdtemp()) / "c")
         self.assertTrue((dest / "node_modules").is_symlink())
         self.assertTrue((dest / "node_modules" / "dep" / "index.js").is_file())
+
+    def test_provider_spelling_of_same_model_is_not_a_reroute(self) -> None:
+        self.assertFalse(self.gateway.chat("qwen-big", []).rerouted)
+        battle = self.battle(["qwen-big", "bad-c"], "n1")
+        winner = next(c for c in battle.contestants if c.label == battle.winner_label)
+        self.assertEqual(winner.model, "qwen-big")
+
+    def test_rate_limit_is_retried_not_discarded(self) -> None:
+        battle = self.battle(["flaky-k", "bad-c"], "r1")
+        flaky = next(c for c in battle.contestants if c.model == "flaky-k")
+        self.assertFalse(flaky.discarded)
+        self.assertTrue(flaky.oracle_pass)
+        self.assertEqual(CALLS["flaky-k"], 2)
+
+    def test_one_repair_round_after_a_bad_edit(self) -> None:
+        battle = self.battle(["repair-j", "bad-c"], "p1")
+        repaired = next(c for c in battle.contestants if c.model == "repair-j")
+        self.assertTrue(repaired.oracle_pass)
+        self.assertTrue(repaired.reason.startswith("repaired:"))
+        self.assertEqual(CALLS["repair-j"], 2)
+
+    def test_failed_repair_keeps_the_first_error(self) -> None:
+        battle = self.battle(["fuzzy-g", "bad-c"], "p2")
+        fuzzy = next(c for c in battle.contestants if c.model == "fuzzy-g")
+        self.assertIn("repair_failed", fuzzy.reason)
+        self.assertEqual(CALLS["fuzzy-g"], 2)
 
     def test_contestant_count_bounds(self) -> None:
         with self.assertRaises(arena.BattleError):
