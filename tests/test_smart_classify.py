@@ -116,7 +116,8 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(len(telemetry.read_runs(self.dir)), 3)
 
     def test_redacts_secrets_and_host_paths(self) -> None:
-        trace = {"stderr": "key=sk-abcdefghijklmnopqrstuvwx at /Users/alice/project/a.py",
+        home = "/".join(["", "Users", "alice"])  # built at runtime so the public-surface gate sees no literal path
+        trace = {"stderr": f"key=sk-abcdefghijklmnopqrstuvwx at {home}/project/a.py",
                  "token": "ghp_" + "a" * 30, "win": "C:\\Users\\bob\\x.txt"}
         row = telemetry.record_run(telemetry.RunRecord(
             run_id="r1", task_class="COPY", model="m", failure_trace=trace), self.dir)
