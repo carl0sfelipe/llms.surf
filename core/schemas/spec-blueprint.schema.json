@@ -12,7 +12,8 @@
       "type": "object",
       "properties": {
         "files": {"type": "array", "items": {"type": "string"}},
-        "interface": {"type": "string"}
+        "interface": {"type": "string"},
+        "focus": {"type": "string", "description": "Regex. Large allowed files are shown to the model as excerpts around matching lines instead of in full (saves free-tier tokens)."}
       }
     },
     "constraints": {"type": "array", "items": {"type": "string"}},

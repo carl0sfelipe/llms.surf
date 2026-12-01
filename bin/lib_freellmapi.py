@@ -157,6 +157,11 @@ class Gateway:
                 rows.append({"id": str(entry["id"]), "status": str(entry.get("execution_status", "ready"))})
         return sorted(rows, key=lambda row: (row["status"], row["id"]))
 
+    def catalog_entries(self) -> dict[str, dict[str, Any]]:
+        """Raw catalog entries by id (name, execution_status, context_window, ...)."""
+        payload, _ = self._request("/v1/models")
+        return {str(e["id"]): e for e in payload.get("data", []) if isinstance(e, dict) and e.get("id")}
+
     def ready_models(self) -> list[str]:
         payload, _ = self._request("/v1/models?available=true")
         models = []
@@ -178,6 +183,22 @@ class Gateway:
         routed = next((v for k, v in headers.items() if k.lower() == ROUTED_HEADER.lower()), "")
         rerouted = bool(routed) and not same_model(model, routed)
         return ChatResult(model=model, text=text, routed_via=routed, latency_ms=latency_ms, rerouted=rerouted)
+
+
+ALIAS_IDS = frozenset({"auto", "fusion", "free-router", "kilo-auto"})
+ALIAS_MARKERS = ("slot", "auto-routed", "router")
+
+
+def alias_reason(model: str, entry: dict[str, Any] | None) -> str:
+    """Non-empty when the id is a routing alias rather than one real model: such an id must
+    never be credited in a battle (a 'Sonnet slot' answered by some free model is not Sonnet)."""
+    lowered = model.lower()
+    if lowered in ALIAS_IDS or lowered.startswith("auto:"):
+        return "routing alias"
+    name = str((entry or {}).get("name", "")).lower()
+    if any(marker in name for marker in ALIAS_MARKERS):
+        return f"routing alias ({(entry or {}).get('name', '')})"
+    return ""
 
 
 def key_file_path() -> Path:

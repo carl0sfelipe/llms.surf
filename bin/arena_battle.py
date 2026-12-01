@@ -41,7 +41,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from classify_auto import model_size_b  # noqa: E402
-from lib_freellmapi import ChatResult, Gateway, GatewayError, provider_allowed, read_key  # noqa: E402
+from lib_freellmapi import ChatResult, Gateway, GatewayError, alias_reason, provider_allowed, read_key  # noqa: E402
 from lib_local_telemetry import RunRecord, record_run  # noqa: E402
 from lib_spec_schema import SpecBlueprint, SpecError, load_spec  # noqa: E402
 
@@ -107,13 +107,44 @@ BLOCK = re.compile(r"^=== (FILE|EDIT): (.+?) ===\n(.*?)\n?=== END ===|^=== RENAM
 PAIR = re.compile(r"<<<<<<< SEARCH\n(.*?)\n?=======\n(.*?)\n?>>>>>>> REPLACE", re.DOTALL)
 
 
+FOCUS_MIN_CHARS = 4000
+FOCUS_CONTEXT_LINES = 3
+
+
+def focus_windows(lines: list[str], pattern: re.Pattern[str], context: int = FOCUS_CONTEXT_LINES) -> list[tuple[int, int]]:
+    """Merged [start, end) line windows around every matching line."""
+    windows: list[tuple[int, int]] = []
+    for index, line in enumerate(lines):
+        if not pattern.search(line):
+            continue
+        start, end = max(0, index - context), min(len(lines), index + context + 1)
+        if windows and start <= windows[-1][1]:
+            windows[-1] = (windows[-1][0], max(windows[-1][1], end))
+        else:
+            windows.append((start, end))
+    return windows
+
+
+def render_file(rel: str, text: str, focus: str) -> str:
+    if not focus or len(text) < FOCUS_MIN_CHARS:
+        return f"=== CURRENT: {rel} ===\n{text}\n=== END ==="
+    lines = text.splitlines()
+    windows = focus_windows(lines, re.compile(focus))
+    if not windows:
+        return f"=== UNCHANGED: {rel} ({len(lines)} lines, nothing matches the task focus) ==="
+    chunks = [f"@@ lines {start + 1}-{end} @@\n" + "\n".join(lines[start:end]) for start, end in windows]
+    header = (f"=== EXCERPTS: {rel} ({len(lines)} lines; only lines near the task focus are shown. "
+              "Use EDIT blocks; copy SEARCH text exactly from these lines, never the @@ markers) ===")
+    return header + "\n" + "\n".join(chunks) + "\n=== END ==="
+
+
 def build_prompt(spec: SpecBlueprint, workdir: Path) -> list[dict[str, str]]:
     parts = [f"Task class: {spec.task_class}", f"Task: {spec.backend_contract.interface}"]
     parts += [f"Constraint: {c}" for c in spec.constraints]
     for rel in spec.backend_contract.files:
         current = workdir / rel
         if current.is_file():
-            parts.append(f"=== CURRENT: {rel} ===\n{current.read_text(encoding='utf-8')}\n=== END ===")
+            parts.append(render_file(rel, current.read_text(encoding="utf-8"), spec.backend_contract.focus))
     parts.append(ANSWER_FORMAT + f"Allowed paths: {', '.join(spec.backend_contract.files)}")
     return [{"role": "system", "content": "You edit code. Output only edit blocks."},
             {"role": "user", "content": "\n\n".join(parts)}]
@@ -389,12 +420,36 @@ def check_oracle_strength(spec: SpecBlueprint, workdir: Path, hidden_dir: Path |
         raise BattleError("weak oracle: passes when every contract file is emptied")
 
 
+def preflight_models(gateway: Gateway, models: list[str]) -> None:
+    """Before any prompt is sent: every contestant must be one real, ready model."""
+    try:
+        entries = gateway.catalog_entries()
+    except GatewayError as exc:
+        raise BattleError(f"cannot read the gateway catalog: {exc}") from exc
+    problems = []
+    for model in models:
+        entry = entries.get(model)
+        if entry is None:
+            problems.append(f"{model}: not in the gateway catalog")
+            continue
+        alias = alias_reason(model, entry)
+        if alias:
+            problems.append(f"{model}: {alias}")
+            continue
+        status = entry.get("execution_status", "ready")
+        if status != "ready":
+            problems.append(f"{model}: {status}")
+    if problems:
+        raise BattleError("contestants refused before spending quota: " + "; ".join(problems))
+
+
 def run_battle(spec: SpecBlueprint, workdir: Path, models: list[str], gateway: Gateway, battle_id: str,
                arena_dir: Path, telemetry_dir: str | None, oracle_timeout_s: float = 120.0,
                hidden_dir: Path | None = None) -> Battle:
     if not MIN_CONTESTANTS <= len(set(models)) <= MAX_CONTESTANTS:
         raise BattleError(f"need {MIN_CONTESTANTS}-{MAX_CONTESTANTS} distinct models, got {len(set(models))}")
     check_oracle_strength(spec, workdir, hidden_dir, oracle_timeout_s)
+    preflight_models(gateway, sorted(set(models)))
     messages = build_prompt(spec, workdir)
     answers = collect_answers(gateway, sorted(set(models)), messages)
     battle = Battle(battle_id=battle_id, spec_id=spec.id, task_class=spec.task_class, status="running")

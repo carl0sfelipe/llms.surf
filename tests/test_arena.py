@@ -63,8 +63,10 @@ class FakeGateway(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        data = [{"id": m, "execution_status": "ready"} for m in SCRIPT]
+        data = [{"id": m, "name": m, "execution_status": "ready"} for m in [*SCRIPT, "flaky-k", "repair-j"]]
         data.append({"id": "no-key-z", "execution_status": "needsKey"})
+        data.append({"id": "tired-x", "name": "Tired", "execution_status": "exhausted"})
+        data.append({"id": "claude-sonnet-x", "name": "Sonnet slot (auto-routed to a free model)", "execution_status": "ready"})
         self._send({"data": data})
 
     def do_POST(self) -> None:
@@ -128,7 +130,16 @@ class ArenaTests(unittest.TestCase):
                 require_loopback(url)
 
     def test_ready_models_skips_needs_key(self) -> None:
-        self.assertEqual(self.gateway.ready_models(), sorted(SCRIPT))
+        self.assertEqual(self.gateway.ready_models(),
+                         sorted([*SCRIPT, "flaky-k", "repair-j", "claude-sonnet-x"]))
+
+    def test_preflight_refuses_alias_exhausted_and_unknown_before_any_prompt(self) -> None:
+        for bad, why in (("claude-sonnet-x", "routing alias"), ("tired-x", "exhausted"),
+                         ("ghost-q", "not in the gateway catalog"), ("auto", "not in the gateway catalog")):
+            CALLS.clear()
+            with self.subTest(model=bad), self.assertRaisesRegex(arena.BattleError, why):
+                self.battle([bad, "good-a"], f"pf-{bad}")
+            self.assertEqual(CALLS, {})  # no quota spent
 
     def test_reroute_detection(self) -> None:
         self.assertFalse(self.gateway.chat("good-a", []).rerouted)
@@ -142,7 +153,7 @@ class ArenaTests(unittest.TestCase):
             status = gateway_status(self.gateway.base_url, ROOT / "data/free-provider-allowlist.json")
         self.assertTrue(status["reachable"])
         self.assertTrue(status["key_file"] and status["key_file_mode_ok"])
-        self.assertEqual(status["counts"]["ready"], len(SCRIPT))
+        self.assertEqual(status["counts"]["ready"], len(SCRIPT) + 3)
         self.assertEqual(status["counts"]["needsKey"], 1)
         self.assertNotIn("test-key", json.dumps(status))
 
@@ -295,6 +306,23 @@ class ArenaTests(unittest.TestCase):
         self.assertFalse(flaky.discarded)
         self.assertTrue(flaky.oracle_pass)
         self.assertEqual(CALLS["flaky-k"], 2)
+
+    def test_focus_shows_excerpts_of_large_files_only(self) -> None:
+        big = "\n".join(f"line {i}" for i in range(2000))
+        big = big.replace("line 10\n", "line 10 OldBrand\n").replace("line 12\n", "line 12 OldBrand\n")
+        out = arena.render_file("big.ts", big, "OldBrand")
+        self.assertIn("=== EXCERPTS: big.ts (2000 lines", out)
+        self.assertEqual(out.count("@@ lines"), 1)  # two nearby matches merge into one window
+        self.assertIn("@@ lines 8-16 @@", out)
+        self.assertNotIn("line 500", out)
+        self.assertIn("=== CURRENT: s.ts ===", arena.render_file("s.ts", "short OldBrand", "OldBrand"))
+        self.assertIn("UNCHANGED", arena.render_file("big.ts", big.replace("OldBrand", ""), "OldBrand"))
+        self.assertIn("=== CURRENT: big.ts ===", arena.render_file("big.ts", big, ""))
+
+    def test_invalid_focus_regex_is_a_spec_error(self) -> None:
+        from lib_spec_schema import SpecError
+        with self.assertRaises(SpecError):
+            validate_blueprint({"id": "f", "task_class": "COPY", "backend_contract": {"focus": "(unclosed"}})
 
     def test_one_repair_round_after_a_bad_edit(self) -> None:
         battle = self.battle(["repair-j", "bad-c"], "p1")

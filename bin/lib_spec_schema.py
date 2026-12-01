@@ -30,6 +30,7 @@ class SpecError(ValueError):
 class BackendContract:
     files: tuple[str, ...] = ()
     interface: str = ""
+    focus: str = ""
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,18 @@ def _number(value: Any, key: str, default: float) -> float:
     return float(value)
 
 
+def _focus(value: Any) -> str:
+    if value in (None, ""):
+        return ""
+    if not isinstance(value, str):
+        raise SpecError("field 'backend_contract.focus' must be a regex string")
+    try:
+        re.compile(value)
+    except re.error as exc:
+        raise SpecError(f"field 'backend_contract.focus' is not a valid regex: {exc}") from exc
+    return value
+
+
 def validate_blueprint(data: dict[str, Any], source_path: str = "") -> SpecBlueprint:
     if not isinstance(data, dict):
         raise SpecError("blueprint must be an object")
@@ -120,6 +133,7 @@ def validate_blueprint(data: dict[str, Any], source_path: str = "") -> SpecBluep
         backend_contract=BackendContract(
             files=_str_tuple(contract.get("files"), "backend_contract.files"),
             interface=str(contract.get("interface", "")),
+            focus=_focus(contract.get("focus")),
         ),
         constraints=_str_tuple(data.get("constraints"), "constraints"),
         oracle=Oracle(command=str(oracle.get("command", "")), kind=str(oracle.get("kind", "shell")),
