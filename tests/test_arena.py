@@ -145,7 +145,10 @@ class ArenaTests(unittest.TestCase):
         self.assertFalse(status["reachable"])
 
     def test_allowlist_gate(self) -> None:
-        self.assertFalse(provider_allowed(ROOT / "data/free-provider-allowlist.json"))
+        deny = Path(tempfile.mkdtemp()) / "d.json"
+        deny.write_text(json.dumps({"providers": ["opencode", "openrouter"]}))
+        self.assertFalse(provider_allowed(deny))
+        self.assertFalse(provider_allowed(deny.with_name("missing.json")))
         allow = Path(tempfile.mkdtemp()) / "a.json"
         allow.write_text(json.dumps({"providers": ["opencode", "freellmapi"]}))
         self.assertTrue(provider_allowed(allow))
