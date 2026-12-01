@@ -108,3 +108,22 @@ harness, apenas o arquivo local é escrito por padrão.
 ---
 
 Oracfit — Carlos Felipe
+
+## Local empirical store (Smart Auto Mode, Milestone 1)
+
+`bin/lib_local_telemetry.py` keeps per-run outcomes for routing, 100% local:
+
+- `.dispatch/telemetry/runs.jsonl` — append-only, one redacted record per run
+  (`run_id`, `task_class`, `model`, `model_family`, `model_size_b`,
+  `hardware_tier`, `oracle_pass`, `latency_ms`, `salvage_pick`, `lost_battle`,
+  `failure_trace`, `ts`).
+- `.dispatch/telemetry/index.json` — deterministic aggregate per
+  `task_class|model`, rebuilt on every write.
+- No network code at all (it never reads `ORACFIT_TELEMETRY_URL`); secrets,
+  tokens and absolute host paths are redacted before writing.
+- `ORACFIT_TELEMETRY=0` disables it; `ORACFIT_TELEMETRY_DIR` moves it.
+
+`bin/classify_auto.py` (also `bin/classify-dispatch.sh --auto --spec FILE`)
+reads this index to rank models by smoothed empirical win rate per task class.
+`bin/dispatch-mode.sh` runs it only when `ORACFIT_CLASSIFY_AUTO=1` and exports
+`ORACFIT_AUTO_MODEL` as an advisory hint.

@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Oracfit — Arena</title>
+  <link rel="stylesheet" href="gui.css" />
+  <style>
+    /* Blind cards: label and track first, the oracle's words after, the raw answer last. */
+    .arena-head { margin: 0 0 var(--space-4); }
+    .arena-title { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: var(--fg-primary); }
+    .arena-sub { font-size: 12px; color: var(--fg-secondary); font-family: var(--font-mono); margin-top: 4px; }
+    .track-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--space-3); margin: 0 0 var(--space-4); }
+    .track-tile { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius); padding: var(--space-3); }
+    .track-tile .name { font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--fg-primary); }
+    .track-tile .kind { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-tertiary); margin-left: 6px; }
+    .track-tile .deadline { font-size: 11px; color: var(--fg-secondary); font-family: var(--font-mono); margin-top: 4px; }
+    .track-tile .note { font-size: 11px; color: var(--fg-tertiary); font-family: var(--font-mono); margin-top: 4px; word-break: break-word; }
+    .card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-3); }
+    .card-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-2); }
+    .card-label { font-family: var(--font-mono); font-size: 20px; font-weight: 700; color: var(--data-primary); }
+    .card-track { font-size: 11px; color: var(--fg-secondary); font-family: var(--font-mono); }
+    .card-reason { font-size: 11px; color: var(--fg-tertiary); font-family: var(--font-mono); word-break: break-word; }
+    .card details { margin: var(--space-1) 0; }
+    .card summary { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-tertiary); cursor: pointer; }
+    .card pre { margin: var(--space-1) 0 0; font-family: var(--font-mono); font-size: 11px; background: var(--bg-default); border: 1px solid var(--border-subtle); border-radius: var(--radius); padding: var(--space-2) var(--space-3); white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto; }
+    .card textarea { width: 100%; min-height: 160px; font-family: var(--font-mono); font-size: 12px; background: var(--bg-default); color: var(--fg-primary); border: 1px solid var(--border-default); border-radius: var(--radius); padding: var(--space-2) var(--space-3); box-sizing: border-box; }
+    .card-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-2); }
+    .card select { font-family: var(--font-mono); font-size: 12px; background: var(--bg-default); color: var(--fg-primary); border: 1px solid var(--border-default); border-radius: var(--radius); padding: 6px 8px; }
+    .arena-note { font-size: 12px; color: var(--fg-secondary); margin: 0 0 var(--space-3); }
+    .arena-msg { font-size: 13px; color: var(--fg-primary); background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius); padding: var(--space-2) var(--space-3); margin: 0 0 var(--space-3); }
+    .arena-msg:focus { outline: 2px solid var(--data-primary); outline-offset: 2px; }
+    table.arena-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.arena-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-tertiary); padding: 6px 8px; border-bottom: 1px solid var(--border-default); }
+    table.arena-table td { padding: 8px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; font-family: var(--font-mono); font-size: 12px; }
+    table.arena-table a { color: var(--data-primary); font-weight: 600; }
+  </style>
+</head>
+<body class="gui" data-page="arena">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <div class="hitl-stage" id="stage">
+      <div class="empty-note">Loading tournaments…</div>
+    </div>
+    <div class="hitl-stage" id="glossary"></div>
+  </main>
+
+  <script src="gui.js"></script>
+  <script>
+  "use strict";
+  /* Arena — time-flexible multi-track blind tournament (docs/arena.md).
+   * Model names stay hidden until a tournament is decided. The two writes (pick,
+   * salvage) post the per-process token read from /api/gui/arena/token (local
+   * viewers only); the server refuses anything that is not local + same-origin
+   * + token. Nothing typed here is executed: the edited answer goes through the
+   * same apply/oracle path as the CLI. */
+
+  const stage = document.getElementById("stage");
+  let arenaToken = "";
+  let current = null;      // the tournament detail being shown
+  let busy = false;
+
+  function tokenNotice() {
+    return arenaToken ? "" :
+      '<div class="alert-banner">Writes are unavailable: the arena token is only served to a local viewer (127.0.0.1). Views still work.</div>';
+  }
+
+  function badge(status) {
+    const critical = new Set(["missing", "salvage", "late", "discarded", "open"]);
+    const nominal = new Set(["decided", "judged", "pass"]);
+    const cls = critical.has(status) ? "badge-critical" : nominal.has(status) ? "badge-nominal" : "badge-warning";
+    return `<span class="${cls}">${esc(status)}</span>`;
+  }
+
+  function entrantStatus(e) {
+    if (e.discarded) return "discarded";
+    if (e.late) return "late";
+    return e.oracle_pass ? "pass" : "fail";
+  }
+
+  function fmtDeadline(track) {
+    const when = fmtTs(track.deadline_epoch);
+    return track.status === "waiting" && track.remaining_s > 0
+      ? `${when} (${fmtDur(track.remaining_s)} left) · declared ${track.deadline}`
+      : `${when} · declared ${track.deadline}`;
+  }
+
+  async function loadToken() {
+    try {
+      const data = await getJSON("/api/gui/arena/token");
+      arenaToken = data.token || "";
+    } catch (_) { arenaToken = ""; }
+  }
+
+  async function postArena(path, payload) {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Arena-Token": arenaToken },
+      body: JSON.stringify(payload),
+    });
+    let body = null;
+    try { body = await res.json(); } catch (_) { /* non-JSON body surfaces below */ }
+    if (!res.ok || !body) throw new Error(body && body.error ? body.error : `HTTP ${res.status} on ${path}`);
+    return body;
+  }
+
+  function trackTiles(t) {
+    return `<div class="track-grid">${t.tracks.map((tr) => `
+      <div class="track-tile">
+        <div><span class="name">${esc(tr.name)}</span><span class="kind">${esc(tr.kind)}</span> ${badge(tr.status)}</div>
+        <div class="deadline">${esc(fmtDeadline(tr))}</div>
+        ${tr.note ? `<div class="note">${esc(tr.note)}</div>` : ""}
+      </div>`).join("")}</div>`;
+  }
+
+  function detailsBlock(title, text) {
+    if (!text) return "";
+    return `<details><summary>${esc(title)}</summary><pre>${esc(text)}</pre></details>`;
+  }
+
+  function pickButton(e, t) {
+    if (t.status !== "needs_pick" || !e.eligible) return "";
+    return `<button type="button" class="btn primary" data-pick="${esc(e.label)}">Pick ${esc(e.label)}</button>`;
+  }
+
+  function salvageEditor(e, t) {
+    if (t.status !== "salvage" || !(t.salvage_queue || []).includes(e.label)) return "";
+    const attempts = e.salvage && e.salvage.attempts ? e.salvage.attempts : 0;
+    return `
+      <div class="card-actions">
+        <label for="salvage-${esc(e.label)}">Salvage ${esc(e.label)}: edit the answer, then re-judge</label>
+      </div>
+      <textarea id="salvage-${esc(e.label)}" data-salvage-text="${esc(e.label)}" spellcheck="false"
+        aria-describedby="salvage-hint-${esc(e.label)}">${esc(e.answer)}</textarea>
+      <div class="card-actions">
+        <label for="judge-${esc(e.label)}">Judge</label>
+        <select id="judge-${esc(e.label)}" data-judge="${esc(e.label)}">
+          <option value="human" selected>human</option>
+          <option value="opus">opus</option>
+        </select>
+        <button type="button" class="btn primary" data-salvage="${esc(e.label)}">Re-judge ${esc(e.label)}</button>
+        <span id="salvage-hint-${esc(e.label)}" class="card-reason">${attempts ? `${attempts} attempt(s) so far` : "The raw answer is prefilled."}</span>
+      </div>
+      ${e.salvage ? detailsBlock("last salvage attempt (oracle tail)", e.salvage.oracle_tail) : ""}`;
+  }
+
+  function entrantCard(e, t) {
+    const model = e.model ? ` · model ${e.model}` : "";
+    const critic = e.critic_guard && e.critic_guard !== "none"
+      ? `<span class="card-reason">critic ${e.critic_pass ? "approved" : "not approved"}${e.critic_modified ? " (MODIFIED the copy)" : ""} · ${esc(e.critic_guard)}</span>` : "";
+    return `
+      <section class="card" aria-label="Answer ${esc(e.label)}">
+        <div class="card-head">
+          <span class="card-label">${esc(e.label)}</span>
+          <span class="card-track">track ${esc(e.track)}${model}</span>
+          ${badge(entrantStatus(e))}
+          <span class="card-reason">${esc(e.reason || "")}</span>
+        </div>
+        ${critic}
+        ${detailsBlock("oracle tail", e.oracle_tail)}
+        ${detailsBlock("diff", e.diff)}
+        ${detailsBlock("raw answer", e.answer)}
+        ${e.critic_tail ? detailsBlock("critic tail", e.critic_tail) : ""}
+        <div class="card-actions">
+          ${pickButton(e, t)}
+          ${e.eligible ? '<span class="card-reason">eligible to win</span>' : ""}
+        </div>
+        ${salvageEditor(e, t)}
+      </section>`;
+  }
+
+  function renderDetail(t) {
+    current = t;
+    const decided = t.status === "decided";
+    const winner = decided ? `<div class="arena-note">Winner: <b>${esc(t.winner_label)}</b> · picked by ${esc(t.picked_by)}${t.salvaged ? " (salvage)" : ""}. Model names are now visible.</div>` : "";
+    const hint = t.status === "needs_pick"
+      ? '<div class="arena-note">Several answers passed the oracle and the critic. Pick one label; model names stay hidden until you do.</div>'
+      : t.status === "salvage"
+        ? '<div class="arena-note">No answer could win. The salvage queue lists the answers you may edit and re-judge against the locked contract.</div>'
+        : t.status === "open"
+          ? '<div class="arena-note">The tournament is open. Answers appear here as tracks are ingested or run; close settles it.</div>'
+          : "";
+    stage.innerHTML = `
+      ${tokenNotice()}
+      <div class="arena-head">
+        <h2 class="arena-title">${esc(t.tournament_id)} ${badge(t.status)}</h2>
+        <div class="arena-sub">spec ${esc(t.spec_id)} · ${esc(t.task_class)} · opened ${fmtTs(t.opened_at)}${t.closed_at ? ` · closed ${fmtTs(t.closed_at)}` : ""}
+          · lock ${esc((t.lock && t.lock.spec_sha256 || "").slice(0, 12))} (${Object.keys((t.lock && t.lock.files) || {}).length} contract file(s), ${Object.keys((t.lock && t.lock.hidden) || {}).length} hidden)</div>
+      </div>
+      <div id="arena-msg" class="arena-msg" role="status" aria-live="polite" tabindex="-1" hidden></div>
+      ${hint}${winner}
+      <h3 class="page-sub">Tracks</h3>
+      ${trackTiles(t)}
+      <h3 class="page-sub">Answers (blind)</h3>
+      ${t.entrants.length ? t.entrants.map((e) => entrantCard(e, t)).join("") : '<div class="empty-note">No answer judged yet.</div>'}
+      <p><a class="btn" href="arena.html" id="back">Back to tournaments</a></p>`;
+    stage.querySelectorAll("[data-pick]").forEach((btn) => btn.addEventListener("click", () => doPick(btn.dataset.pick)));
+    stage.querySelectorAll("[data-salvage]").forEach((btn) => btn.addEventListener("click", () => doSalvage(btn.dataset.salvage)));
+  }
+
+  function announce(message) {
+    const box = document.getElementById("arena-msg");
+    if (!box) return;
+    box.textContent = message;
+    box.hidden = false;
+    box.focus();
+  }
+
+  async function doPick(label) {
+    if (busy || !current) return;
+    busy = true;
+    const judge = stage.querySelector(`[data-judge="${label}"]`);
+    const by = judge ? judge.value : "human";
+    try {
+      const data = await postArena(`/api/gui/arena/${encodeURIComponent(current.tournament_id)}/pick`, { label, by });
+      renderDetail(data.tournament);
+      announce(`${label} picked by ${by}.`);
+    } catch (err) {
+      showError(stage, err);
+    } finally { busy = false; }
+  }
+
+  async function doSalvage(label) {
+    if (busy || !current) return;
+    const area = stage.querySelector(`[data-salvage-text="${label}"]`);
+    const judge = stage.querySelector(`[data-judge="${label}"]`);
+    if (!area) return;
+    busy = true;
+    try {
+      const data = await postArena(`/api/gui/arena/${encodeURIComponent(current.tournament_id)}/salvage`,
+        { label, by: judge ? judge.value : "human", answer: area.value });
+      const pass = data.tournament.status === "decided" && data.tournament.winner_label === label;
+      renderDetail(data.tournament);
+      announce(pass ? `${label} passed after the edit: salvage pick recorded.` : `${label} still fails; see the last attempt under the card.`);
+    } catch (err) {
+      showError(stage, err);
+    } finally { busy = false; }
+  }
+
+  function renderList(data) {
+    if (!data.tournaments.length) {
+      stage.innerHTML = `${tokenNotice()}<div class="empty-note">No tournament yet. Open one with <code>bin/arena-orchestrate.sh open TOURNAMENT_FILE</code>.</div>`;
+      return;
+    }
+    const rows = data.tournaments.map((t) => {
+      const tracks = (t.tracks || []).map((tr) => `${esc(tr.name)}: ${esc(tr.status)}`).join(" · ");
+      const cells = t.error
+        ? `<td>${esc(t.id)}</td><td colspan="4">${esc(t.error)}</td>`
+        : `<td><a href="#${encodeURIComponent(t.id)}">${esc(t.id)}</a></td><td>${badge(t.status)}</td>
+           <td>${esc(t.spec_id)}</td><td>${esc(tracks)}</td><td>${t.entrants} answer(s)${t.winner_label ? ` · winner ${esc(t.winner_label)}` : ""}</td>`;
+      return `<tr>${cells}</tr>`;
+    }).join("");
+    stage.innerHTML = `
+      ${tokenNotice()}
+      <div class="arena-head">
+        <h2 class="arena-title">Arena — blind tournaments</h2>
+        <div class="arena-sub">Model names are hidden until a tournament is decided. Picks and salvage edits are recorded.</div>
+      </div>
+      <div id="arena-msg" class="arena-msg" role="status" aria-live="polite" tabindex="-1" hidden></div>
+      <table class="arena-table">
+        <thead><tr><th>id</th><th>status</th><th>spec</th><th>tracks</th><th>answers</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+
+  async function route() {
+    const id = decodeURIComponent(location.hash.replace(/^#/, ""));
+    if (!id) {
+      try { renderList(await getJSON("/api/gui/arena")); }
+      catch (err) { showError(stage, err); }
+      return;
+    }
+    try {
+      const data = await getJSON(`/api/gui/arena/${encodeURIComponent(id)}`);
+      renderDetail(data.tournament);
+    } catch (err) {
+      showError(stage, err);
+      stage.insertAdjacentHTML("beforeend", '<p><a class="btn" href="arena.html">Back to tournaments</a></p>');
+    }
+  }
+
+  async function boot() {
+    await loadToken();
+    window.addEventListener("hashchange", route);
+    await route();
+  }
+
+  boot();
+  </script>
+</body>
+</html>

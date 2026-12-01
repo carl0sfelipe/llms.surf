@@ -1,0 +1,6 @@
+{
+  "image": "ghcr.io/tashfeenahmed/freellmapi",
+  "digest": "sha256:0228792f7ebe9be9e6d27ea5b51372f5a23b99e0d074e1be54eb163c24dc63bd",
+  "pinned_at": "2026-11-30",
+  "verified_by": "manual install: health ping + hardened compose (non-root, cap_drop ALL, 127.0.0.1)"
+}

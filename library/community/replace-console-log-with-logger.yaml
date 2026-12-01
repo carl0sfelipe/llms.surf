@@ -1,0 +1,20 @@
+# Community spec library: read-only, reviewed by pull request. Shipped with the repo.
+# Edit the contract files and the two grep targets before dispatching it as is.
+id: replace-console-log-with-logger
+task_class: MECANICO_TRANSFORM
+library_source: community
+backend_contract:
+  interface: "replace every console.log call in the listed files with the project logger"
+  focus: "console\.log"
+  files: ["src/example.ts"]
+constraints:
+  - no new dependencies, import the logger that already exists in src/logger.ts
+  - touch only files listed in backend_contract
+  - keep the logged message and arguments unchanged
+oracle:
+  kind: shell
+  command: "! grep -q 'console\.log' src/example.ts && grep -q 'logger' src/example.ts"
+hardware_budget:
+  vram_gb: 24
+  ram_gb: 32
+  allow_remote: false

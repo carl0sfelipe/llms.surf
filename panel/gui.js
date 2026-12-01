@@ -11,6 +11,7 @@ const GUI_PAGES = [
     { href: "passos.html", label: "Passo a passo", id: "passos" },
     { href: "home.html", label: "Agora", id: "home" },
     { href: "hitl.html", label: "Calibração", id: "hitl" },
+    { href: "arena.html", label: "Arena", id: "arena" },
   ]},
   { group: "Observar", items: [
     { href: "rings.html", label: "Anéis", id: "rings" },
@@ -21,6 +22,7 @@ const GUI_PAGES = [
     { href: "corte.html", label: "Corte público", id: "corte" },
     { href: "incidents.html", label: "Incidents", id: "incidents" },
     { href: "registry.html", label: "Modelos & uso", id: "registry" },
+    { href: "freellmapi.html", label: "Free models", id: "freellmapi" },
   ]},
 ];
 
