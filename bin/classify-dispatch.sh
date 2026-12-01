@@ -1,12 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 usage() {
   cat <<EOF
 Usage: $(basename "$0") --class CLASS
        $(basename "$0") --auto --spec FILE [--telemetry-dir DIR] [--systemone-endpoint URL]
+                          [--library-dir DIR]
 
 Classify a dispatch task before preflight.
 
@@ -15,12 +16,48 @@ Arguments:
   --auto         Smart Auto Mode: print a JSON routing decision from
                  empirical task-to-model fit (bin/classify_auto.py).
   --spec FILE    Spec for --auto (.json, .yaml, .yml or legacy .md).
+  --library-dir  Spec library root for the relay review gate
+                 (default <repo>/.dispatch/library).
   --help         Print this help and exit.
 
 Exit status:
   0  Allowed (MECANICO_TRANSFORM) — task suitable for dispatch.
   1  Rejected (any other class) — use the shell/orchestrator directly.
+  2  Usage error.
+  3  Refused by the relay review gate: the spec is under
+     .dispatch/library/quarantine, or declares library_source: relay
+     without an approval record (bin/spec-library.sh review + approve).
 EOF
+}
+
+# Milestone 2 review gate, shell side: a spec under the relay quarantine is never
+# dispatchable. classify_auto.py repeats this check (resolving symlinks) and adds
+# the approval-record check for library_source: relay; both exit 3 with JSON.
+# The quarantine lives under <repo>/.dispatch/library, or under --library-dir.
+refuse_quarantined_spec() {
+  local i spec_arg spec_abs lib_dir escaped
+  lib_dir="$SCRIPT_DIR/../.dispatch/library"
+  for ((i = 0; i < ${#auto_args[@]}; i++)); do
+    if [ "${auto_args[$i]}" = "--library-dir" ] && [ $((i + 1)) -lt ${#auto_args[@]} ]; then
+      lib_dir="${auto_args[$((i + 1))]}"
+    fi
+  done
+  lib_dir="$(cd "$lib_dir" 2>/dev/null && pwd -P)" || return 0
+  for ((i = 0; i < ${#auto_args[@]}; i++)); do
+    [ "${auto_args[$i]}" = "--spec" ] || continue
+    [ $((i + 1)) -lt ${#auto_args[@]} ] || continue
+    spec_arg="${auto_args[$((i + 1))]}"
+    [ -n "$spec_arg" ] || continue
+    spec_abs="$(cd "$(dirname "$spec_arg")" 2>/dev/null && pwd -P)/$(basename "$spec_arg")" || continue
+    case "$spec_abs" in
+      "$lib_dir/quarantine/"*)
+        escaped="${spec_abs//\\/\\\\}"
+        escaped="${escaped//\"/\\\"}"
+        printf '{"event": "classify_dispatch_refused", "reason": "quarantined_spec", "error": "spec is in the relay quarantine: review and approve it before dispatch", "spec": "%s"}\n' "$escaped"
+        exit 3
+        ;;
+    esac
+  done
 }
 
 class_arg=
@@ -44,7 +81,7 @@ while [ $# -gt 0 ]; do
     --auto)
       auto_mode=true
       ;;
-    --spec|--telemetry-dir|--systemone-endpoint|--registry)
+    --spec|--telemetry-dir|--systemone-endpoint|--registry|--library-dir)
       if [ $# -lt 2 ]; then
         echo "ERROR: $1 requires a value" >&2
         exit 2
@@ -63,6 +100,7 @@ done
 
 if [ "$auto_mode" = true ]; then
   [ -n "$class_arg" ] && auto_args+=(--task-class "$class_arg")
+  refuse_quarantined_spec
   exec python3 "$SCRIPT_DIR/classify_auto.py" "${auto_args[@]}"
 fi
 

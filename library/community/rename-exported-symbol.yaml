@@ -1,0 +1,20 @@
+# Community spec library: read-only, reviewed by pull request. Shipped with the repo.
+# A local spec with the same id (bin/spec-library.sh add) overrides this one.
+id: rename-exported-symbol
+task_class: MECANICO_TRANSFORM
+library_source: community
+backend_contract:
+  interface: "rename one exported symbol and every reference to it, keeping the public signature"
+  focus: "oldName"
+  files: ["src/example.ts"]
+constraints:
+  - no new dependencies
+  - touch only files listed in backend_contract
+  - keep every other exported name unchanged
+oracle:
+  kind: shell
+  command: "grep -q 'newName' src/example.ts && ! grep -q 'oldName' src/example.ts"
+hardware_budget:
+  vram_gb: 24
+  ram_gb: 32
+  allow_remote: true

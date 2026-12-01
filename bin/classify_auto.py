@@ -22,6 +22,10 @@ Optional tie-break: with --systemone-endpoint, when the top two scores are
 within TIE_EPSILON, bin/oracfit-systemone.py is asked to pick. The endpoint is
 supplied by the caller; failures are ignored (the deterministic order stands).
 
+Relay review gate (Milestone 2): a spec under .dispatch/library/quarantine, or a
+spec declaring library_source: relay without an approval record for its exact
+bytes, is refused before any scoring. Exit 3 with a classify_auto_refused log.
+
 Output: one JSON decision log on stdout.
 """
 from __future__ import annotations
@@ -40,6 +44,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from lib_local_telemetry import load_index  # noqa: E402
+from lib_spec_library import DispatchRefused, LibraryError, assert_dispatchable  # noqa: E402
 from lib_spec_schema import SpecBlueprint, SpecError, load_spec  # noqa: E402
 
 DEAD_ID_STATUSES = frozenset({"FANTASMA", "NAO-ENCONTRADO", "NAO-VERIFICADO"})  # english-ok: registry enum values
@@ -227,18 +232,26 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--telemetry-dir", default=None, help="local telemetry dir (default .dispatch/telemetry)")
     parser.add_argument("--task-class", default=None, help="override the spec task_class")
     parser.add_argument("--systemone-endpoint", default=None, help="optional /v1/systemone URL for tie-breaks")
+    parser.add_argument("--library-dir", default=None,
+                        help="spec library root for the relay review gate (default <repo>/.dispatch/library)")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    spec: SpecBlueprint | None = None
     try:
         spec = load_spec(args.spec)
+        assert_dispatchable(Path(args.spec), spec, args.library_dir)
         if args.task_class:
             spec = SpecBlueprint(**{**spec.__dict__, "task_class": args.task_class})
         registry = json.loads(Path(args.registry).read_text(encoding="utf-8"))
         decision = decide(spec, registry, load_index(args.telemetry_dir), args.systemone_endpoint)
-    except (SpecError, NoCandidateError, OSError, json.JSONDecodeError) as exc:
+    except DispatchRefused as exc:
+        print(json.dumps({"event": "classify_auto_refused", "reason": exc.reason, "error": str(exc),
+                          "spec_id": spec.id if spec else "", "spec_path": str(args.spec)}, sort_keys=True))
+        return 3
+    except (SpecError, NoCandidateError, LibraryError, OSError, json.JSONDecodeError) as exc:
         print(json.dumps({"event": "classify_auto_error", "error": str(exc)}, sort_keys=True))
         return 1
     print(json.dumps({"event": "classify_auto_decision", **asdict(decision)}, sort_keys=True))
