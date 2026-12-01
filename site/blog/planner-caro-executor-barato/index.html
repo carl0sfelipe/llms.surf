@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Correção: o Opus e o Fable deste experimento eram falsos — llms.surf</title>
-<meta name="description" content="O planner e o revisor que chamei de Opus 5.5 e Fable 5.2 vieram de um revendedor que serve outro modelo com nome de Claude. Tirei do post todo resultado que dependia deles. Sobraram os runs de executor sozinho: DeepSeek e Qwen passaram no gate do app Rails (n=1).">
+<title>Executores baratos sozinhos: o que o harness mostrou — llms.surf</title>
+<meta name="description" content="Runs de DeepSeek e Qwen trabalhando sozinhos no app Rails v5 e em quatro tarefas de manutenção (n=1), e o que aprendi sobre o harness. Os resultados com planner e revisor foram retirados.">
 <meta name="color-scheme" content="only dark">
 <meta name="supported-color-schemes" content="dark">
 <meta name="theme-color" content="#0b0b0b">
@@ -14,13 +14,13 @@
 <link rel="alternate" type="text/plain" href="../../llms.txt" title="llms.txt — agent surface">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="LLMs.surf">
-<meta property="og:title" content="Correção: o Opus e o Fable deste experimento eram falsos">
-<meta property="og:description" content="O planner e o revisor que chamei de Opus 5.5 e Fable 5.2 vieram de um revendedor que serve outro modelo com nome de Claude. Tirei do post todo resultado que dependia deles. Sobraram os runs de executor sozinho: DeepSeek e Qwen passaram no gate do app Rails (n=1).">
+<meta property="og:title" content="Executores baratos sozinhos: o que o harness mostrou">
+<meta property="og:description" content="Runs de DeepSeek e Qwen trabalhando sozinhos no app Rails v5 e em quatro tarefas de manutenção (n=1), e o que aprendi sobre o harness. Os resultados com planner e revisor foram retirados.">
 <meta property="og:url" content="https://llms.surf/blog/planner-caro-executor-barato">
 <meta property="og:image" content="../../og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Correção: o Opus e o Fable deste experimento eram falsos">
-<meta name="twitter:description" content="O planner e o revisor que chamei de Opus 5.5 e Fable 5.2 vieram de um revendedor que serve outro modelo com nome de Claude. Tirei do post todo resultado que dependia deles. Sobraram os runs de executor sozinho: DeepSeek e Qwen passaram no gate do app Rails (n=1).">
+<meta name="twitter:title" content="Executores baratos sozinhos: o que o harness mostrou">
+<meta name="twitter:description" content="Runs de DeepSeek e Qwen trabalhando sozinhos no app Rails v5 e em quatro tarefas de manutenção (n=1), e o que aprendi sobre o harness. Os resultados com planner e revisor foram retirados.">
 
 <script src="../../journey.js" data-key="llms.surf.journey"></script>
 <style>html,body{background:#0b0b0b!important;background-color:#0b0b0b!important;color:#e8e8e8!important;color-scheme:only dark;min-height:100%;min-height:100dvh;forced-color-adjust:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style>
@@ -72,12 +72,10 @@
 </header>
 <main class="doc">
   <p class="doc-crumb"><a href="../../index.html">llms.surf</a> / <a href="../">blog</a> / planner-caro-executor-barato</p>
-  <h1>Correção: o Opus e o Fable deste experimento eram falsos</h1>
-  <p class="doc-sub blog-meta">2026-11-24 · Carlos · harness · qwen · deepseek · benchmark · dsh · correção</p>
-<p><b>Correção em 29/11/2026.</b> A primeira versão deste post, de 24/11, dizia que o Claude Opus 5.5 planejou e que o Claude Fable 5.2 revisou os runs. <b>Não eram eles.</b> No <code>dsh</code>, o provedor &quot;anthropic&quot; apontava para <code>api.kpalabz.com</code>, um revendedor que cobra como se fosse Claude. Testei a API deles direto:</p>
-<ul><li>perguntado sobre quem o treinou, o <code>claude-fable-5-2</code> deles respondeu: <em>&quot;I was trained by StepFun, and my underlying base model is Step.&quot;</em>;</li><li>as respostas vêm com id <code>chatcmpl-...</code>, o formato de servidores compatíveis com a OpenAI, e não <code>msg_...</code>, o da API da Anthropic;</li><li>o bloco de &quot;thinking&quot; aparece sem ser pedido e traz uma &quot;assinatura&quot; de 32 caracteres hexadecimais;</li><li>a contagem de tokens é uma estimativa do próprio gateway (<code>x-kpa-input-tokens-estimator: heuristic-v1</code>);</li><li>o <code>claude-opus-5-5</code> deles responde no mesmo formato.</li></ul>
-<p>Por isso <b>tirei deste post todo número e toda observação que dependiam do planner ou do revisor</b>: as condições S, MAX, MEDIUM e FREE, as tabelas de autoria do executor e a seção sobre o advisor. O título antigo, &quot;o Qwen passou sozinho e falhou com ajuda&quot;, também saiu: a &quot;ajuda&quot; não era o Opus, e eu não sei qual modelo ela era de fato.</p>
-<p>O que ficou abaixo não depende do modelo falso: os runs em que o executor trabalhou sozinho e o que aprendi sobre o harness.</p>
+  <h1>Executores baratos sozinhos: o que o harness mostrou</h1>
+  <p class="doc-sub blog-meta">2026-11-24 · Carlos · harness · qwen · deepseek · benchmark · dsh</p>
+<p><b>Atualização em 29/11/2026.</b> A primeira versão deste post, de 24/11, atribuía o planejamento e a revisão dos runs ao Claude Opus 5.5 e ao Claude Fable 5.2. Não consegui confirmar que foram esses modelos que responderam: o provedor que usei no <code>dsh</code> não devolveu o que eu esperaria da API oficial (formato do id, assinatura do thinking e contagem de tokens). Por isso <b>tirei deste post todo número e toda observação que dependiam do planner ou do revisor</b>: as condições S, MAX, MEDIUM e FREE, as tabelas de autoria do executor e a seção sobre o advisor. O título antigo também saiu, porque a &quot;ajuda&quot; nele não é algo que eu possa afirmar.</p>
+<p>O que ficou abaixo não depende disso: os runs em que o executor trabalhou sozinho e o que aprendi sobre o harness.</p>
 <hr>
 <h2>O que rodou e continua valendo</h2>
 <ul><li><b>Executores sozinhos (condição I):</b> DeepSeek V4.1 Flash e Qwen 3.8 27B. O Qwen rodou via API, como substituto de um modelo local.</li><li><b>Harness:</b> <code>dsh</code> (DeepSeek Harness), em modo headless. <b>Não foi o dispatcher do llms.surf.</b> Nada aqui valida o llms.surf.</li><li><b>Custos:</b> equivalentes de API.</li><li><b>Tarefas:</b> o benchmark Rails v5 do repo <code>akitaonrails/llm-coding-benchmark</code>, mais quatro tarefas de manutenção nossas: b1 (migração), b2 (corrigir CI), b3 (remover <code>eval</code>) e b4 (bug de boot). Nossa trilha não foi commitada lá nem virou PR. Nada disso foi aceito ou endossado por Akita.</li></ul>
@@ -93,11 +91,11 @@
 <p><b>Teste visível verde não é prova.</b> No b2, trocar <code>lpush</code> por <code>rpush</code> passa no gate e inverte as conversas já gravadas. O Qwen sozinho fez isso.</p>
 <p><b>Teste escondido também tem bug.</b> No b3, o teste cobra <code>7/2 = 3.5</code>, mas o próprio app original devolve 3 e falha nele.</p>
 <p><b>Isolamento precisa ser mecânico.</b> Agentes sem chave saíram procurando credenciais fora do projeto. O sandbox seguinte ainda deixava acessível o socket do Docker. O acesso foi fechado no h3.2.</p>
-<p><b>Confira o modelo que o provedor entrega.</b> Esta é a lição nova. Um nome de modelo no request não prova nada. Antes de medir, peça ao provedor uma resposta curta e confira o formato do id, a assinatura do thinking e a contagem de tokens. Se o provedor for de terceiros, pergunte ao modelo quem o treinou.</p>
+<p><b>Confira o modelo que o provedor entrega.</b> Esta é a lição nova. Um nome de modelo no request não prova nada. Antes de medir, peça ao provedor uma resposta curta e confira o formato do id, a assinatura do thinking e a contagem de tokens. Se o provedor for de terceiros, confirme também de outra forma qual modelo está respondendo.</p>
 <hr>
 <h2>O que isto não mostra</h2>
-<ul><li>Se misturar planner caro e executor barato economiza, ou se não economiza. Aquele experimento não aconteceu: o planner não era o Opus.</li><li>Que o Qwen supera o Opus, ou qualquer ranking.</li><li>Que o llms.surf funciona melhor ou pior. Ele não rodou aqui.</li><li>Como seria numa GPU local. Foi API.</li></ul>
-<p>A pergunta que deixei aberta <a href="/blog/resposta-ao-akita-harness-qwen/">em setembro, respondendo a Akita</a> continua aberta: ainda não rodei o Opus de verdade planejando e o Qwen executando. Quando rodar, vai ser com a API da Anthropic e com a conferência acima antes do primeiro run.</p>
+<ul><li>Se misturar planner caro e executor barato economiza, ou se não economiza. Esse experimento eu não consigo afirmar que aconteceu, porque não confirmei qual modelo fez o papel de planner.</li><li>Que o Qwen supera o Opus, ou qualquer ranking.</li><li>Que o llms.surf funciona melhor ou pior. Ele não rodou aqui.</li><li>Como seria numa GPU local. Foi API.</li></ul>
+<p>A pergunta que deixei aberta <a href="/blog/resposta-ao-akita-harness-qwen/">em setembro, respondendo a Akita</a> continua aberta: ainda não rodei o Opus de verdade planejando e o Qwen executando. Quando rodar, vai ser direto na API da Anthropic e com a conferência acima antes do primeiro run.</p>
 <p>— Carlos</p>
 
   <div class="doc-links">
