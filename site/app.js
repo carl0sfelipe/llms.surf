@@ -9,7 +9,7 @@ const DATA = {
   meta: {
     name: "LLMs.surf",
     former: "Oracfit",
-    version: "0.5.0",
+    version: "0.6.0",
     github: "https://github.com/carl0sfelipe/llms.surf"
   },
 
@@ -43,7 +43,7 @@ const DATA = {
     adapters: 8,
     adaptersStub: 1,
     suites: 85,
-    version: "0.5.0"
+    version: "0.6.0"
   },
 
   mechanisms: [

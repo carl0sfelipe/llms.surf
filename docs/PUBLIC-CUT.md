@@ -1,4 +1,4 @@
-# Public Cut — llms.surf v0.5.0
+# Public Cut — llms.surf v0.6.0
 
 This repository is the public product **llms.surf** (formerly Oracfit) —
 local dispatch with a mechanical oracle. Marketing surface: `site/`.
@@ -10,6 +10,10 @@ local dispatch with a mechanical oracle. Marketing surface: `site/`.
 - Mode YAMLs (schema v1), including `unlock_plan` / `vision_catalog`
 - Adapters: opencode, Claude Code, Cursor, Hermes, qwen-code, llama.cpp, zcode, prime-agent, stub
 - `bin/`, `check-saude`, test suites
+- Smart Auto classify with a spec blueprint schema and local-only telemetry (`docs/TELEMETRY.md`)
+- Spec library: community + local, encrypted private relay, mandatory review gate (`docs/spec-library.md`)
+- Local context composer: BM25 RAG, per-model memory, reviewed vaccines (`docs/composer.md`)
+- Arena: blind oracle-judged battles and multi-track tournaments with HITL salvage (`docs/arena.md`)
 - `site/` — public marketing pages (honest DATA, gated by `tests/test-site-honesty.sh`)
 - `incidents/` — the 127 postmortems that shipped in this cut (`uso/` is private and must not ship)
 
