@@ -209,6 +209,18 @@ class ArenaTests(unittest.TestCase):
         self.assertTrue(escape.reason.startswith("path_not_allowed"))
         self.assertFalse(escape.oracle_pass)
 
+    def test_prompt_refuses_contract_files_outside_the_workdir(self) -> None:
+        from lib_spec_schema import validate_blueprint
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+            work.mkdir()
+            (Path(tmp) / "secret.txt").write_text("PRIVATE\n", encoding="utf-8")
+            for bad in (str(Path(tmp) / "secret.txt"), "../secret.txt"):
+                spec = validate_blueprint({"id": "escape", "task_class": "MECANICO_TRANSFORM",
+                                           "backend_contract": {"files": [bad], "interface": "x"}})
+                with self.assertRaises(arena.BattleError):
+                    arena.build_prompt(spec, work)
+
     def test_tie_needs_blind_pick_then_records(self) -> None:
         battle = self.battle(["good-a", "good-b", "bad-c"], "tie1")
         self.assertEqual(battle.status, "needs_pick")

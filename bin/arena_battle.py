@@ -41,6 +41,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from classify_auto import model_size_b  # noqa: E402
+from lib_composer import ComposedContext, ComposeError, compose  # noqa: E402
 from lib_freellmapi import ChatResult, Gateway, GatewayError, alias_reason, provider_allowed, read_key  # noqa: E402
 from lib_local_telemetry import RunRecord, record_run  # noqa: E402
 from lib_spec_schema import SpecBlueprint, SpecError, load_spec  # noqa: E402
@@ -143,16 +144,33 @@ def render_file(rel: str, text: str, focus: str) -> str:
     return header + "\n" + "\n".join(chunks) + "\n=== END ==="
 
 
-def build_prompt(spec: SpecBlueprint, workdir: Path) -> list[dict[str, str]]:
+def build_prompt(spec: SpecBlueprint, workdir: Path, composed: ComposedContext | None = None) -> list[dict[str, str]]:
     parts = [f"Task class: {spec.task_class}", f"Task: {spec.backend_contract.interface}"]
     parts += [f"Constraint: {c}" for c in spec.constraints]
+    root = workdir.resolve()
     for rel in spec.backend_contract.files:
-        current = workdir / rel
+        current = (root / rel).resolve()
+        # Prompts may go to remote models: a spec must never pull files from outside the workdir.
+        if not current.is_relative_to(root):
+            raise BattleError(f"contract file escapes the workdir: {rel}")
         if current.is_file():
             parts.append(render_file(rel, current.read_text(encoding="utf-8"), spec.backend_contract.focus))
     parts.append(ANSWER_FORMAT + f"Allowed paths: {', '.join(spec.backend_contract.files)}")
-    return [{"role": "system", "content": "You edit code. Output only edit blocks."},
+    system = "You edit code. Output only edit blocks."
+    if composed is not None and composed.render:
+        # Opt-in (--compose-budget): the composed local context is prepended, with provenance, before the task.
+        system = composed.render + "\n\n" + system
+    return [{"role": "system", "content": system},
             {"role": "user", "content": "\n\n".join(parts)}]
+
+
+def compose_for(spec: SpecBlueprint, model: str, budget_tokens: int, workdir: Path,
+                telemetry_dir: str | None) -> ComposedContext:
+    """Compose the local context for one model; a compose failure is a battle error (fail closed)."""
+    try:
+        return compose(spec, model, budget_tokens, workdir=workdir, telemetry_dir=telemetry_dir)
+    except ComposeError as exc:
+        raise BattleError(f"cannot compose the local context for {model}: {exc}") from exc
 
 
 def safe_rel(path: str, allowed: tuple[str, ...]) -> str | None:
@@ -338,9 +356,9 @@ def judge_contestant(label: str, model: str, answer: ChatResult | GatewayError, 
     return entrant
 
 
-def collect_answers(gateway: Gateway, models: list[str], messages: list[dict[str, str]]) -> dict[str, ChatResult | GatewayError]:
+def collect_answers(gateway: Gateway, models: list[str], messages: dict[str, list[dict[str, str]]]) -> dict[str, ChatResult | GatewayError]:
     with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL, len(models))) as pool:
-        return dict(zip(models, pool.map(lambda m: chat_with_retry(gateway, m, messages), models)))
+        return dict(zip(models, pool.map(lambda m: chat_with_retry(gateway, m, messages[m]), models)))
 
 
 def settle(battle: Battle) -> None:
@@ -452,17 +470,21 @@ def preflight_models(gateway: Gateway, models: list[str]) -> None:
 
 def run_battle(spec: SpecBlueprint, workdir: Path, models: list[str], gateway: Gateway, battle_id: str,
                arena_dir: Path, telemetry_dir: str | None, oracle_timeout_s: float = 120.0,
-               hidden_dir: Path | None = None) -> Battle:
+               hidden_dir: Path | None = None, compose_budget: int = 0) -> Battle:
     if not MIN_CONTESTANTS <= len(set(models)) <= MAX_CONTESTANTS:
         raise BattleError(f"need {MIN_CONTESTANTS}-{MAX_CONTESTANTS} distinct models, got {len(set(models))}")
     check_oracle_strength(spec, workdir, hidden_dir, oracle_timeout_s)
     preflight_models(gateway, sorted(set(models)))
-    messages = build_prompt(spec, workdir)
-    answers = collect_answers(gateway, sorted(set(models)), messages)
+    # With --compose-budget every contestant gets its own composed context (memory and vaccines are
+    # per model); without it everyone shares the plain prompt, exactly as before.
+    ordered = sorted(set(models))
+    prompts = {m: build_prompt(spec, workdir, compose_for(spec, m, compose_budget, workdir, telemetry_dir)
+                               if compose_budget else None) for m in ordered}
+    answers = collect_answers(gateway, ordered, prompts)
     battle = Battle(battle_id=battle_id, spec_id=spec.id, task_class=spec.task_class, status="running")
     for label, model in blind_labels(list(answers), battle_id):
         battle.contestants.append(judge_contestant(label, model, answers[model], spec, workdir,
-                                                   oracle_timeout_s, hidden_dir, gateway, messages))
+                                                   oracle_timeout_s, hidden_dir, gateway, prompts[model]))
     settle(battle)
     record_battle(battle, telemetry_dir)
     save_battle(battle, arena_dir)
@@ -489,9 +511,9 @@ def judge_external(spec: SpecBlueprint, workdir: Path, answers: dict[str, str], 
     return battle
 
 
-def prompt_text(spec: SpecBlueprint, workdir: Path) -> str:
+def prompt_text(spec: SpecBlueprint, workdir: Path, composed: ComposedContext | None = None) -> str:
     """The battle prompt as one block of text, for pasting into a chat UI."""
-    return "\n\n".join(m["content"] for m in build_prompt(spec, workdir))
+    return "\n\n".join(m["content"] for m in build_prompt(spec, workdir, composed))
 
 
 def parse_answer_args(pairs: list[str]) -> dict[str, str]:
@@ -539,9 +561,14 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--allowlist", default=str(DEFAULT_ALLOWLIST))
     run_p.add_argument("--oracle-timeout", type=float, default=120.0)
     run_p.add_argument("--battle-id", default="")
+    run_p.add_argument("--compose-budget", type=int, default=0,
+                       help="opt in: prepend a composed local context (vaccines, memory, retrieval) of N est. tokens per model; 0 = off")
     prompt_p = sub.add_parser("prompt", help="print the battle prompt for pasting into a chat UI")
     prompt_p.add_argument("--spec", required=True)
     prompt_p.add_argument("--workdir", default=".")
+    prompt_p.add_argument("--model", default="", help="model id the composed context is for (with --compose-budget)")
+    prompt_p.add_argument("--compose-budget", type=int, default=0,
+                          help="opt in: prepend the composed local context for --model; 0 = off (the plain prompt)")
     judge_p = sub.add_parser("judge", help="judge answers produced elsewhere with the spec oracle")
     judge_p.add_argument("--spec", required=True)
     judge_p.add_argument("--workdir", default=".")
@@ -567,8 +594,8 @@ def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
     battle_id = args.battle_id or new_battle_id(spec, models)
     hidden = (Path(args.spec).resolve().parent / spec.oracle.hidden_dir) if spec.oracle.hidden_dir else None
     battle = run_battle(spec, Path(args.workdir).resolve(), models, gateway, battle_id,
-                        Path(args.arena_dir), args.telemetry_dir, args.oracle_timeout, hidden)
-    return {"event": "arena_battle", **blind_view(battle)}
+                        Path(args.arena_dir), args.telemetry_dir, args.oracle_timeout, hidden, args.compose_budget)
+    return {"event": "arena_battle", "compose_budget": args.compose_budget, **blind_view(battle)}
 
 
 def cmd_judge(args: argparse.Namespace) -> dict[str, Any]:
@@ -588,7 +615,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "run":
             out = cmd_run(args)
         elif args.cmd == "prompt":
-            print(prompt_text(load_spec(args.spec), Path(args.workdir).resolve()))
+            spec = load_spec(args.spec)
+            workdir = Path(args.workdir).resolve()
+            if args.compose_budget and not args.model.strip():
+                print(json.dumps({"event": "arena_error", "error": "--compose-budget needs --model: the composed context is per model"}))
+                return 2
+            composed = compose_for(spec, args.model.strip(), args.compose_budget, workdir, args.telemetry_dir) \
+                if args.compose_budget else None
+            print(prompt_text(spec, workdir, composed))
             return 0
         elif args.cmd == "judge":
             out = cmd_judge(args)
