@@ -65,6 +65,16 @@ GUI (2026-08-13) — endpoints READ-ONLY, exceto /api/ring-score:
   /api/gui/incidents   -> incidents/ + saida do incident.sh audit
   /api/gui/registry    -> model-registry.json + core/usage-limits.json
   /api/gui/corte       -> payload do corte-review.py (revisão do corte público)
+
+ARENA (Milestone 4, docs/arena.md) — tournaments from bin/arena_orchestrator.py:
+  /api/gui/arena            (GET)  list; local viewers only
+  /api/gui/arena/token      (GET)  per-process random token; local viewers only
+  /api/gui/arena/<id>       (GET)  blind view (no model names until decided); local only
+  /api/gui/arena/<id>/pick  (POST) {label, by}; the only two writes, allowed ONLY
+  /api/gui/arena/<id>/salvage (POST {label, by, answer} when the viewer is local AND
+       Origin/Referer is same-origin AND X-Arena-Token matches the per-process token.
+       Nothing from the request is executed: the answer text goes through the same
+       apply/oracle path as the CLI (path-checked edit blocks + the spec oracle).
 """
 from __future__ import annotations
 
@@ -614,6 +624,14 @@ AJUDA_IMAGE_RE = re.compile(
 AJUDA_MAX_BYTES = 4 * 1024 * 1024
 AJUDA_BODY_MAX = 8 * 1024 * 1024
 JSON_BODY_MAX = 65536
+# Arena (Milestone 4): one random token per process; the page reads it from a
+# local-only GET and sends it back on every write. Never persisted, never logged.
+ARENA_TOKEN = secrets.token_urlsafe(32)
+ARENA_BODY_MAX = 256 * 1024
+ARENA_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+ARENA_LABEL_RE = re.compile(r"^[A-Z]$")
+ARENA_JUDGES = ("opus", "human")
+ARENA_LOOPBACK = ("127.0.0.1", "::1")
 VISION_TIMEOUT_S = 60
 VISION_MAX_TOKENS = 300
 VISION_URL_DEFAULT = "http://127.0.0.1:8000/v1"
@@ -1090,6 +1108,53 @@ def summarize_central_tail(root: Path, n: int = 12) -> list[dict]:
     return out
 
 
+# ── arena write guard (Milestone 4): pure functions, tested without a socket ──
+
+def viewer_is_local(client_ip: str) -> bool:
+    return client_ip in ARENA_LOOPBACK
+
+
+ARENA_LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+def host_is_loopback(headers) -> bool:
+    """DNS-rebinding guard: a hostile domain resolved to 127.0.0.1 still sends its own name in
+    Host (and a matching Origin), so the socket address alone proves nothing. Only loopback names."""
+    host = (headers.get("Host") or "").strip()
+    if not host:
+        return False
+    name = urlparse("//" + host).hostname or ""
+    return name in ARENA_LOOPBACK_HOSTS
+
+
+def same_origin(headers) -> bool:
+    """Origin (or else Referer) must name the host the page was served from.
+    Absent, 'null' or another host = refuse: no cross-site form posts."""
+    host = (headers.get("Host") or "").strip()
+    if not host:
+        return False
+    for name in ("Origin", "Referer"):
+        value = (headers.get(name) or "").strip()
+        if not value:
+            continue
+        parsed = urlparse(value)
+        return parsed.scheme in ("http", "https") and parsed.netloc == host
+    return False
+
+
+def arena_write_allowed(client_ip: str, headers, supplied_token: str | None) -> tuple[bool, str]:
+    """Local viewer AND same-origin AND the per-process token. Any miss = refused."""
+    if not viewer_is_local(client_ip):
+        return False, "arena writes are local-only"
+    if not host_is_loopback(headers):
+        return False, "refused: Host is not a loopback name (DNS rebinding guard)"
+    if not same_origin(headers):
+        return False, "refused: Origin/Referer missing or cross-site"
+    if not supplied_token or not secrets.compare_digest(supplied_token, ARENA_TOKEN):
+        return False, "refused: missing or wrong arena token"
+    return True, ""
+
+
 class OracfitPanelHandler(SimpleHTTPRequestHandler):
     panel_dir: Path
     logs_dir: Path
@@ -1533,6 +1598,98 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         status["viewer_is_local"] = self.client_address[0] in ("127.0.0.1", "::1")
         self._json_response(200, status)
 
+    # ── arena (Milestone 4): blind tournament views + two guarded writes ─────
+
+    def _arena_lib(self):
+        if str(BIN_DIR) not in sys.path:
+            sys.path.insert(0, str(BIN_DIR))
+        import arena_orchestrator  # noqa: PLC0415 — lazy: the panel must start without it
+        return arena_orchestrator
+
+    def _arena_dir(self) -> Path:
+        """Tournaments live next to the logs dir (<workdir>/.dispatch/arena): the CLI default."""
+        return self.logs_dir.parent / "arena"
+
+    def _arena_telemetry_dir(self) -> Path:
+        return self.logs_dir.parent / "telemetry"
+
+    def _arena_refuse(self, reason: str) -> None:
+        self.close_connection = True  # nothing of the request is read after a refusal
+        self._json_response(403, {"ok": False, "error": reason})
+
+    def _arena_load(self, tournament_id: str):
+        lib = self._arena_lib()
+        return lib, lib.load(tournament_id, self._arena_dir())
+
+    def _handle_gui_arena_list(self) -> None:
+        if not viewer_is_local(self.client_address[0]) or not host_is_loopback(self.headers):
+            self._arena_refuse("arena views are local-only")
+            return
+        try:
+            data = self._arena_lib().list_tournaments(self._arena_dir())
+        except OSError as exc:
+            self._json_response(500, {"ok": False, "error": str(exc)})
+            return
+        self._json_response(200, {"ok": True, "viewer_is_local": True, "tournaments": data})
+
+    def _handle_gui_arena_token(self) -> None:
+        if not viewer_is_local(self.client_address[0]) or not host_is_loopback(self.headers):
+            self._arena_refuse("the arena token is local-only")
+            return
+        self._json_response(200, {"ok": True, "token": ARENA_TOKEN})
+
+    def _handle_gui_arena_detail(self, tournament_id: str) -> None:
+        if not viewer_is_local(self.client_address[0]) or not host_is_loopback(self.headers):
+            self._arena_refuse("arena views are local-only")
+            return
+        if not ARENA_ID_RE.match(tournament_id):
+            self._json_response(400, {"ok": False, "error": "bad tournament id"})
+            return
+        try:
+            lib, t = self._arena_load(tournament_id)
+        except (RuntimeError, ValueError, OSError) as exc:
+            self._json_response(404, {"ok": False, "error": str(exc)})
+            return
+        view = lib.reveal_view(t) if t.status == "decided" else lib.blind_view(t)
+        self._json_response(200, {"ok": True, "viewer_is_local": True, "tournament": view})
+
+    def _handle_gui_arena_write(self, tournament_id: str, action: str) -> None:
+        """pick | salvage. Gate order: local viewer, same-origin, token; only then is the
+        body read. Nothing from the request is executed: the answer text goes through
+        the orchestrator's apply/oracle path (path-checked blocks + the spec oracle)."""
+        allowed, why = arena_write_allowed(self.client_address[0], self.headers,
+                                           self.headers.get("X-Arena-Token"))
+        if not allowed:
+            self._arena_refuse(why)
+            return
+        if not ARENA_ID_RE.match(tournament_id):
+            self._json_response(400, {"ok": False, "error": "bad tournament id"})
+            return
+        body = self._read_json_body(ARENA_BODY_MAX)
+        if body is None:
+            return
+        label, by = body.get("label"), body.get("by")
+        if not isinstance(label, str) or not ARENA_LABEL_RE.match(label):
+            self._json_response(400, {"ok": False, "error": "label must be one blind letter A-Z"})
+            return
+        if by not in ARENA_JUDGES:
+            self._json_response(400, {"ok": False, "error": "by must be 'human' or 'opus'"})
+            return
+        answer = body.get("answer")
+        if action == "salvage" and not isinstance(answer, str):
+            self._json_response(400, {"ok": False, "error": "salvage needs the edited answer text"})
+            return
+        try:
+            lib, t = self._arena_load(tournament_id)
+            if action == "salvage":
+                t = lib.salvage(t, label, by, answer, self._arena_dir(), self._arena_telemetry_dir())
+            else:
+                t = lib.pick(t, label, by, self._arena_dir(), self._arena_telemetry_dir())
+        except (RuntimeError, ValueError, OSError) as exc:
+            self._json_response(409, {"ok": False, "error": str(exc)})
+            return
+        self._json_response(200, {"ok": True, "tournament": lib.reveal_view(t)})
+
     def _handle_gui_registry(self) -> None:
         root = self.oracfit_root
         models = []
@@ -1852,6 +2009,15 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/gui/freellmapi":
             self._handle_gui_freellmapi()
             return
+        if parsed.path == "/api/gui/arena":
+            self._handle_gui_arena_list()
+            return
+        if parsed.path == "/api/gui/arena/token":
+            self._handle_gui_arena_token()
+            return
+        if parsed.path.startswith("/api/gui/arena/"):
+            self._handle_gui_arena_detail(unquote(parsed.path[len("/api/gui/arena/"):]))
+            return
         super().do_GET()
 
     def do_POST(self) -> None:  # noqa: N802
@@ -1864,6 +2030,11 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if self.auth_token is not None and not self._authorized():
             self._deny_json()
+            return
+        arena_parts = parsed.path.split("/")
+        if len(arena_parts) == 6 and arena_parts[:4] == ["", "api", "gui", "arena"] \
+                and arena_parts[5] in ("pick", "salvage"):
+            self._handle_gui_arena_write(unquote(arena_parts[4]), arena_parts[5])
             return
         if parsed.path not in ("/api/message", "/api/ring-score", "/api/dispatch",
                                "/api/gui/decide", "/api/gui/acao",

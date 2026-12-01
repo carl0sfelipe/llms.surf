@@ -11,6 +11,7 @@ const GUI_PAGES = [
     { href: "passos.html", label: "Passo a passo", id: "passos" },
     { href: "home.html", label: "Agora", id: "home" },
     { href: "hitl.html", label: "Calibração", id: "hitl" },
+    { href: "arena.html", label: "Arena", id: "arena" },
   ]},
   { group: "Observar", items: [
     { href: "rings.html", label: "Anéis", id: "rings" },
