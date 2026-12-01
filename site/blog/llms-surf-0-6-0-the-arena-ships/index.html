@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>llms.surf 0.6.0: the arena workflow, as code that runs on your machine — llms.surf</title>
+<meta name="description" content="Two days ago I wrote about locking the backend, running blind battles and salvaging by hand. 0.6.0 turns that into local code: oracle-judged tournaments, a salvage page, a spec library you can share without GitHub, and an Auto Mode that routes by measured fit. A cheap model wrote most of it; review caught three security bugs.">
+<meta name="color-scheme" content="only dark">
+<meta name="supported-color-schemes" content="dark">
+<meta name="theme-color" content="#0b0b0b">
+<link rel="canonical" href="https://llms.surf/blog/llms-surf-0-6-0-the-arena-ships">
+<link rel="icon" type="image/svg+xml" href="../../logo.svg">
+<link rel="icon" type="image/png" href="../../logo.png">
+<link rel="alternate" type="text/plain" href="../../llms.txt" title="llms.txt — agent surface">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="LLMs.surf">
+<meta property="og:title" content="llms.surf 0.6.0: the arena workflow, as code that runs on your machine">
+<meta property="og:description" content="Two days ago I wrote about locking the backend, running blind battles and salvaging by hand. 0.6.0 turns that into local code: oracle-judged tournaments, a salvage page, a spec library you can share without GitHub, and an Auto Mode that routes by measured fit. A cheap model wrote most of it; review caught three security bugs.">
+<meta property="og:url" content="https://llms.surf/blog/llms-surf-0-6-0-the-arena-ships">
+<meta property="og:image" content="../../og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="llms.surf 0.6.0: the arena workflow, as code that runs on your machine">
+<meta name="twitter:description" content="Two days ago I wrote about locking the backend, running blind battles and salvaging by hand. 0.6.0 turns that into local code: oracle-judged tournaments, a salvage page, a spec library you can share without GitHub, and an Auto Mode that routes by measured fit. A cheap model wrote most of it; review caught three security bugs.">
+
+<script src="../../journey.js" data-key="llms.surf.journey"></script>
+<style>html,body{background:#0b0b0b!important;background-color:#0b0b0b!important;color:#e8e8e8!important;color-scheme:only dark;min-height:100%;min-height:100dvh;forced-color-adjust:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style>
+<link rel="stylesheet" href="../../styles.css?v=202611010300">
+<script>(function(){function p(){var h=document.documentElement,b=document.body;h.style.setProperty("color-scheme","only dark");h.style.setProperty("background-color","#0b0b0b","important");h.style.setProperty("color","#e8e8e8","important");if(!b)return;b.style.setProperty("color-scheme","only dark");b.style.setProperty("background-color","#0b0b0b","important");b.style.setProperty("color","#e8e8e8","important");}if(document.body)p();else document.addEventListener("DOMContentLoaded",p);})();</script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.1.2/latin-400.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.1.2/latin-700.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.1.1/latin-400.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.1.1/latin-600.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.1.1/latin-700.css" media="print" onload="this.media='all'">
+
+
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="ls-mark" viewBox="26 64 158 58">
+      <path d="M32 116 C48 116 58 113 70 102 C82 91 92 76 106 72.5 C118 69.5 128 76 129 85 C129.6 90.5 127 95 123 96.5" fill="none" stroke="#22D3EE" stroke-width="6" stroke-linecap="round"/>
+      <path d="M124.5 112.5 C112 117 99.5 110 99.5 99.5 C99.5 89.5 107.5 83 115.5 84.2 C120.5 85 123.5 88 124.6 91.5" fill="none" stroke="#22D3EE" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="135.5" cy="110.5" r="4.6" fill="#3FB950"/>
+      <path d="M145.5 103.5 L153.5 112 L175.5 88.5" fill="none" stroke="#3FB950" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="logo" href="../../index.html" aria-label="llms.surf — home">
+      <svg class="logo-mark" aria-hidden="true"><use href="#ls-mark"></use></svg>
+      <span class="logo-word">llms.surf</span>
+    </a>
+    <nav class="nav-links" aria-label="Site">
+      <a href="../../index.html#loop">oracle loop</a>
+      <a href="../../blog/">blog</a>
+      <a href="../../incidents.html">incidents/</a>
+      <a href="../../readme.html">README</a>
+    </nav>
+    <div class="journey" data-journey-ui>
+      <span class="journey-kicker">who is reading</span>
+      <div class="journey-seg" role="group" aria-label="Choose human or agent journey">
+        <button type="button" class="journey-btn" data-as="human" aria-pressed="false">human</button>
+        <button type="button" class="journey-btn" data-as="agent" aria-pressed="false">agent</button>
+      </div>
+      <a class="journey-llms" href="../../llms.txt">llms.txt</a>
+    </div>
+    <a class="btn btn-sm" href="../../index.html#quickstart">paddle out</a>
+  </div>
+</header>
+<main class="doc">
+  <p class="doc-crumb"><a href="../../index.html">llms.surf</a> / <a href="../">blog</a> / llms-surf-0-6-0-the-arena-ships</p>
+  <h1>llms.surf 0.6.0: the arena workflow, as code that runs on your machine</h1>
+  <p class="doc-sub blog-meta">2026-12-01 · Carlos · llms-surf · release · arena-ai · local-llm · dev-workflow · security</p>
+<p>Two days ago I wrote about <a href="/blog/entropy-prototyping-arena-ai-multi-battle-salvage/">Entropy Prototyping</a>: lock the backend contract first, run 4 or 5 blind battles, give them time, and salvage the best pieces with your own eyes. At the end I listed what I wanted to build into <b>llms.surf</b> so that loop stops living in browser tabs.</p>
+<p><a href="https://github.com/carl0sfelipe/llms.surf/releases/tag/v0.6.0" rel="noopener"><b>0.6.0 is out</b></a>, and most of that list is now code. This post covers what shipped, how it got built, and what is still missing. I&#x27;m keeping the claims to what I actually checked.</p>
+<hr>
+<h2>What shipped</h2>
+<h3>1. Auto Mode routes by measured fit, not by price</h3>
+<p><code>classify_auto.py</code> scores every candidate model for a task class from <b>your own local runs</b>:</p>
+<div class="term"><div class="term-bar"><span class="dot r"></span><span class="dot a"></span><span class="dot g"></span><span class="term-title">text</span></div><pre class="term-body"><code>fit = (wins + 0.5 * salvage_picks + K * prior) / (runs + K)</code></pre></div>
+<p>With no history, the score falls back to the registry prior. Once you have history, a lean local model ranks above a frontier flagship whenever it actually wins more often on that kind of task. Frontier models only get a head start on planning and decomposition. The score has no price term at all, which is exactly the bias I complained about in the last post.</p>
+<p>All of this is driven by the <b>telemetry store</b>, and that store never leaves the machine. There&#x27;s a test that fails if it even tries to open a socket.</p>
+<h3>2. Blind tournaments with a locked contract</h3>
+<p><code>bin/arena-orchestrate.sh</code> runs one spec against <b>4 or 5 tracks</b>:</p>
+<ul><li><b>gateway</b>: free models through a local FreeLLMAPI sidecar</li><li><b>external</b>: answers you paste in from somewhere else, like Arena.ai or another CLI</li><li><b>local</b>: a command template for your own runner, like llama.cpp</li><li><b>human</b>: your own attempt</li></ul>
+<p>When a tournament opens, it records a sha256 of the spec, every backend contract file and the hidden oracle. Before judging <em>any</em> answer it hashes them again. If anything changed, it refuses to judge. An answer that touches oracle paths, or anything outside the contract, is thrown out.</p>
+<p>Each track gets a deadline. A slow track never blocks <code>close</code>. A late answer still gets judged, but it can&#x27;t win.</p>
+<p>Then it settles: one passer is <b>decided</b>, several passers go to a <b>blind pick</b>, and nobody passing sends everything to <b>salvage</b>.</p>
+<h3>3. A salvage page in the panel</h3>
+<p>The panel has a new <b>Arena</b> page. Each tournament shows blind cards with the diff, the tail of the oracle output and the raw answer. You can pick a winner, or open the salvage editor (prefilled with that raw answer), fix what broke, and re-judge it against the same locked contract. A salvaged win is recorded as a salvage, so Auto Mode can tell &quot;won clean&quot; apart from &quot;won after a human fixed it&quot;.</p>
+<h3>4. A spec library you can share without GitHub</h3>
+<ul><li><b>Community</b> specs ship in the repo. Your <b>local</b> library lives in <code>.dispatch/library/local/</code>.</li><li>An <b>encrypted relay</b> seals a spec into a bundle you can send any way you like (PBKDF2, AES-256-CTR, encrypt-then-MAC). The passphrase comes from a file or a prompt. Never from argv, never from an env var.</li><li>A received spec lands in <b>quarantine</b>. It can&#x27;t be dispatched until you run <code>review</code> (diff + oracle sanity check) and then <code>approve</code> on those exact bytes.</li></ul>
+<h3>5. A local context composer</h3>
+<p>Before a model gets a task, <code>bin/compose.sh</code> can build what it should know from three local sources, within a token budget, with a source attached to every line:</p>
+<ul><li><b>BM25 retrieval</b> over the contract files, the spec library and <code>docs/</code></li><li><b>Per-model memory</b> built from your telemetry, as short factual notes like <em>&quot;3 of your last 5 attempts on this task class: your SEARCH text was not found verbatim in the current file…&quot;</em>. Infra errors are excluded, and with no history it says nothing.</li><li><b>Vaccines</b>: corrective instructions a human reviewed and promoted from failure traces</li></ul>
+<p>It&#x27;s opt-in (<code>--compose-budget</code> on the arena). <b>Whether it raises pass rates is not measured yet.</b></p>
+<hr>
+<h2>How it got built: a cheap executor, an expensive reviewer</h2>
+<p>Milestone 1 (Auto Mode + telemetry) and the first arena engine I built with Claude Opus. For milestones 2 to 4 I tried the setup this blog keeps coming back to. An expensive model wrote the briefs and reviewed. <b>GLM-5.4</b>, run headless through <code>dsh</code> in its own git worktree, wrote the code. It never committed. Every milestone went through review and all the gates before anything landed.</p>
+<p>GLM delivered all three milestones with their test suites, which hold 50, 34 and 32 tests after review. Review found <b>three real security bugs</b>, all fixed with regression tests before merge:</p>
+<ol><li><b>KDF without a ceiling.</b> A malicious relay bundle could declare 10¹² PBKDF2 iterations and freeze whoever opened it. There&#x27;s now a hard cap.</li><li><b>Path escape into a remote prompt.</b> A spec could list <code>../../.ssh/id_rsa</code> as a &quot;contract file&quot;. The composer and the arena would then paste it into a prompt sent to a remote model. Both now refuse any path that resolves outside the workdir. The arena bug was mine, from milestone 1. The review caught it because GLM&#x27;s code reused the same pattern.</li><li><b>DNS rebinding on the panel.</b> A malicious site could rebind its domain to <code>127.0.0.1</code>, read the write token and pick tournament winners. The arena routes now require a loopback <code>Host</code>, a same-origin request and a per-process token.</li></ol>
+<p>All three are the kind of bug tests don&#x27;t catch, because the tests were written by the same model that wrote the code. A cheap executor is great. A cheap executor <em>without</em> a reviewer would have shipped a credential exfiltration path. (n=1 project. Take it as one data point, not a benchmark.)</p>
+<hr>
+<h2>What didn&#x27;t work</h2>
+<ul><li><b>Free tiers can&#x27;t run battles reliably yet.</b> I left a loop running overnight to battle free models on small tasks. The strong ones hit 429 after a single call. Three attempts in a row died on infrastructure (timeout, rate limit, a provider 400), and the loop stopped itself, as designed.</li><li><b>That failure made the arena better.</b> One model <em>did</em> answer, but its edit didn&#x27;t apply, and the repair call got rate-limited. The arena hadn&#x27;t kept its raw answer, so there was nothing to salvage. Now every contestant&#x27;s raw answer is stored. That&#x27;s the reason the salvage editor has something to prefill.</li><li><b>Visual, component-level salvage isn&#x27;t there.</b> In the last post I described picking a header from one run and a card from another. The panel today does per-answer salvage: edit one answer and re-judge it. Mixing components across finalists is still manual.</li><li><b>No timing numbers.</b> How long a real 5-track tournament takes is not measured yet.</li></ul>
+<hr>
+<h2>Try it</h2>
+<div class="term"><div class="term-bar"><span class="dot r"></span><span class="dot a"></span><span class="dot g"></span><span class="term-title">bash</span></div><pre class="term-body"><code>git clone https://github.com/carl0sfelipe/llms.surf &amp;&amp; cd llms.surf
+bash bin/spec-library.sh list
+bash bin/arena-orchestrate.sh --help</code></pre></div>
+<p>The docs to read are <code>docs/arena.md</code> (tournament file, tracks, panel security model), <code>docs/spec-library.md</code> (what the relay protects, and what it doesn&#x27;t) and <code>docs/composer.md</code>.</p>
+<p>Everything runs locally, with 85 test suites. Open source (AGPL-3.0 + MIT).</p>
+<p>If you run a tournament with your own local model as one of the tracks, I&#x27;d really like to see how it places against the free gateway models. That&#x27;s exactly the kind of evidence Auto Mode is built to learn from.</p>
+
+  <div class="doc-links">
+    <a class="btn btn-ghost" href="../../index.html">← front page</a>
+    <a class="btn btn-ghost" href="../../blog/">blog</a>
+    <a class="btn btn-ghost" href="../../readme.html">README</a>
+    <a class="btn btn-ghost" href="../../incidents.html">incidents/</a>
+  </div>
+</main>
+<footer class="footer">
+  <div class="wrap foot-grid">
+    <div class="foot-brand">
+      <a class="logo" href="../../index.html" aria-label="llms.surf — home">
+        <svg class="logo-mark" aria-hidden="true"><use href="#ls-mark"></use></svg>
+        <span class="logo-word">llms.surf</span>
+      </a>
+      <p class="foot-surf">Built in Saquarema, Brazil.</p>
+    </div>
+    <nav class="foot-links" aria-label="Project links">
+      <a href="../../llms.txt">llms.txt</a>
+      <a href="../../blog/">blog</a>
+      <a href="../../readme.html">README</a>
+      <a href="../../incidents.html">incidents/</a>
+      <a href="../../v4-plan.html">docs/v4-plan.md</a>
+      <a href="https://github.com/carl0sfelipe/llms.surf">github</a>
+    </nav>
+  </div>
+</footer>
+<script src="../../app.js" defer></script>
+</body>
+</html>
