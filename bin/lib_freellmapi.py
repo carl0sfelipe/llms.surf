@@ -99,6 +99,23 @@ class Gateway:
             raise GatewayError(f"unexpected payload on {path}")
         return payload, headers
 
+    def ping(self) -> bool:
+        """Unauthenticated health probe (GET /api/ping). Never raises."""
+        try:
+            with urllib.request.urlopen(self.base_url + "/api/ping", timeout=min(self.timeout_s, 3.0)) as resp:
+                return 200 <= resp.status < 300
+        except (urllib.error.URLError, TimeoutError, OSError):
+            return False
+
+    def catalog(self) -> list[dict[str, str]]:
+        """Every catalog model with its execution_status (ready | needsKey | exhausted)."""
+        payload, _ = self._request("/v1/models")
+        rows = []
+        for entry in payload.get("data", []):
+            if isinstance(entry, dict) and entry.get("id"):
+                rows.append({"id": str(entry["id"]), "status": str(entry.get("execution_status", "ready"))})
+        return sorted(rows, key=lambda row: (row["status"], row["id"]))
+
     def ready_models(self) -> list[str]:
         payload, _ = self._request("/v1/models?available=true")
         models = []
@@ -120,6 +137,40 @@ class Gateway:
         routed = next((v for k, v in headers.items() if k.lower() == ROUTED_HEADER.lower()), "")
         rerouted = bool(routed) and routed != model and not routed.endswith("/" + model)
         return ChatResult(model=model, text=text, routed_via=routed, latency_ms=latency_ms, rerouted=rerouted)
+
+
+def key_file_path() -> Path:
+    return Path(os.environ.get("FREELLMAPI_KEY_FILE") or DEFAULT_KEY_FILE)
+
+
+def gateway_status(base_url: str, allowlist_path: str | Path) -> dict[str, Any]:
+    """Read-only status for the panel. Never returns key material, only whether the file exists."""
+    status: dict[str, Any] = {
+        "base_url": base_url, "reachable": False, "key_file": False, "key_file_mode_ok": False,
+        "allowlisted": provider_allowed(allowlist_path), "counts": {}, "models": [], "error": "",
+    }
+    try:
+        gateway = Gateway(base_url, "")
+    except GatewayError as exc:
+        status["error"] = str(exc)
+        return status
+    status["reachable"] = gateway.ping()
+    key_path = key_file_path()
+    status["key_file"] = key_path.is_file()
+    if status["key_file"]:
+        status["key_file_mode_ok"] = (key_path.stat().st_mode & 0o077) == 0
+    if not (status["reachable"] and status["key_file"]):
+        return status
+    try:
+        gateway.key = read_key(key_path)
+        models = gateway.catalog()
+    except GatewayError as exc:
+        status["error"] = str(exc)
+        return status
+    status["models"] = models
+    for row in models:
+        status["counts"][row["status"]] = status["counts"].get(row["status"], 0) + 1
+    return status
 
 
 def main(argv: list[str]) -> int:

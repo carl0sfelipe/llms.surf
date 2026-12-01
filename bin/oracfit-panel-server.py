@@ -1521,6 +1521,18 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         self._json_response(200, {"ok": True, "incidents": items[:40],
                                   "total": len(items), "audit": incident_audit(self.oracfit_root)})
 
+    def _handle_gui_freellmapi(self) -> None:
+        """Read-only FreeLLMAPI gateway status. Provider keys live only in the gateway;
+        this endpoint reports whether the gateway key FILE exists, never its value."""
+        if str(BIN_DIR) not in sys.path:
+            sys.path.insert(0, str(BIN_DIR))
+        import lib_freellmapi  # noqa: PLC0415 — lazy: the panel must start without it
+        base_url = os.environ.get("FREELLMAPI_URL", lib_freellmapi.DEFAULT_BASE_URL)
+        allowlist = self.oracfit_root / "data" / "free-provider-allowlist.json"
+        status = lib_freellmapi.gateway_status(base_url, allowlist)
+        status["viewer_is_local"] = self.client_address[0] in ("127.0.0.1", "::1")
+        self._json_response(200, status)
+
     def _handle_gui_registry(self) -> None:
         root = self.oracfit_root
         models = []
@@ -1836,6 +1848,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/modes":
             self._handle_gui_modes()
+            return
+        if parsed.path == "/api/gui/freellmapi":
+            self._handle_gui_freellmapi()
             return
         super().do_GET()
 

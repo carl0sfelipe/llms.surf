@@ -21,6 +21,7 @@ const GUI_PAGES = [
     { href: "corte.html", label: "Corte público", id: "corte" },
     { href: "incidents.html", label: "Incidents", id: "incidents" },
     { href: "registry.html", label: "Modelos & uso", id: "registry" },
+    { href: "freellmapi.html", label: "Free models", id: "freellmapi" },
   ]},
 ];
 

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Oracfit — Free models</title>
+  <link rel="stylesheet" href="gui.css" />
+</head>
+<body class="gui" data-page="freellmapi">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <h2 class="page-title">Free models (FreeLLMAPI)</h2>
+    <p class="page-plain">The local FreeLLMAPI gateway pools free provider tiers. Blind battles run through it.
+      Your provider keys are stored <b>only inside FreeLLMAPI</b>, encrypted at rest. This panel never sees,
+      stores or sends them: it only reads whether the gateway is up and which models are ready.</p>
+    <div class="telemetry-strip" id="tiles"></div>
+    <section class="panel">
+      <div class="panel-header"><h3 class="panel-title">Setup checklist</h3></div>
+      <ol id="steps" class="steps-list"><li class="empty-note">Loading…</li></ol>
+      <p id="open-dashboard"></p>
+    </section>
+    <section class="panel">
+      <div class="panel-header"><h3 class="panel-title">Ready models</h3></div>
+      <div id="ready"><div class="empty-note">Loading…</div></div>
+    </section>
+    <section class="panel">
+      <div class="panel-header"><h3 class="panel-title">Need a provider key / exhausted</h3></div>
+      <div id="blocked"><div class="empty-note">Loading…</div></div>
+    </section>
+  </main>
+
+  <script src="gui.js"></script>
+  <script>
+  "use strict";
+
+  const DASHBOARD = "http://127.0.0.1:3001";
+
+  function step(done, text) {
+    const badge = done ? '<span class="badge-nominal">done</span>' : '<span class="badge-warning">to do</span>';
+    return `<li class="row">${badge}<span class="row-main">${text}</span></li>`;
+  }
+
+  function tile(label, value, ok) {
+    return `<div class="data-tile"><div class="data-tile-label">${esc(label)}</div>
+      <div class="data-tile-value ${ok ? "ok" : ""}">${esc(value)}</div></div>`;
+  }
+
+  function modelRow(m) {
+    const badge = m.status === "ready" ? "badge-nominal" : m.status === "exhausted" ? "badge-critical" : "badge-neutral";
+    return `<div class="row"><span class="${badge}">${esc(m.status)}</span>
+      <span class="row-main"><span class="mono">${esc(m.id)}</span></span></div>`;
+  }
+
+  async function load() {
+    let s;
+    try { s = await getJSON("/api/gui/freellmapi"); }
+    catch (err) { showError(document.getElementById("steps"), err); return; }
+    const counts = s.counts || {};
+    document.getElementById("tiles").innerHTML =
+      tile("Gateway", s.reachable ? "up" : "down", s.reachable) +
+      tile("Gateway key file", s.key_file ? (s.key_file_mode_ok ? "present" : "present, too open") : "missing", s.key_file && s.key_file_mode_ok) +
+      tile("Provider allowed (L5)", s.allowlisted ? "yes" : "no", s.allowlisted) +
+      tile("Ready models", counts.ready || 0, (counts.ready || 0) > 0);
+
+    document.getElementById("steps").innerHTML = [
+      step(s.reachable, `Gateway running on <span class="mono">${esc(s.base_url)}</span> (localhost only).`),
+      step((counts.ready || 0) > 0, "Add provider keys in the FreeLLMAPI dashboard → <b>Keys</b> page (one key per provider)."),
+      step(s.key_file && s.key_file_mode_ok, "Save the FreeLLMAPI unified key to <span class=\"mono\">~/.config/llms.surf/freellmapi.key</span> with mode 600 (from the terminal, never in a chat)."),
+      step(s.allowlisted, "Add <span class=\"mono\">\"freellmapi\"</span> to <span class=\"mono\">data/free-provider-allowlist.json</span> (human edit, law L5)."),
+    ].join("");
+
+    const open = document.getElementById("open-dashboard");
+    open.innerHTML = s.viewer_is_local
+      ? `<a class="btn primary" href="${DASHBOARD}" target="_blank" rel="noopener">Open FreeLLMAPI dashboard (Keys)</a>`
+      : '<span class="alert-banner">Keys can only be managed on the machine itself (the gateway listens on localhost). Open this page there.</span>';
+
+    if (s.error) {
+      document.getElementById("ready").innerHTML = `<div class="alert-banner">${esc(s.error)}</div>`;
+    }
+    const models = s.models || [];
+    const ready = models.filter((m) => m.status === "ready");
+    const blocked = models.filter((m) => m.status !== "ready");
+    if (!models.length) {
+      const why = !s.reachable ? "Gateway is down." : !s.key_file ? "Save the gateway key file to list models." : "No models reported.";
+      document.getElementById("ready").innerHTML = `<div class="empty-note">${esc(why)}</div>`;
+      document.getElementById("blocked").innerHTML = "";
+      return;
+    }
+    renderCapped(document.getElementById("ready"), ready, modelRow, 15);
+    renderCapped(document.getElementById("blocked"), blocked, modelRow, 10);
+    if (!ready.length) document.getElementById("ready").innerHTML =
+      '<div class="empty-note">No model is ready yet: add at least one provider key.</div>';
+  }
+
+  load();
+  setInterval(load, 15000);
+  </script>
+</body>
+</html>

@@ -7,19 +7,21 @@ no real provider, no internet. Run: bash tests/test-arena.sh
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bin"))
 
 import arena_battle as arena  # noqa: E402
 import lib_local_telemetry as telemetry  # noqa: E402
-from lib_freellmapi import Gateway, GatewayError, provider_allowed, require_loopback  # noqa: E402
+from lib_freellmapi import Gateway, GatewayError, gateway_status, provider_allowed, require_loopback  # noqa: E402
 from lib_spec_schema import validate_blueprint  # noqa: E402
 
 GOOD = "=== FILE: src/example.ts ===\nexport const newName = 1;\n=== END ==="
@@ -113,6 +115,34 @@ class ArenaTests(unittest.TestCase):
     def test_reroute_detection(self) -> None:
         self.assertFalse(self.gateway.chat("good-a", []).rerouted)
         self.assertTrue(self.gateway.chat("sneaky-d", []).rerouted)
+
+    def test_gateway_status_never_leaks_the_key(self) -> None:
+        key_file = Path(tempfile.mkdtemp()) / "freellmapi.key"
+        key_file.write_text("test-key\n")
+        key_file.chmod(0o600)
+        with mock.patch.dict(os.environ, {"FREELLMAPI_KEY_FILE": str(key_file)}):
+            status = gateway_status(self.gateway.base_url, ROOT / "data/free-provider-allowlist.json")
+        self.assertTrue(status["reachable"])
+        self.assertTrue(status["key_file"] and status["key_file_mode_ok"])
+        self.assertEqual(status["counts"]["ready"], len(SCRIPT))
+        self.assertEqual(status["counts"]["needsKey"], 1)
+        self.assertNotIn("test-key", json.dumps(status))
+
+    def test_gateway_status_flags_world_readable_key_and_missing_file(self) -> None:
+        key_file = Path(tempfile.mkdtemp()) / "freellmapi.key"
+        key_file.write_text("test-key\n")
+        key_file.chmod(0o644)
+        with mock.patch.dict(os.environ, {"FREELLMAPI_KEY_FILE": str(key_file)}):
+            self.assertFalse(gateway_status(self.gateway.base_url, ROOT / "x.json")["key_file_mode_ok"])
+        with mock.patch.dict(os.environ, {"FREELLMAPI_KEY_FILE": str(key_file) + ".missing"}):
+            status = gateway_status(self.gateway.base_url, ROOT / "x.json")
+        self.assertFalse(status["key_file"])
+        self.assertEqual(status["models"], [])
+
+    def test_gateway_status_refuses_remote_host(self) -> None:
+        status = gateway_status("http://example.com:3001", ROOT / "x.json")
+        self.assertIn("non-loopback", status["error"])
+        self.assertFalse(status["reachable"])
 
     def test_allowlist_gate(self) -> None:
         self.assertFalse(provider_allowed(ROOT / "data/free-provider-allowlist.json"))
