@@ -23,6 +23,7 @@ import argparse
 import difflib
 import hashlib
 import json
+import os
 import random
 import re
 import shutil
@@ -46,7 +47,6 @@ from lib_spec_schema import SpecBlueprint, SpecError, load_spec  # noqa: E402
 DEFAULT_ARENA_DIR = Path(".dispatch") / "arena"
 DEFAULT_ALLOWLIST = SCRIPT_DIR.parent / "data" / "free-provider-allowlist.json"
 COPY_IGNORE = shutil.ignore_patterns(".git", "node_modules", ".dispatch", "__pycache__")
-FILE_BLOCK = re.compile(r"^=== FILE: (.+?) ===\n(.*?)\n?=== END ===", re.DOTALL | re.MULTILINE)
 MAX_CONTESTANTS = 5
 MIN_CONTESTANTS = 2
 JUDGES = ("opus", "human")
@@ -81,17 +81,40 @@ class Battle:
 
 # ---------------------------------------------------------------- prompt / apply
 
+ANSWER_FORMAT = """Reply ONLY with edit blocks. Three kinds:
+
+1. Whole file (new or small files):
+=== FILE: <path> ===
+<full content>
+=== END ===
+
+2. Targeted edit (large files; SEARCH must match the current text exactly once):
+=== EDIT: <path> ===
+<<<<<<< SEARCH
+<exact current lines>
+=======
+<new lines>
+>>>>>>> REPLACE
+=== END ===
+(several SEARCH/REPLACE pairs may share one EDIT block)
+
+3. Rename (both paths must be allowed):
+=== RENAME: <old path> -> <new path> ===
+"""
+BLOCK = re.compile(r"^=== (FILE|EDIT): (.+?) ===\n(.*?)\n?=== END ===|^=== RENAME: (.+?) -> (.+?) ===$",
+                   re.DOTALL | re.MULTILINE)
+PAIR = re.compile(r"<<<<<<< SEARCH\n(.*?)\n?=======\n(.*?)\n?>>>>>>> REPLACE", re.DOTALL)
+
+
 def build_prompt(spec: SpecBlueprint, workdir: Path) -> list[dict[str, str]]:
-    parts = [f"Task class: {spec.task_class}", f"Interface: {spec.backend_contract.interface}"]
+    parts = [f"Task class: {spec.task_class}", f"Task: {spec.backend_contract.interface}"]
     parts += [f"Constraint: {c}" for c in spec.constraints]
     for rel in spec.backend_contract.files:
         current = workdir / rel
-        text = current.read_text(encoding="utf-8") if current.is_file() else ""
-        parts.append(f"=== CURRENT: {rel} ===\n{text}\n=== END ===")
-    parts.append("Reply ONLY with the full new content of each file you change, as:\n"
-                 "=== FILE: <path> ===\n<content>\n=== END ===\n"
-                 f"Allowed paths: {', '.join(spec.backend_contract.files)}")
-    return [{"role": "system", "content": "You edit code. Output only file blocks."},
+        if current.is_file():
+            parts.append(f"=== CURRENT: {rel} ===\n{current.read_text(encoding='utf-8')}\n=== END ===")
+    parts.append(ANSWER_FORMAT + f"Allowed paths: {', '.join(spec.backend_contract.files)}")
+    return [{"role": "system", "content": "You edit code. Output only edit blocks."},
             {"role": "user", "content": "\n\n".join(parts)}]
 
 
@@ -102,21 +125,91 @@ def safe_rel(path: str, allowed: tuple[str, ...]) -> str | None:
     return rel
 
 
+def apply_edit(text: str, body: str) -> tuple[str, str]:
+    pairs = PAIR.findall(body)
+    if not pairs:
+        return text, "edit_without_search_replace"
+    for search, replace in pairs:
+        count = text.count(search)
+        if count != 1:
+            return text, f"search_matched_{count}_times"
+        text = text.replace(search, replace, 1)
+    return text, ""
+
+
+def apply_block(match: re.Match[str], spec: SpecBlueprint, target: Path, touched: set[str]) -> str:
+    allowed = spec.backend_contract.files
+    if match.group(4):
+        old, new = safe_rel(match.group(4), allowed), safe_rel(match.group(5), allowed)
+        if old is None or new is None or not (target / old).is_file():
+            return f"rename_not_allowed:{match.group(4).strip()[:60]}"
+        (target / new).parent.mkdir(parents=True, exist_ok=True)
+        (target / old).rename(target / new)
+        touched.update({old, new})
+        return ""
+    kind, rel = match.group(1), safe_rel(match.group(2), allowed)
+    if rel is None:
+        return f"path_not_allowed:{match.group(2).strip()[:80]}"
+    path = target / rel
+    if kind == "FILE":
+        content = match.group(3)
+        new_text = content if content.endswith("\n") else content + "\n"
+    else:
+        if not path.is_file():
+            return f"edit_missing_file:{rel}"
+        new_text, error = apply_edit(path.read_text(encoding="utf-8"), match.group(3))
+        if error:
+            return f"{error}:{rel}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(new_text, encoding="utf-8")
+    touched.add(rel)
+    return ""
+
+
+def render_diff(base: Path, target: Path, touched: set[str]) -> str:
+    lines: list[str] = []
+    for rel in sorted(touched):
+        before = (base / rel).read_text(encoding="utf-8").splitlines(True) if (base / rel).is_file() else []
+        after = (target / rel).read_text(encoding="utf-8").splitlines(True) if (target / rel).is_file() else []
+        lines.extend(difflib.unified_diff(before, after, f"a/{rel}", f"b/{rel}"))
+    return "".join(lines)
+
+
 def apply_answer(text: str, spec: SpecBlueprint, base: Path, target: Path) -> tuple[str, str]:
-    """Write file blocks into target. Returns (unified diff, error reason)."""
-    diffs: list[str] = []
-    for raw_path, content in FILE_BLOCK.findall(text):
-        rel = safe_rel(raw_path, spec.backend_contract.files)
-        if rel is None:
-            return "", f"path_not_allowed:{raw_path.strip()[:80]}"
-        before = (base / rel).read_text(encoding="utf-8") if (base / rel).is_file() else ""
-        after = content if content.endswith("\n") else content + "\n"
-        (target / rel).parent.mkdir(parents=True, exist_ok=True)
-        (target / rel).write_text(after, encoding="utf-8")
-        diffs.extend(difflib.unified_diff(before.splitlines(True), after.splitlines(True), f"a/{rel}", f"b/{rel}"))
-    if not diffs:
-        return "", "no_file_blocks"
-    return "".join(diffs), ""
+    """Apply edit blocks in order onto target. Returns (unified diff, error reason)."""
+    touched: set[str] = set()
+    for match in BLOCK.finditer(text):
+        error = apply_block(match, spec, target, touched)
+        if error:
+            return "", error
+    diff = render_diff(base, target, touched)
+    return (diff, "") if diff else ("", "no_file_blocks")
+
+
+def find_node_modules(workdir: Path) -> list[Path]:
+    """Top-level node_modules dirs (never descends into one, nor into .git)."""
+    found: list[Path] = []
+    for root, dirs, _files in os.walk(workdir):
+        if "node_modules" in dirs:
+            found.append(Path(root) / "node_modules")
+        dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", ".dispatch")]
+    return found
+
+
+def make_copy(workdir: Path, dest: Path, hidden_dir: Path | None = None) -> Path:
+    """Copy the workdir (without heavy dirs) and link node_modules back. Hidden files come later."""
+    shutil.copytree(workdir, dest, ignore=COPY_IGNORE)
+    for modules in find_node_modules(workdir):
+        link = dest / modules.relative_to(workdir)
+        if not link.exists():
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(modules, target_is_directory=True)
+    return dest
+
+
+def overlay_hidden(hidden_dir: Path | None, dest: Path) -> None:
+    if hidden_dir is not None and hidden_dir.is_dir():
+        shutil.copytree(hidden_dir, dest, dirs_exist_ok=True)
 
 
 def run_oracle(command: str, cwd: Path, timeout_s: float) -> tuple[bool, str]:
@@ -138,7 +231,7 @@ def blind_labels(models: list[str], seed: str) -> list[tuple[str, str]]:
 
 
 def judge_contestant(label: str, model: str, answer: ChatResult | GatewayError, spec: SpecBlueprint,
-                     workdir: Path, oracle_timeout_s: float) -> Contestant:
+                     workdir: Path, oracle_timeout_s: float, hidden_dir: Path | None = None) -> Contestant:
     entrant = Contestant(label=label, model=model)
     if isinstance(answer, GatewayError):
         entrant.discarded, entrant.reason = True, f"gateway_error:{answer}"
@@ -148,12 +241,12 @@ def judge_contestant(label: str, model: str, answer: ChatResult | GatewayError, 
         entrant.discarded, entrant.reason = True, f"rerouted_to:{answer.routed_via}"
         return entrant
     with tempfile.TemporaryDirectory() as tmp:
-        copy = Path(tmp) / "work"
-        shutil.copytree(workdir, copy, ignore=COPY_IGNORE)
+        copy = make_copy(workdir, Path(tmp) / "work", hidden_dir)
         entrant.diff, error = apply_answer(answer.text, spec, workdir, copy)
         if error:
             entrant.reason = error
             return entrant
+        overlay_hidden(hidden_dir, copy)
         entrant.oracle_pass, entrant.oracle_tail = run_oracle(spec.oracle.command, copy, oracle_timeout_s)
     entrant.reason = "oracle_pass" if entrant.oracle_pass else "oracle_fail"
     return entrant
@@ -230,18 +323,40 @@ def load_battle(battle_id: str, arena_dir: Path) -> Battle:
 
 # ---------------------------------------------------------------- commands
 
-def run_battle(spec: SpecBlueprint, workdir: Path, models: list[str], gateway: Gateway, battle_id: str,
-               arena_dir: Path, telemetry_dir: str | None, oracle_timeout_s: float = 120.0) -> Battle:
-    if not MIN_CONTESTANTS <= len(set(models)) <= MAX_CONTESTANTS:
-        raise BattleError(f"need {MIN_CONTESTANTS}-{MAX_CONTESTANTS} distinct models, got {len(set(models))}")
+def oracle_passes_on(spec: SpecBlueprint, workdir: Path, hidden_dir: Path | None, timeout_s: float,
+                     mutate: str = "") -> bool:
+    """Run the oracle on a fresh copy; `mutate=empty` truncates every contract file first (cheat probe)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = make_copy(workdir, Path(tmp) / "work", hidden_dir)
+        if mutate == "empty":
+            for rel in spec.backend_contract.files:
+                if (copy / rel).is_file():
+                    (copy / rel).write_text("", encoding="utf-8")
+        overlay_hidden(hidden_dir, copy)
+        return run_oracle(spec.oracle.command, copy, timeout_s)[0]
+
+
+def check_oracle_strength(spec: SpecBlueprint, workdir: Path, hidden_dir: Path | None, timeout_s: float) -> None:
+    """Probes before any model call: the oracle must reject the untouched tree and an emptied contract."""
     if not spec.oracle.command:
         raise BattleError("spec has no oracle command: a battle cannot be judged")
-    if run_oracle(spec.oracle.command, workdir, oracle_timeout_s)[0]:
-        raise BattleError("oracle already passes on the untouched workdir: the battle measures nothing")
+    if oracle_passes_on(spec, workdir, hidden_dir, timeout_s):
+        raise BattleError("weak oracle: passes on the untouched workdir (the battle measures nothing)")
+    if spec.backend_contract.files and oracle_passes_on(spec, workdir, hidden_dir, timeout_s, mutate="empty"):
+        raise BattleError("weak oracle: passes when every contract file is emptied")
+
+
+def run_battle(spec: SpecBlueprint, workdir: Path, models: list[str], gateway: Gateway, battle_id: str,
+               arena_dir: Path, telemetry_dir: str | None, oracle_timeout_s: float = 120.0,
+               hidden_dir: Path | None = None) -> Battle:
+    if not MIN_CONTESTANTS <= len(set(models)) <= MAX_CONTESTANTS:
+        raise BattleError(f"need {MIN_CONTESTANTS}-{MAX_CONTESTANTS} distinct models, got {len(set(models))}")
+    check_oracle_strength(spec, workdir, hidden_dir, oracle_timeout_s)
     answers = collect_answers(gateway, sorted(set(models)), build_prompt(spec, workdir))
     battle = Battle(battle_id=battle_id, spec_id=spec.id, task_class=spec.task_class, status="running")
     for label, model in blind_labels(list(answers), battle_id):
-        battle.contestants.append(judge_contestant(label, model, answers[model], spec, workdir, oracle_timeout_s))
+        battle.contestants.append(judge_contestant(label, model, answers[model], spec, workdir,
+                                                   oracle_timeout_s, hidden_dir))
     settle(battle)
     record_battle(battle, telemetry_dir)
     save_battle(battle, arena_dir)
@@ -299,8 +414,9 @@ def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
     gateway = Gateway(args.base_url, read_key())
     models = [m.strip() for m in args.models.split(",") if m.strip()] or gateway.ready_models()[:args.count]
     battle_id = args.battle_id or new_battle_id(spec, models)
+    hidden = (Path(args.spec).resolve().parent / spec.oracle.hidden_dir) if spec.oracle.hidden_dir else None
     battle = run_battle(spec, Path(args.workdir).resolve(), models, gateway, battle_id,
-                        Path(args.arena_dir), args.telemetry_dir, args.oracle_timeout)
+                        Path(args.arena_dir), args.telemetry_dir, args.oracle_timeout, hidden)
     return {"event": "arena_battle", **blind_view(battle)}
 
 

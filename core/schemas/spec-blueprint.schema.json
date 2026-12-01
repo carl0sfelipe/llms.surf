@@ -20,7 +20,8 @@
       "type": "object",
       "properties": {
         "command": {"type": "string"},
-        "kind": {"type": "string"}
+        "kind": {"type": "string"},
+        "hidden_dir": {"type": "string", "description": "Held-out oracle files, overlaid on the contestant copy at judge time; never shown in the prompt. Relative to the spec file."}
       }
     },
     "hardware_budget": {

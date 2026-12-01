@@ -36,6 +36,7 @@ class BackendContract:
 class Oracle:
     command: str = ""
     kind: str = "shell"
+    hidden_dir: str = ""
 
 
 @dataclass(frozen=True)
@@ -121,7 +122,8 @@ def validate_blueprint(data: dict[str, Any], source_path: str = "") -> SpecBluep
             interface=str(contract.get("interface", "")),
         ),
         constraints=_str_tuple(data.get("constraints"), "constraints"),
-        oracle=Oracle(command=str(oracle.get("command", "")), kind=str(oracle.get("kind", "shell"))),
+        oracle=Oracle(command=str(oracle.get("command", "")), kind=str(oracle.get("kind", "shell")),
+                      hidden_dir=str(oracle.get("hidden_dir", "") or "")),
         hardware_budget=HardwareBudget(
             vram_gb=_number(budget.get("vram_gb"), "hardware_budget.vram_gb", 24.0),
             ram_gb=_number(budget.get("ram_gb"), "hardware_budget.ram_gb", 24.0),

@@ -25,6 +25,12 @@ from lib_spec_schema import validate_blueprint  # noqa: E402
 GOOD = "=== FILE: src/example.ts ===\nexport const newName = 1;\n=== END ==="
 BAD = "=== FILE: src/example.ts ===\nexport const oldName = 2;\n=== END ==="
 ESCAPE = "=== FILE: ../evil.sh ===\nrm -rf /\n=== END ==="
+EDIT = ("=== EDIT: src/example.ts ===\n<<<<<<< SEARCH\nexport const oldName = 1;\n=======\n"
+        "export const newName = 1;\n>>>>>>> REPLACE\n=== END ===")
+FUZZY = ("=== EDIT: src/example.ts ===\n<<<<<<< SEARCH\nconst missing = 0;\n=======\n"
+         "export const newName = 1;\n>>>>>>> REPLACE\n=== END ===")
+RENAME = ("=== RENAME: src/example.ts -> src/renamed.ts ===\n"
+          "=== EDIT: src/renamed.ts ===\n<<<<<<< SEARCH\noldName\n=======\nnewName\n>>>>>>> REPLACE\n=== END ===")
 
 # model -> (reply text, X-Routed-Via header value)
 SCRIPT: dict[str, tuple[str, str]] = {
@@ -33,6 +39,9 @@ SCRIPT: dict[str, tuple[str, str]] = {
     "bad-c": (BAD, "bad-c"),
     "sneaky-d": (GOOD, "other/frontier-x"),
     "escape-e": (ESCAPE, "escape-e"),
+    "edit-f": (EDIT, "edit-f"),
+    "fuzzy-g": (FUZZY, "fuzzy-g"),
+    "rename-h": (RENAME, "rename-h"),
 }
 
 
@@ -170,6 +179,58 @@ class ArenaTests(unittest.TestCase):
         (self.workdir / "src/example.ts").write_text("export const newName = 1;\n")
         with self.assertRaises(arena.BattleError):
             self.battle(["good-a", "bad-c"])
+
+    def test_search_replace_edit_wins(self) -> None:
+        battle = self.battle(["edit-f", "bad-c"], "e1")
+        winner = next(c for c in battle.contestants if c.label == battle.winner_label)
+        self.assertEqual(winner.model, "edit-f")
+        self.assertIn("+export const newName = 1;", winner.diff)
+
+    def test_search_that_does_not_match_fails_cleanly(self) -> None:
+        battle = self.battle(["fuzzy-g", "bad-c"], "e2")
+        fuzzy = next(c for c in battle.contestants if c.model == "fuzzy-g")
+        self.assertTrue(fuzzy.reason.startswith("search_matched_0_times"))
+        self.assertFalse(fuzzy.oracle_pass)
+
+    def test_rename_then_edit(self) -> None:
+        spec = validate_blueprint({
+            "id": "rename-file", "task_class": "MECANICO_TRANSFORM",
+            "backend_contract": {"files": ["src/example.ts", "src/renamed.ts"]},
+            "oracle": {"command": "test ! -e src/example.ts && grep -q newName src/renamed.ts"}})
+        battle = arena.run_battle(spec, self.workdir, ["rename-h", "bad-c"], self.gateway, "e3",
+                                  self.arena_dir, self.tel, 10)
+        winner = next(c for c in battle.contestants if c.label == battle.winner_label)
+        self.assertEqual(winner.model, "rename-h")
+
+    def test_hidden_oracle_files_are_overlaid_but_never_prompted(self) -> None:
+        hidden = Path(tempfile.mkdtemp())
+        (hidden / "hidden_check.sh").write_text("grep -q 'newName = 1' src/example.ts\n")
+        spec = validate_blueprint({
+            "id": "hidden", "task_class": "MECANICO_TRANSFORM",
+            "backend_contract": {"files": ["src/example.ts"]},
+            "oracle": {"command": "bash hidden_check.sh"}})
+        prompt = json.dumps(arena.build_prompt(spec, self.workdir))
+        self.assertNotIn("hidden_check", prompt)
+        battle = arena.run_battle(spec, self.workdir, ["good-a", "bad-c"], self.gateway, "h1",
+                                  self.arena_dir, self.tel, 10, hidden)
+        self.assertEqual(battle.status, "decided")
+        self.assertFalse((self.workdir / "hidden_check.sh").exists())
+
+    def test_weak_oracle_that_accepts_emptied_files_is_refused(self) -> None:
+        spec = validate_blueprint({
+            "id": "weak", "task_class": "MECANICO_TRANSFORM",
+            "backend_contract": {"files": ["src/example.ts"]},
+            "oracle": {"command": "! grep -q oldName src/example.ts"}})
+        with self.assertRaisesRegex(arena.BattleError, "emptied"):
+            arena.run_battle(spec, self.workdir, ["good-a", "bad-c"], self.gateway, "w1",
+                             self.arena_dir, self.tel, 10)
+
+    def test_node_modules_is_linked_not_copied(self) -> None:
+        (self.workdir / "node_modules" / "dep").mkdir(parents=True)
+        (self.workdir / "node_modules" / "dep" / "index.js").write_text("x")
+        dest = arena.make_copy(self.workdir, Path(tempfile.mkdtemp()) / "c")
+        self.assertTrue((dest / "node_modules").is_symlink())
+        self.assertTrue((dest / "node_modules" / "dep" / "index.js").is_file())
 
     def test_contestant_count_bounds(self) -> None:
         with self.assertRaises(arena.BattleError):
