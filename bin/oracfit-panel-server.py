@@ -71,10 +71,15 @@ ARENA (Milestone 4, docs/arena.md) — tournaments from bin/arena_orchestrator.p
   /api/gui/arena/token      (GET)  per-process random token; local viewers only
   /api/gui/arena/<id>       (GET)  blind view (no model names until decided); local only
   /api/gui/arena/<id>/pick  (POST) {label, by}; the only two writes, allowed ONLY
-  /api/gui/arena/<id>/salvage (POST {label, by, answer} when the viewer is local AND
-       Origin/Referer is same-origin AND X-Arena-Token matches the per-process token.
-       Nothing from the request is executed: the answer text goes through the same
-       apply/oracle path as the CLI (path-checked edit blocks + the spec oracle).
+  /api/gui/arena/<id>/salvage (POST {label, by, answer}
+  /api/gui/arena/<id>/atoms (GET)  atomic salvage slot board (blind); local only
+  /api/gui/arena/<id>/compose        (POST {choices, by})  judge one atom composition
+  /api/gui/arena/<id>/auto-salvage   (POST {budget})       judge the best compositions
+  /api/gui/arena/<id>/compose-accept (POST {composite, by}) decide with an eligible one
+       Every write is allowed ONLY when the viewer is local AND the Host is a loopback
+       name AND Origin/Referer is same-origin AND X-Arena-Token matches the per-process
+       token. Nothing from the request is executed: answers and compositions go through
+       the same apply/oracle path as the CLI (path-checked edit blocks + the spec oracle).
 """
 from __future__ import annotations
 
@@ -631,6 +636,10 @@ ARENA_BODY_MAX = 256 * 1024
 ARENA_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 ARENA_LABEL_RE = re.compile(r"^[A-Z]$")
 ARENA_JUDGES = ("opus", "human")
+ARENA_WRITE_ACTIONS = ("pick", "salvage", "compose", "auto-salvage", "compose-accept")
+ARENA_COMPOSITE_RE = re.compile(r"^K\d{1,3}$")
+ARENA_MAX_CHOICES = 500
+ARENA_PANEL_AUTO_BUDGET = 8  # oracle runs one panel click may spend
 ARENA_LOOPBACK = ("127.0.0.1", "::1")
 VISION_TIMEOUT_S = 60
 VISION_MAX_TOKENS = 300
@@ -1653,6 +1662,31 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         view = lib.reveal_view(t) if t.status == "decided" else lib.blind_view(t)
         self._json_response(200, {"ok": True, "viewer_is_local": True, "tournament": view})
 
+    def _handle_gui_arena_atoms(self, tournament_id: str) -> None:
+        if not viewer_is_local(self.client_address[0]) or not host_is_loopback(self.headers):
+            self._arena_refuse("arena views are local-only")
+            return
+        if not ARENA_ID_RE.match(tournament_id):
+            self._json_response(400, {"ok": False, "error": "bad tournament id"})
+            return
+        try:
+            lib, t = self._arena_load(tournament_id)
+            board = lib.atomic_view(t)
+        except (RuntimeError, ValueError, OSError) as exc:
+            self._json_response(409, {"ok": False, "error": str(exc)})
+            return
+        self._json_response(200, {"ok": True, "atoms": board})
+
+    @staticmethod
+    def _arena_choices(body: dict) -> dict | None:
+        choices = body.get("choices")
+        if not isinstance(choices, dict) or len(choices) > ARENA_MAX_CHOICES:
+            return None
+        if not all(isinstance(k, str) and isinstance(v, str) and len(k) <= 600 and len(v) <= 120
+                   for k, v in choices.items()):
+            return None
+        return choices
+
     def _handle_gui_arena_write(self, tournament_id: str, action: str) -> None:
         """pick | salvage. Gate order: local viewer, same-origin, token; only then is the
         body read. Nothing from the request is executed: the answer text goes through
@@ -1667,6 +1701,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         body = self._read_json_body(ARENA_BODY_MAX)
         if body is None:
+            return
+        if action in ("compose", "auto-salvage", "compose-accept"):
+            self._handle_gui_arena_atomic_write(tournament_id, action, body)
             return
         label, by = body.get("label"), body.get("by")
         if not isinstance(label, str) or not ARENA_LABEL_RE.match(label):
@@ -1689,6 +1726,41 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self._json_response(409, {"ok": False, "error": str(exc)})
             return
         self._json_response(200, {"ok": True, "tournament": lib.reveal_view(t)})
+
+    def _handle_gui_arena_atomic_write(self, tournament_id: str, action: str, body: dict) -> None:
+        """compose | auto-salvage | compose-accept, after the same gate as pick/salvage."""
+        by = body.get("by", "human")
+        if by not in ARENA_JUDGES:
+            self._json_response(400, {"ok": False, "error": "by must be 'human' or 'opus'"})
+            return
+        choices = self._arena_choices(body) if action == "compose" else None
+        if action == "compose" and choices is None:
+            self._json_response(400, {"ok": False, "error": "choices must be an object {slot_id: alt_id}"})
+            return
+        composite = body.get("composite")
+        if action == "compose-accept" and not (isinstance(composite, str) and ARENA_COMPOSITE_RE.match(composite)):
+            self._json_response(400, {"ok": False, "error": "composite must look like K1"})
+            return
+        budget = body.get("budget", ARENA_PANEL_AUTO_BUDGET)
+        if action == "auto-salvage" and not (isinstance(budget, int) and 1 <= budget <= ARENA_PANEL_AUTO_BUDGET):
+            self._json_response(400, {"ok": False, "error": f"budget must be 1-{ARENA_PANEL_AUTO_BUDGET}"})
+            return
+        extra: dict = {}
+        try:
+            lib, t = self._arena_load(tournament_id)
+            if action == "compose":
+                t, record = lib.compose(t, choices, by, self._arena_dir())
+                extra["composite"] = record["composite_id"]
+            elif action == "auto-salvage":
+                t, judged = lib.auto_salvage(t, self._arena_dir(), budget)
+                extra["judged"] = [c["composite_id"] for c in judged]
+            else:
+                t = lib.accept_composite(t, composite, by, self._arena_dir(), self._arena_telemetry_dir())
+        except (RuntimeError, ValueError, OSError) as exc:
+            self._json_response(409, {"ok": False, "error": str(exc)})
+            return
+        view = lib.reveal_view(t) if t.status == "decided" else lib.blind_view(t)
+        self._json_response(200, {"ok": True, "tournament": view, **extra})
 
     def _handle_gui_registry(self) -> None:
         root = self.oracfit_root
@@ -2015,6 +2087,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/gui/arena/token":
             self._handle_gui_arena_token()
             return
+        if parsed.path.startswith("/api/gui/arena/") and parsed.path.endswith("/atoms"):
+            self._handle_gui_arena_atoms(unquote(parsed.path[len("/api/gui/arena/"):-len("/atoms")]))
+            return
         if parsed.path.startswith("/api/gui/arena/"):
             self._handle_gui_arena_detail(unquote(parsed.path[len("/api/gui/arena/"):]))
             return
@@ -2033,7 +2108,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         arena_parts = parsed.path.split("/")
         if len(arena_parts) == 6 and arena_parts[:4] == ["", "api", "gui", "arena"] \
-                and arena_parts[5] in ("pick", "salvage"):
+                and arena_parts[5] in ARENA_WRITE_ACTIONS:
             self._handle_gui_arena_write(unquote(arena_parts[4]), arena_parts[5])
             return
         if parsed.path not in ("/api/message", "/api/ring-score", "/api/dispatch",

@@ -205,6 +205,66 @@ settles `decided` or `salvage`; a `needs_pick` tournament writes nothing until
   in `salvage` refuses the command.
 - A late answer is never salvaged: the deadline is the rule, not a preference.
 
+## Atomic salvage (`bin/lib_atomic_salvage.py`)
+
+When nobody wins, each answer often still holds good pieces: one function
+right, one broken SEARCH block that sank everything else, a whole-file rewrite
+with the right header and the wrong footer. Atomic salvage recombines those
+pieces across answers and judges each combination exactly like an answer.
+
+**Atoms.** Every donor answer (on time, not discarded) is applied
+**tolerantly** onto an in-memory copy of the locked base. A block, or a single
+SEARCH/REPLACE pair, that does not apply is skipped and reported, and the rest
+still counts. The result is diffed against the base:
+
+| atom | what it is |
+|---|---|
+| `hunk` | a change to lines `[start, end)` of a base file; changes at most `MERGE_GAP` (2) equal lines apart stay one hunk |
+| `file` | a whole new file (the path did not exist in the base) |
+| `rename` | `old -> new`, carrying the new file's full content |
+
+A whole-file answer yields hunks too, so its header and its footer can be
+taken separately. Paths outside `backend_contract.files` never become atoms,
+and a discarded answer (path toucher) never donates.
+
+**Slots.** Atoms that overlap (same path, touching line ranges, or any
+whole-path atom) are joined into one slot; slots never overlap each other.
+Each slot offers its **alternatives** (one per distinct donor version, and
+donors with identical atoms share one, e.g. `A=C`) plus `base`. Choosing one
+alternative per slot therefore always gives a conflict-free composition.
+Slot ids are `<path>:<start>-<end>` or `<path>:file`.
+
+**Judging.** A composition is rendered as an ordinary answer (`RENAME` blocks,
+then whole `FILE` blocks) and goes through the same path: lock re-verified
+(drift → `ContractDrift`), path checks, the spec oracle on a fresh copy with
+the hidden overlay, then the read-only critic. Each judged composition is
+stored on the tournament as `K1`, `K2`, … with its choices, donors, diff,
+oracle and critic results, and `eligible`.
+
+**Auto salvage** (`auto-salvage ID [--budget N] [--keep-going]`, budget 1–50,
+default 8 oracle runs) tries compositions in a fixed, deterministic order and
+stops at the first eligible one:
+
+1. `self:<L>`: each donor's own atoms (drops only the blocks that did not apply);
+2. `majority`: every slot takes its most-shared alternative;
+3. `fill:<P>+<Q>`: P's atoms, with Q filling the slots P left alone;
+4. `drop:<L>@<slot>`: a donor's own atoms minus one slot.
+
+A composition whose diff already lost (an entrant's or an earlier
+composition's) is skipped without an oracle run.
+
+**Human composition** (`compose ID --choose SLOT=ALT … --by human|opus`, or
+`--choices-file` with a JSON object): a slot left out keeps the base; the
+untouched base is refused; the same choices twice return the stored result
+without a second oracle run. `atoms ID` prints the blind slot board.
+
+**Nothing is decided automatically.** A passing composition is a proposal.
+`compose-accept ID K<n> --by human|opus` re-verifies the lock and decides the
+tournament (`winner_label = K<n>`, `salvaged = true`). Every donor then gets
+one telemetry row `<id>-<label>-atomic-K<n>` with `salvage_pick = true` and
+`oracle_pass = false`: its own answer failed, its atoms helped, and Auto Mode
+counts a salvage pick as half a win.
+
 ## HITL salvage UI (`panel/arena.html`)
 
 Same shell and look as `hitl.html` (`gui.css`, `gui.js` nav entry **Arena**
@@ -219,6 +279,12 @@ Enter/Space on buttons, `aria-live` status line for every result).
   button per eligible card when `needs_pick`; when `salvage`, a textarea
   **prefilled with the raw answer**, a judge select (`human`/`opus`) and a
   **Re-judge** button; the last attempt's oracle tail under the card.
+- **Atomic salvage** (when `salvage`): the skipped blocks per donor, then one
+  card per slot with its alternatives **side by side** (radio + colored diff
+  preview, the most-shared one preselected, `base` last), a **Judge this
+  composition** button, a **Try combinations** button (auto-salvage, at most 8
+  oracle runs per click) and every composition judged so far with an
+  **Accept** button on the eligible ones.
 - Model names appear only once the tournament is `decided`.
 
 ## The panel's security model
@@ -267,7 +333,7 @@ exactly as for every other `/api/gui/*` route.
 
 ## Tests
 
-`bash tests/test-arena-orchestrator.sh` — 30 deterministic tests, temp dirs,
+`bash tests/test-arena-orchestrator.sh` — 32 + 22 deterministic tests, temp dirs,
 the `tests/test_arena.py` fake gateway on `127.0.0.1` (no real provider, no
 network). Covers: the YAML subset, open refusals, lock + drift (contract
 file, hidden file, spec file) with recovery, discarded path-touching answers,
@@ -280,6 +346,12 @@ incident in the isolated `INCIDENTS_DIR`, and the real `incidents/` is
 untouched), the gateway track through `arena_battle`, the CLI's JSON and exit
 codes, and the panel routes on a handler built without a socket (403 for
 non-local, cross-origin and missing token; 200 for a valid pick and salvage).
+`tests/test_atomic_salvage.py` (22) covers tolerant extraction, whole-file
+answers split into hunks, hunk merging, renames and new files, disallowed paths,
+slot grouping and shared alternatives, composition rendering, refused choices,
+deterministic candidates, auto-salvage finding a composition no answer wrote,
+accept + donor telemetry, manual compose and dedupe, drift refusal, path
+touchers never donating, and the atomic panel routes (403/400/200/409).
 
 ## What is not done
 
@@ -299,3 +371,12 @@ non-local, cross-origin and missing token; 200 for a valid pick and salvage).
 - **Panel writes run the oracle in-process**, in the request thread, under the
   tournament's `oracle_timeout`; a slow oracle holds that request.
 - `--by opus` is attribution only; no model is asked to pick.
+- **Atomic salvage is text-level, not semantic.** Atoms are line hunks; it
+  does not know that two hunks in different slots depend on each other (a
+  function and its only caller). The oracle catches a broken combination; it
+  does not pick the minimal one. `majority` can carry atoms the fix did not
+  need, so review the diff before accepting.
+- **No auto-accept.** Even a single eligible composition waits for a human
+  or `--by opus`.
+- **Only the judged text donates.** For a repaired gateway answer that is the
+  repair; the first attempt is not mined.
