@@ -44,7 +44,9 @@ def norm(data):
     return json.dumps(data, sort_keys=True, indent=1, default=str)
 
 files = sorted(glob.glob(os.path.join(repo, "core", "modes", "*.yaml")))
-files += sorted(glob.glob(os.path.join(repo, "examples", "*.yaml")))
+# spec-blueprint-*.yaml are spec examples (core/schemas/spec-blueprint.schema.json), not modes
+files += sorted(p for p in glob.glob(os.path.join(repo, "examples", "*.yaml"))
+                if not os.path.basename(p).startswith("spec-blueprint-"))
 bad = []
 for path in files:
     text = open(path, encoding="utf-8").read()
