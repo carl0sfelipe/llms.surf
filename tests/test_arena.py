@@ -254,6 +254,8 @@ class ArenaTests(unittest.TestCase):
         fuzzy = next(c for c in battle.contestants if c.model == "fuzzy-g")
         self.assertTrue(fuzzy.reason.startswith("search_matched_0_times"))
         self.assertFalse(fuzzy.oracle_pass)
+        # the raw text survives so the answer can be salvaged by hand
+        self.assertIn("SEARCH", fuzzy.answer)
 
     def test_rename_then_edit(self) -> None:
         spec = validate_blueprint({

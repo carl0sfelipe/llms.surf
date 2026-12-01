@@ -57,6 +57,9 @@ class BattleError(RuntimeError):
     """Typed battle failure: bad input, gate refusal, unknown battle."""
 
 
+ANSWER_KEEP_CHARS = 60000
+
+
 @dataclass
 class Contestant:
     label: str
@@ -67,6 +70,7 @@ class Contestant:
     latency_ms: int = 0
     diff: str = ""
     oracle_tail: str = ""
+    answer: str = ""  # raw model text, kept so a failed answer can be salvaged by hand
 
 
 @dataclass
@@ -315,6 +319,7 @@ def judge_contestant(label: str, model: str, answer: ChatResult | GatewayError, 
         entrant.discarded, entrant.reason = True, f"gateway_error:{answer}"[:300]
         return entrant
     entrant.latency_ms = answer.latency_ms
+    entrant.answer = answer.text[:ANSWER_KEEP_CHARS]
     if answer.rerouted:
         entrant.discarded, entrant.reason = True, f"rerouted_to:{answer.routed_via}"
         return entrant
@@ -327,6 +332,7 @@ def judge_contestant(label: str, model: str, answer: ChatResult | GatewayError, 
         entrant.reason = f"{error};repair_unavailable"
         return entrant
     entrant.latency_ms += retry.latency_ms
+    entrant.answer = (entrant.answer + "\n\n=== REPAIR ===\n" + retry.text)[:ANSWER_KEEP_CHARS]
     second = apply_and_judge(entrant, retry.text, spec, workdir, oracle_timeout_s, hidden_dir)
     entrant.reason = f"repaired:{entrant.reason}" if not second else f"{error};repair_failed:{second}"
     return entrant
