@@ -78,6 +78,7 @@ class Battle:
     contestants: list[Contestant] = field(default_factory=list)
     winner_label: str = ""
     picked_by: str = ""
+    source: str = "freellmapi"
 
 
 # ---------------------------------------------------------------- prompt / apply
@@ -350,7 +351,7 @@ def to_record(battle: Battle, entrant: Contestant, picked: bool) -> RunRecord:
     won = entrant.label == battle.winner_label
     return RunRecord(
         run_id=f"{battle.battle_id}-{entrant.label}", task_class=battle.task_class, model=entrant.model,
-        model_size_b=model_size_b(entrant.model), hardware_tier="freellmapi",
+        model_size_b=model_size_b(entrant.model), hardware_tier=battle.source,
         oracle_pass=entrant.oracle_pass, latency_ms=entrant.latency_ms,
         salvage_pick=picked and won, lost_battle=not won,
         failure_trace={} if entrant.oracle_pass else {"reason": entrant.reason, "oracle_tail": entrant.oracle_tail})
@@ -462,6 +463,41 @@ def run_battle(spec: SpecBlueprint, workdir: Path, models: list[str], gateway: G
     return battle
 
 
+def judge_external(spec: SpecBlueprint, workdir: Path, answers: dict[str, str], battle_id: str,
+                   arena_dir: Path, telemetry_dir: str | None, oracle_timeout_s: float = 120.0,
+                   hidden_dir: Path | None = None, source: str = "external") -> Battle:
+    """Judge answers produced elsewhere (e.g. pasted from a public arena) with the same oracle.
+
+    Same probes, blind labels, apply rules and telemetry as a gateway battle; no repair round,
+    since the model cannot be asked again from here."""
+    if not MIN_CONTESTANTS <= len(answers) <= MAX_CONTESTANTS:
+        raise BattleError(f"need {MIN_CONTESTANTS}-{MAX_CONTESTANTS} answers, got {len(answers)}")
+    check_oracle_strength(spec, workdir, hidden_dir, oracle_timeout_s)
+    battle = Battle(battle_id=battle_id, spec_id=spec.id, task_class=spec.task_class, status="running", source=source)
+    for label, model in blind_labels(list(answers), battle_id):
+        reply = ChatResult(model=model, text=answers[model], routed_via=model, latency_ms=0, rerouted=False)
+        battle.contestants.append(judge_contestant(label, model, reply, spec, workdir, oracle_timeout_s, hidden_dir))
+    settle(battle)
+    record_battle(battle, telemetry_dir)
+    save_battle(battle, arena_dir)
+    return battle
+
+
+def prompt_text(spec: SpecBlueprint, workdir: Path) -> str:
+    """The battle prompt as one block of text, for pasting into a chat UI."""
+    return "\n\n".join(m["content"] for m in build_prompt(spec, workdir))
+
+
+def parse_answer_args(pairs: list[str]) -> dict[str, str]:
+    answers: dict[str, str] = {}
+    for pair in pairs:
+        name, sep, path = pair.partition("=")
+        if not sep or not name.strip():
+            raise BattleError(f"--answer must be NAME=FILE, got {pair!r}")
+        answers[name.strip()] = Path(path).read_text(encoding="utf-8")
+    return answers
+
+
 def pick_winner(battle_id: str, label: str, judge: str, arena_dir: Path, telemetry_dir: str | None) -> Battle:
     if judge not in JUDGES:
         raise BattleError(f"--by must be one of {JUDGES}")
@@ -497,6 +533,16 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--allowlist", default=str(DEFAULT_ALLOWLIST))
     run_p.add_argument("--oracle-timeout", type=float, default=120.0)
     run_p.add_argument("--battle-id", default="")
+    prompt_p = sub.add_parser("prompt", help="print the battle prompt for pasting into a chat UI")
+    prompt_p.add_argument("--spec", required=True)
+    prompt_p.add_argument("--workdir", default=".")
+    judge_p = sub.add_parser("judge", help="judge answers produced elsewhere with the spec oracle")
+    judge_p.add_argument("--spec", required=True)
+    judge_p.add_argument("--workdir", default=".")
+    judge_p.add_argument("--answer", action="append", default=[], help="NAME=FILE (2 to 5 times)")
+    judge_p.add_argument("--source", default="external", help="where the answers came from, e.g. arena.ai")
+    judge_p.add_argument("--oracle-timeout", type=float, default=120.0)
+    judge_p.add_argument("--battle-id", default="")
     show_p = sub.add_parser("show")
     show_p.add_argument("battle_id")
     pick_p = sub.add_parser("pick")
@@ -519,12 +565,27 @@ def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
     return {"event": "arena_battle", **blind_view(battle)}
 
 
+def cmd_judge(args: argparse.Namespace) -> dict[str, Any]:
+    spec = load_spec(args.spec)
+    answers = parse_answer_args(args.answer)
+    hidden = (Path(args.spec).resolve().parent / spec.oracle.hidden_dir) if spec.oracle.hidden_dir else None
+    battle_id = args.battle_id or new_battle_id(spec, list(answers))
+    battle = judge_external(spec, Path(args.workdir).resolve(), answers, battle_id, Path(args.arena_dir),
+                            args.telemetry_dir, args.oracle_timeout, hidden, args.source)
+    return {"event": "arena_judge", **blind_view(battle)}
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     arena_dir = Path(args.arena_dir)
     try:
         if args.cmd == "run":
             out = cmd_run(args)
+        elif args.cmd == "prompt":
+            print(prompt_text(load_spec(args.spec), Path(args.workdir).resolve()))
+            return 0
+        elif args.cmd == "judge":
+            out = cmd_judge(args)
         elif args.cmd == "show":
             out = {"event": "arena_blind_view", **blind_view(load_battle(args.battle_id, arena_dir))}
         else:

@@ -6,6 +6,7 @@ no real provider, no internet. Run: bash tests/test-arena.sh
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
@@ -318,6 +319,42 @@ class ArenaTests(unittest.TestCase):
         self.assertIn("=== CURRENT: s.ts ===", arena.render_file("s.ts", "short OldBrand", "OldBrand"))
         self.assertIn("UNCHANGED", arena.render_file("big.ts", big.replace("OldBrand", ""), "OldBrand"))
         self.assertIn("=== CURRENT: big.ts ===", arena.render_file("big.ts", big, ""))
+
+    def test_external_answers_are_judged_by_the_same_oracle(self) -> None:
+        answers = {"model-x": GOOD, "model-y": BAD}
+        battle = arena.judge_external(self.spec, self.workdir, answers, "x1", self.arena_dir, self.tel, 10,
+                                      source="arena.ai")
+        winner = next(c for c in battle.contestants if c.label == battle.winner_label)
+        self.assertEqual((battle.status, winner.model, battle.source), ("decided", "model-x", "arena.ai"))
+        rows = telemetry.read_runs(self.tel)
+        self.assertEqual({r["hardware_tier"] for r in rows}, {"arena.ai"})
+        self.assertEqual(CALLS, {})  # no gateway call at all
+        self.assertEqual(arena.load_battle("x1", self.arena_dir).source, "arena.ai")
+
+    def test_judge_cli_and_prompt_cli(self) -> None:
+        tmp = Path(tempfile.mkdtemp())
+        spec_file = tmp / "spec.json"
+        spec_file.write_text(json.dumps({"id": "rename", "task_class": "MECANICO_TRANSFORM",
+                                         "backend_contract": {"files": ["src/example.ts"], "interface": "Rename oldName"},
+                                         "oracle": {"command": "grep -q newName src/example.ts"}}))
+        (tmp / "a.txt").write_text(GOOD)
+        (tmp / "b.txt").write_text(BAD)
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            rc = arena.main(["--arena-dir", str(self.arena_dir), "--telemetry-dir", self.tel, "judge",
+                             "--spec", str(spec_file), "--workdir", str(self.workdir), "--source", "arena.ai",
+                             "--answer", f"m1={tmp / 'a.txt'}", "--answer", f"m2={tmp / 'b.txt'}", "--battle-id", "cli1"])
+        payload = json.loads(out.getvalue())
+        self.assertEqual((rc, payload["status"]), (0, "decided"))
+        self.assertNotIn("m1", json.dumps(payload))  # still blind
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            arena.main(["prompt", "--spec", str(spec_file), "--workdir", str(self.workdir)])
+        self.assertIn("Rename oldName", out.getvalue())
+        self.assertIn("=== CURRENT: src/example.ts ===", out.getvalue())
+        self.assertIn("Allowed paths: src/example.ts", out.getvalue())
+        with self.assertRaises(arena.BattleError):
+            arena.parse_answer_args(["no-equals-sign"])
 
     def test_invalid_focus_regex_is_a_spec_error(self) -> None:
         from lib_spec_schema import SpecError
