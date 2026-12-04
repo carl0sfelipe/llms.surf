@@ -30,6 +30,13 @@ none -> salvage queue (a human edits an answer, it is re-judged against the
 locked contract). Every decision goes to local telemetry with the track name
 in hardware_tier.
 
+Atomic salvage (bin/lib_atomic_salvage.py): when nobody wins, every answer is
+split into atoms (hunks against the locked base, new files, renames), grouped
+into non-overlapping slots, and recombined across donors. `auto-salvage` judges
+the most promising compositions within a budget of oracle runs; `compose`
+judges one composition a human chose slot by slot. A passing composition is
+only a proposal until `compose-accept` (human or opus) decides it; then every
+donor gets a salvage pick in telemetry.
 Model names live in <arena>/<id>.key.json (full state); <arena>/<id>.json is
 the blind view and carries no model name.
 """
@@ -54,6 +61,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import arena_battle as arena  # noqa: E402
+import lib_atomic_salvage as atomic  # noqa: E402
 from lib_freellmapi import Gateway, GatewayError, provider_allowed, read_key  # noqa: E402
 from lib_local_telemetry import RunRecord, record_run  # noqa: E402
 from lib_spec_schema import SpecBlueprint, load_spec  # noqa: E402
@@ -75,6 +83,10 @@ REPAIR_MARKER = "\n\n=== REPAIR ===\n"
 CRITIC_GUARD = SCRIPT_DIR / "critic-guard.sh"
 GUARD_VIOLATION_RCS = (4, 5)  # critic-guard.sh: 4 = quarantine (tree drift), 5 = write violation
 TAIL_LINES = 20
+COMPOSITE_RE = re.compile(r"^K\d{1,3}$")
+MAX_COMPOSITES = 200
+DEFAULT_AUTO_BUDGET = 8
+MAX_AUTO_BUDGET = 50
 KEY_SUFFIX = ".key.json"
 
 
@@ -145,6 +157,7 @@ class Tournament:
     winner_label: str = ""
     picked_by: str = ""
     salvaged: bool = False
+    composites: list[dict[str, Any]] = field(default_factory=list)  # atomic salvage proposals, blind
 
 
 @dataclass
@@ -938,6 +951,198 @@ def salvage(t: Tournament, label: str, by: str, answer_text: str, arena_dir: Pat
     return t
 
 
+# ---------------------------------------------------------------- atomic salvage
+
+@dataclass
+class AtomicBoard:
+    """Everything a composition is built from, read once per command."""
+    spec: SpecBlueprint
+    hidden: Path | None
+    workdir: Path
+    base: dict[str, str]
+    extractions: list[atomic.Extraction]
+    slots: list[atomic.Slot]
+
+
+def donor_labels(t: Tournament) -> list[str]:
+    """Who may donate atoms: every judged answer that was not discarded and was not late.
+    A path toucher (discarded) never donates, and a late answer cannot win by proxy."""
+    return sorted(entrant.label for entrant in t.entrants if not entrant.discarded and not entrant.late)
+
+
+def atomic_board(t: Tournament) -> AtomicBoard:
+    spec, hidden = spec_for(t)  # verifies the locked contract first
+    workdir = Path(t.lock.workdir)
+    base: dict[str, str] = {}
+    for rel in spec.backend_contract.files:
+        path = resolve_in_workdir(workdir, rel)
+        if path.is_file():
+            base[rel] = path.read_text(encoding="utf-8", errors="replace")
+    by_label = {entrant.label: entrant for entrant in t.entrants}
+    extractions = [atomic.extract(label, judged_text(by_label[label]), base, spec.backend_contract.files)
+                   for label in donor_labels(t)]
+    return AtomicBoard(spec=spec, hidden=hidden, workdir=workdir, base=base, extractions=extractions,
+                       slots=atomic.build_slots(base, extractions))
+
+
+def atomic_view(t: Tournament) -> dict[str, Any]:
+    """Blind slot board for a human: labels and previews only, never a model name."""
+    board = atomic_board(t)
+    return {
+        "tournament_id": t.tournament_id, "status": t.status, "donors": donor_labels(t),
+        "skipped": {extraction.label: extraction.skipped for extraction in board.extractions if extraction.skipped},
+        "slots": [{"slot_id": slot.slot_id, "paths": slot.paths,
+                   "alternatives": [{"alt_id": alt.alt_id, "labels": alt.labels, "atoms": len(alt.atoms),
+                                     "preview": alt.preview} for alt in slot.alternatives]}
+                  for slot in board.slots],
+    }
+
+
+def _require_salvage(t: Tournament) -> None:
+    if t.status != "salvage":
+        raise OrchestratorError(f"tournament is {t.status}, not salvage")
+
+
+def _known_failures(t: Tournament) -> set[str]:
+    """Diffs already judged and lost: re-running the oracle on them proves nothing new."""
+    known = {entrant.diff for entrant in t.entrants if entrant.diff and not eligible(entrant)}
+    known.update(c["diff"] for c in t.composites if c.get("diff") and not c.get("eligible"))
+    return known
+
+
+def judge_composite(t: Tournament, board: AtomicBoard, choices: dict[str, str], origin: str, plan: str,
+                    by: str) -> dict[str, Any]:
+    """Render a composition as an ordinary answer and judge it like any other: path checks,
+    the spec oracle on a fresh copy with the hidden overlay, then the read-only critic."""
+    if len(t.composites) >= MAX_COMPOSITES:
+        raise OrchestratorError(f"this tournament already holds {MAX_COMPOSITES} compositions")
+    choices = atomic.validate_choices(board.slots, choices)
+    text = atomic.render_answer(board.base, atomic.chosen_atoms(board.slots, choices))
+    composite_id = f"K{len(t.composites) + 1}"
+    reply = arena.ChatResult(model="composite", text=text, routed_via="composite", latency_ms=0, rerouted=False)
+    fresh = arena.judge_contestant(composite_id, "composite", reply, board.spec, board.workdir, t.oracle_timeout, board.hidden)
+    discarded = fresh.reason.startswith(PATH_REFUSALS)
+    critic = CriticResult(True, False, "", "none")
+    if fresh.oracle_pass and not discarded:
+        critic = run_critic_pass(t, board.spec, board.workdir, board.hidden, text, Entrant(label=composite_id, model="composite"))
+    record = {
+        "composite_id": composite_id, "origin": origin, "plan": plan, "by": by, "choices": choices,
+        "donors": atomic.donors(board.slots, choices), "answer": text[: arena.ANSWER_KEEP_CHARS],
+        "diff": fresh.diff, "oracle_pass": fresh.oracle_pass, "reason": fresh.reason, "oracle_tail": fresh.oracle_tail,
+        "discarded": discarded, "critic_pass": critic.approved, "critic_modified": critic.modified,
+        "critic_tail": critic.tail, "critic_guard": critic.guard, "created_at": time.time(),
+    }
+    record["eligible"] = bool(fresh.oracle_pass and not discarded and critic.approved and not critic.modified)
+    t.composites.append(record)
+    log_event("arena_composite_judged", tournament=t.tournament_id, composite=composite_id, origin=origin, plan=plan,
+              donors=record["donors"], oracle_pass=fresh.oracle_pass, eligible=record["eligible"], reason=fresh.reason)
+    return record
+
+
+def _existing(t: Tournament, board: AtomicBoard, choices: dict[str, str]) -> dict[str, Any] | None:
+    full = atomic.validate_choices(board.slots, choices)
+    return next((c for c in t.composites if c["choices"] == full), None)
+
+
+def compose(t: Tournament, choices: dict[str, str], by: str, arena_dir: Path) -> tuple[Tournament, dict[str, Any]]:
+    """Judge one composition a human (or opus) chose slot by slot. Proposal only: nothing is decided."""
+    if by not in arena.JUDGES:
+        raise OrchestratorError(f"--by must be one of {arena.JUDGES}")
+    _require_salvage(t)
+    board = atomic_board(t)
+    if not board.slots:
+        raise OrchestratorError("no answer holds an atom that applies to the locked base")
+    if all(alt == atomic.BASE for alt in atomic.validate_choices(board.slots, choices).values()):
+        raise OrchestratorError("the composition is the untouched base; choose at least one alternative")
+    record = _existing(t, board, choices) or judge_composite(t, board, choices, "human", "manual", by)
+    save(t, arena_dir)
+    return t, record
+
+
+def auto_salvage(t: Tournament, arena_dir: Path, budget: int = DEFAULT_AUTO_BUDGET,
+                 keep_going: bool = False) -> tuple[Tournament, list[dict[str, Any]]]:
+    """Judge the most promising compositions (lib_atomic_salvage.candidate_choices) until one is
+    eligible or the budget of oracle runs is spent. Compositions whose diff already lost are skipped
+    without an oracle run. Proposals only: compose-accept decides."""
+    _require_salvage(t)
+    if not 1 <= budget <= MAX_AUTO_BUDGET:
+        raise OrchestratorError(f"--budget must be between 1 and {MAX_AUTO_BUDGET}")
+    board = atomic_board(t)
+    judged: list[dict[str, Any]] = []
+    if not board.slots:
+        log_event("arena_auto_salvage_empty", tournament=t.tournament_id)
+        save(t, arena_dir)
+        return t, judged
+    known = _known_failures(t)
+    for plan, choices in atomic.candidate_choices(board.slots, donor_labels(t)):
+        if len(judged) >= budget:
+            break
+        if _existing(t, board, choices) is not None:
+            continue
+        text = atomic.render_answer(board.base, atomic.chosen_atoms(board.slots, choices))
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = arena.make_copy(board.workdir, Path(tmp) / "work")
+            diff, _ = arena.apply_answer(text, board.spec, board.workdir, copy)
+        if diff in known:
+            continue
+        record = judge_composite(t, board, choices, "auto", plan, "auto")
+        judged.append(record)
+        known.add(record["diff"])
+        save(t, arena_dir)
+        if record["eligible"] and not keep_going:
+            break
+    log_event("arena_auto_salvage", tournament=t.tournament_id, judged=len(judged),
+              eligible=[c["composite_id"] for c in judged if c["eligible"]])
+    save(t, arena_dir)
+    return t, judged
+
+
+def donor_record(t: Tournament, entrant: Entrant, composite_id: str) -> RunRecord:
+    """A donor's own answer failed, but its atoms are part of the accepted composition:
+    one more run with salvage_pick=true (Auto Mode counts it as half a win)."""
+    return RunRecord(
+        run_id=f"{t.tournament_id}-{entrant.label}-atomic-{composite_id}", task_class=t.task_class, model=entrant.model,
+        model_size_b=arena.model_size_b(entrant.model), hardware_tier=entrant.track, oracle_pass=False,
+        latency_ms=0, salvage_pick=True, lost_battle=False, failure_trace={},
+    )
+
+
+def accept_composite(t: Tournament, composite_id: str, by: str, arena_dir: Path,
+                     telemetry_dir: Path | None = None) -> Tournament:
+    """Decide the tournament with an eligible composition. The lock is re-verified first."""
+    if by not in arena.JUDGES:
+        raise OrchestratorError(f"--by must be one of {arena.JUDGES}")
+    _require_salvage(t)
+    if not COMPOSITE_RE.match(composite_id):
+        raise OrchestratorError(f"bad composition id: {composite_id!r}")
+    record = next((c for c in t.composites if c["composite_id"] == composite_id), None)
+    if record is None:
+        raise OrchestratorError(f"unknown composition: {composite_id}")
+    if not record["eligible"]:
+        raise OrchestratorError(f"composition {composite_id} did not pass the oracle and the critic")
+    verify_lock(t.lock)
+    t.status, t.winner_label, t.picked_by, t.salvaged = "decided", composite_id, by, True
+    record["accepted_by"] = by
+    by_label = {entrant.label: entrant for entrant in t.entrants}
+    for label in record["donors"]:
+        record_run(donor_record(t, by_label[label], composite_id), telemetry_dir)
+    log_event("arena_composite_accepted", tournament=t.tournament_id, composite=composite_id, by=by, donors=record["donors"])
+    save(t, arena_dir)
+    return t
+
+
+def parse_choices(pairs: list[str]) -> dict[str, str]:
+    """--choose SLOT=ALT, repeated. Split at the first '=': an alternative id may hold '=' (A=C),
+    a slot id does not (use --choices-file for a contract path that contains '=')."""
+    out: dict[str, str] = {}
+    for pair in pairs:
+        slot_id, sep, alt = pair.partition("=")
+        if not sep or not slot_id or not alt:
+            raise OrchestratorError(f"--choose expects SLOT=ALT, got {pair!r}")
+        out[slot_id] = alt
+    return out
+
+
 # ---------------------------------------------------------------- CLI
 
 def build_parser() -> argparse.ArgumentParser:
@@ -966,7 +1171,44 @@ def build_parser() -> argparse.ArgumentParser:
     salvage_p.add_argument("label")
     salvage_p.add_argument("--answer-file", required=True)
     salvage_p.add_argument("--by", required=True, choices=arena.JUDGES)
+    atoms_p = sub.add_parser("atoms", help="blind slot board: every answer split into atoms, grouped into slots")
+    atoms_p.add_argument("tournament_id")
+    auto_p = sub.add_parser("auto-salvage", help="judge the most promising atom compositions within a budget")
+    auto_p.add_argument("tournament_id")
+    auto_p.add_argument("--budget", type=int, default=DEFAULT_AUTO_BUDGET,
+                        help=f"oracle runs to spend (1-{MAX_AUTO_BUDGET}, default {DEFAULT_AUTO_BUDGET})")
+    auto_p.add_argument("--keep-going", action="store_true", help="do not stop at the first eligible composition")
+    compose_p = sub.add_parser("compose", help="judge one composition chosen slot by slot")
+    compose_p.add_argument("tournament_id")
+    compose_p.add_argument("--choose", action="append", default=[], metavar="SLOT=ALT",
+                           help="alternative for a slot (repeat; slots left out keep the base)")
+    compose_p.add_argument("--choices-file", default="", help="JSON object {slot_id: alt_id}")
+    compose_p.add_argument("--by", required=True, choices=arena.JUDGES)
+    accept_p = sub.add_parser("compose-accept", help="decide the tournament with an eligible composition")
+    accept_p.add_argument("tournament_id")
+    accept_p.add_argument("composite_id")
+    accept_p.add_argument("--by", required=True, choices=arena.JUDGES)
     return parser
+
+
+def cmd_atomic(args: argparse.Namespace, arena_dir: Path, telemetry_dir: Path | None) -> dict[str, Any]:
+    t = load(args.tournament_id, arena_dir)
+    if args.cmd == "atoms":
+        return {"event": "arena_atoms", **atomic_view(t)}
+    if args.cmd == "auto-salvage":
+        t, judged = auto_salvage(t, arena_dir, args.budget, args.keep_going)
+        return {"event": "arena_auto_salvage", "judged": [c["composite_id"] for c in judged], **blind_view(t)}
+    if args.cmd == "compose":
+        choices = parse_choices(args.choose)
+        if args.choices_file:
+            loaded = json.loads(Path(args.choices_file).read_text(encoding="utf-8"))
+            if not isinstance(loaded, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in loaded.items()):
+                raise OrchestratorError("--choices-file must hold a JSON object of strings")
+            choices = {**loaded, **choices}
+        t, record = compose(t, choices, args.by, arena_dir)
+        return {"event": "arena_compose", "composite": record["composite_id"], **blind_view(t)}
+    t = accept_composite(t, args.composite_id, args.by, arena_dir, telemetry_dir)
+    return {"event": "arena_compose_accept", **reveal_view(t)}
 
 
 def cmd_run_track(args: argparse.Namespace, arena_dir: Path, telemetry_dir: Path | None) -> dict[str, Any]:
@@ -996,6 +1238,8 @@ def main(argv: list[str] | None = None) -> int:
             out = cmd_run_track(args, arena_dir, telemetry_dir)
         elif args.cmd == "close":
             out = {"event": "arena_tournament_closed", **blind_view(close(load(args.tournament_id, arena_dir), arena_dir, telemetry_dir))}
+        elif args.cmd in ("atoms", "auto-salvage", "compose", "compose-accept"):
+            out = cmd_atomic(args, arena_dir, telemetry_dir)
         elif args.cmd == "pick":
             t = pick(load(args.tournament_id, arena_dir), args.label, args.by, arena_dir, telemetry_dir)
             out = {"event": "arena_pick", **reveal_view(t)}

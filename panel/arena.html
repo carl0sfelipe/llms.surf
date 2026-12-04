@@ -34,6 +34,18 @@
     table.arena-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-tertiary); padding: 6px 8px; border-bottom: 1px solid var(--border-default); }
     table.arena-table td { padding: 8px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; font-family: var(--font-mono); font-size: 12px; }
     table.arena-table a { color: var(--data-primary); font-weight: 600; }
+    /* Atomic salvage: one card per slot, its alternatives side by side. */
+    .slot { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-3); }
+    .slot legend { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--fg-primary); padding: 0 4px; }
+    .alts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-2); }
+    .alt { border: 1px solid var(--border-subtle); border-radius: var(--radius); padding: var(--space-2); background: var(--bg-default); }
+    .alt:has(input:checked) { border-color: var(--data-primary); box-shadow: 0 0 0 1px var(--data-primary) inset; }
+    .alt label { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--fg-primary); cursor: pointer; }
+    .alt .votes { font-weight: 400; font-size: 11px; color: var(--fg-tertiary); }
+    .alt pre { margin: var(--space-1) 0 0; font-family: var(--font-mono); font-size: 11px; white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
+    .alt pre .add { color: var(--status-nominal, #3fb950); }
+    .alt pre .del { color: var(--status-critical, #f85149); }
+    .atomic-bar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin: 0 0 var(--space-3); }
   </style>
 </head>
 <body class="gui" data-page="arena">
@@ -49,8 +61,8 @@
   <script>
   "use strict";
   /* Arena — time-flexible multi-track blind tournament (docs/arena.md).
-   * Model names stay hidden until a tournament is decided. The two writes (pick,
-   * salvage) post the per-process token read from /api/gui/arena/token (local
+   * Model names stay hidden until a tournament is decided. The writes (pick,
+   * salvage, compose, auto-salvage, compose-accept) post the per-process token read from /api/gui/arena/token (local
    * viewers only); the server refuses anything that is not local + same-origin
    * + token. Nothing typed here is executed: the edited answer goes through the
    * same apply/oracle path as the CLI. */
@@ -169,10 +181,142 @@
       </section>`;
   }
 
+  // ── atomic salvage ──────────────────────────────────────────────────────
+  // Answers split into atoms (hunks against the locked base), grouped into slots
+  // that never overlap; one alternative per slot always composes cleanly.
+
+  function diffHtml(text) {
+    return String(text || "").split("\n").map((line) => {
+      const cls = line.startsWith("+") && !line.startsWith("+++") ? "add"
+        : line.startsWith("-") && !line.startsWith("---") ? "del" : "";
+      return cls ? `<span class="${cls}">${esc(line)}</span>` : esc(line);
+    }).join("\n");
+  }
+
+  function slotCard(slot, index) {
+    const name = `slot-${index}`;
+    const base = `
+      <div class="alt">
+        <label><input type="radio" name="${name}" value="base" data-slot="${esc(slot.slot_id)}"> base <span class="votes">keep the locked file as is</span></label>
+      </div>`;
+    const alts = slot.alternatives.map((alt, i) => `
+      <div class="alt">
+        <label><input type="radio" name="${name}" value="${esc(alt.alt_id)}" data-slot="${esc(slot.slot_id)}" ${i === 0 ? "checked" : ""}>
+          ${esc(alt.alt_id)} <span class="votes">${alt.labels.length > 1 ? `${alt.labels.length} answers agree` : "1 answer"}</span></label>
+        <pre>${diffHtml(alt.preview)}</pre>
+      </div>`).join("");
+    return `
+      <fieldset class="slot">
+        <legend>${esc(slot.slot_id)}</legend>
+        <div class="alts">${alts}${base}</div>
+      </fieldset>`;
+  }
+
+  function compositeRow(c, t) {
+    const verdict = c.eligible ? "pass" : c.discarded ? "discarded" : c.oracle_pass ? "critic" : "fail";
+    const accept = t.status === "salvage" && c.eligible
+      ? `<button type="button" class="btn primary" data-accept="${esc(c.composite_id)}">Accept ${esc(c.composite_id)}</button>` : "";
+    const won = t.winner_label === c.composite_id ? ' <span class="badge-nominal">winner</span>' : "";
+    return `
+      <section class="card" aria-label="Composition ${esc(c.composite_id)}">
+        <div class="card-head">
+          <span class="card-label">${esc(c.composite_id)}</span>${won}
+          <span class="card-track">${esc(c.origin)} · ${esc(c.plan)} · donors ${esc((c.donors || []).join(" + "))}</span>
+          ${badge(verdict)}
+          <span class="card-reason">${esc(c.reason || "")}</span>
+        </div>
+        ${detailsBlock("oracle tail", c.oracle_tail)}
+        ${detailsBlock("diff", c.diff)}
+        ${c.critic_tail ? detailsBlock("critic tail", c.critic_tail) : ""}
+        <div class="card-actions">${accept}</div>
+      </section>`;
+  }
+
+  function atomicSection(t) {
+    const comps = (t.composites || []);
+    if (t.status !== "salvage" && !comps.length) return "";
+    const list = comps.length ? comps.slice().reverse().map((c) => compositeRow(c, t)).join("") : "";
+    const tools = t.status === "salvage" ? `
+      <p class="arena-note">No answer won, but each may hold good pieces. Every answer is split into atoms
+        (changes to a range of the locked file); atoms that touch the same lines share a slot. Pick one
+        version per slot and judge the composition with the same oracle and critic, or let the arena try
+        the most promising combinations. A passing composition is only a proposal until you accept it.</p>
+      <div class="atomic-bar">
+        <label for="auto-budget">Oracle runs</label>
+        <select id="auto-budget">${[2, 4, 6, 8].map((n) => `<option value="${n}" ${n === 8 ? "selected" : ""}>${n}</option>`).join("")}</select>
+        <button type="button" class="btn" id="auto-salvage">Try combinations</button>
+        <label for="compose-judge">Judge</label>
+        <select id="compose-judge"><option value="human" selected>human</option><option value="opus">opus</option></select>
+      </div>
+      <div id="slot-board"><div class="empty-note">Loading atoms…</div></div>
+      <div class="atomic-bar"><button type="button" class="btn primary" id="compose">Judge this composition</button></div>` : "";
+    return `<h3 class="page-sub">Atomic salvage</h3>${tools}${list}`;
+  }
+
+  async function loadSlots(t) {
+    const board = document.getElementById("slot-board");
+    if (!board) return;
+    try {
+      const data = await getJSON(`/api/gui/arena/${encodeURIComponent(t.tournament_id)}/atoms`);
+      const atoms = data.atoms;
+      const skipped = Object.entries(atoms.skipped || {}).map(([label, why]) =>
+        `<div class="card-reason">${esc(label)}: ${why.length} block(s) skipped (${esc(why.join("; "))})</div>`).join("");
+      board.innerHTML = atoms.slots.length
+        ? `${skipped}${atoms.slots.map(slotCard).join("")}`
+        : '<div class="empty-note">No answer holds a change that applies to the locked base.</div>';
+    } catch (err) {
+      board.innerHTML = `<div class="alert-banner">${esc(err.message || err)}</div>`;
+    }
+  }
+
+  function currentChoices() {
+    const choices = {};
+    stage.querySelectorAll("#slot-board input[type=radio]:checked").forEach((input) => {
+      choices[input.dataset.slot] = input.value;
+    });
+    return choices;
+  }
+
+  async function atomicWrite(action, payload, message) {
+    if (busy || !current) return;
+    busy = true;
+    try {
+      const data = await postArena(`/api/gui/arena/${encodeURIComponent(current.tournament_id)}/${action}`, payload);
+      renderDetail(data.tournament);
+      announce(message(data));
+    } catch (err) {
+      showError(stage, err);
+    } finally { busy = false; }
+  }
+
+  function wireAtomic() {
+    const auto = document.getElementById("auto-salvage");
+    if (auto) auto.addEventListener("click", () => atomicWrite("auto-salvage",
+      { budget: Number(document.getElementById("auto-budget").value) },
+      (d) => {
+        const ok = (d.tournament.composites || []).filter((c) => (d.judged || []).includes(c.composite_id) && c.eligible);
+        return d.judged.length
+          ? `${d.judged.length} composition(s) judged; ${ok.length ? `${ok.map((c) => c.composite_id).join(", ")} passed: review and accept.` : "none passed."}`
+          : "No new composition to try: every promising one was already judged.";
+      }));
+    const compose = document.getElementById("compose");
+    if (compose) compose.addEventListener("click", () => atomicWrite("compose",
+      { choices: currentChoices(), by: document.getElementById("compose-judge").value },
+      (d) => {
+        const c = (d.tournament.composites || []).find((x) => x.composite_id === d.composite);
+        return c && c.eligible ? `${d.composite} passed the oracle and the critic: accept it to decide.` : `${d.composite} does not pass; see its oracle tail.`;
+      }));
+    stage.querySelectorAll("[data-accept]").forEach((btn) => btn.addEventListener("click", () => atomicWrite("compose-accept",
+      { composite: btn.dataset.accept, by: (document.getElementById("compose-judge") || {}).value || "human" },
+      () => `${btn.dataset.accept} accepted: every donor gets a salvage pick.`)));
+  }
+
   function renderDetail(t) {
     current = t;
     const decided = t.status === "decided";
-    const winner = decided ? `<div class="arena-note">Winner: <b>${esc(t.winner_label)}</b> · picked by ${esc(t.picked_by)}${t.salvaged ? " (salvage)" : ""}. Model names are now visible.</div>` : "";
+    const comp = (t.composites || []).find((c) => c.composite_id === t.winner_label);
+    const winnerText = comp ? `composition ${esc(comp.composite_id)} (atoms from ${esc(comp.donors.join(" + "))})` : esc(t.winner_label);
+    const winner = decided ? `<div class="arena-note">Winner: <b>${winnerText}</b> · picked by ${esc(t.picked_by)}${t.salvaged ? " (salvage)" : ""}. Model names are now visible.</div>` : "";
     const hint = t.status === "needs_pick"
       ? '<div class="arena-note">Several answers passed the oracle and the critic. Pick one label; model names stay hidden until you do.</div>'
       : t.status === "salvage"
@@ -193,9 +337,12 @@
       ${trackTiles(t)}
       <h3 class="page-sub">Answers (blind)</h3>
       ${t.entrants.length ? t.entrants.map((e) => entrantCard(e, t)).join("") : '<div class="empty-note">No answer judged yet.</div>'}
+      ${atomicSection(t)}
       <p><a class="btn" href="arena.html" id="back">Back to tournaments</a></p>`;
     stage.querySelectorAll("[data-pick]").forEach((btn) => btn.addEventListener("click", () => doPick(btn.dataset.pick)));
     stage.querySelectorAll("[data-salvage]").forEach((btn) => btn.addEventListener("click", () => doSalvage(btn.dataset.salvage)));
+    wireAtomic();
+    if (t.status === "salvage") loadSlots(t);
   }
 
   function announce(message) {
