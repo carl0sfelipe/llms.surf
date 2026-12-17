@@ -1,0 +1,694 @@
+{
+  "source": "comparison.json",
+  "sha256": "038449d5f860c12985b89442fbcb91340402f0b2316dae67e2879ffc18a783db",
+  "at": "2026-12-16T21:03:52.037Z",
+  "balanced": {
+    "tree": {
+      "n": 48,
+      "correct": 41,
+      "errors": 0,
+      "macroRecall": 0.8541666666666667,
+      "p50ms": 0.0011700000000018917,
+      "p95ms": 0.003080000000011296,
+      "byAction": {
+        "run": [
+          6,
+          6
+        ],
+        "sprint": [
+          6,
+          6
+        ],
+        "pass": [
+          4,
+          6
+        ],
+        "through": [
+          2,
+          6
+        ],
+        "shoot": [
+          5,
+          6
+        ],
+        "chase": [
+          6,
+          6
+        ],
+        "tackle": [
+          6,
+          6
+        ],
+        "switch": [
+          6,
+          6
+        ]
+      },
+      "escalated": 0
+    },
+    "tiny": {
+      "n": 48,
+      "correct": 21,
+      "errors": 0,
+      "macroRecall": 0.4375,
+      "p50ms": 0.0019800000000032014,
+      "p95ms": 0.0028599999999983083,
+      "byAction": {
+        "run": [
+          3,
+          6
+        ],
+        "sprint": [
+          6,
+          6
+        ],
+        "pass": [
+          0,
+          6
+        ],
+        "through": [
+          0,
+          6
+        ],
+        "shoot": [
+          0,
+          6
+        ],
+        "chase": [
+          6,
+          6
+        ],
+        "tackle": [
+          6,
+          6
+        ],
+        "switch": [
+          0,
+          6
+        ]
+      },
+      "escalated": 0
+    },
+    "tiny2": {
+      "n": 48,
+      "correct": 41,
+      "errors": 0,
+      "macroRecall": 0.8541666666666666,
+      "p50ms": 0.002690000000029613,
+      "p95ms": 0.003839999999968313,
+      "byAction": {
+        "run": [
+          6,
+          6
+        ],
+        "sprint": [
+          6,
+          6
+        ],
+        "pass": [
+          4,
+          6
+        ],
+        "through": [
+          2,
+          6
+        ],
+        "shoot": [
+          6,
+          6
+        ],
+        "chase": [
+          5,
+          6
+        ],
+        "tackle": [
+          6,
+          6
+        ],
+        "switch": [
+          6,
+          6
+        ]
+      },
+      "escalated": 0
+    },
+    "qwen": {
+      "n": 48,
+      "correct": 34,
+      "errors": 0,
+      "macroRecall": 0.7083333333333334,
+      "p50ms": 280.41605399999935,
+      "p95ms": 310.54960700000083,
+      "byAction": {
+        "run": [
+          3,
+          6
+        ],
+        "sprint": [
+          6,
+          6
+        ],
+        "pass": [
+          3,
+          6
+        ],
+        "through": [
+          3,
+          6
+        ],
+        "shoot": [
+          6,
+          6
+        ],
+        "chase": [
+          6,
+          6
+        ],
+        "tackle": [
+          4,
+          6
+        ],
+        "switch": [
+          3,
+          6
+        ]
+      },
+      "escalated": 0
+    },
+    "a126": {
+      "n": 48,
+      "correct": 12,
+      "errors": 0,
+      "macroRecall": 0.25,
+      "p50ms": 371.2808231357485,
+      "p95ms": 417.9244269616902,
+      "byAction": {
+        "run": [
+          0,
+          6
+        ],
+        "sprint": [
+          6,
+          6
+        ],
+        "pass": [
+          0,
+          6
+        ],
+        "through": [
+          0,
+          6
+        ],
+        "shoot": [
+          0,
+          6
+        ],
+        "chase": [
+          0,
+          6
+        ],
+        "tackle": [
+          6,
+          6
+        ],
+        "switch": [
+          0,
+          6
+        ]
+      },
+      "escalated": 0
+    }
+  },
+  "natural": {
+    "tree": {
+      "n": 3305,
+      "correct": 3249,
+      "errors": 0,
+      "macroRecall": 0.8714623708735867,
+      "p50ms": 0.0009099999999762076,
+      "p95ms": 0.0026199999999789725,
+      "byAction": {
+        "run": [
+          193,
+          194
+        ],
+        "sprint": [
+          579,
+          585
+        ],
+        "pass": [
+          21,
+          30
+        ],
+        "through": [
+          38,
+          70
+        ],
+        "shoot": [
+          21,
+          28
+        ],
+        "chase": [
+          1872,
+          1872
+        ],
+        "tackle": [
+          352,
+          352
+        ],
+        "switch": [
+          173,
+          174
+        ]
+      }
+    },
+    "tiny": {
+      "n": 3305,
+      "correct": 2747,
+      "errors": 0,
+      "macroRecall": 0.40617345766347057,
+      "p50ms": 0.002870999999970536,
+      "p95ms": 0.006779999999992015,
+      "byAction": {
+        "run": [
+          81,
+          194
+        ],
+        "sprint": [
+          556,
+          585
+        ],
+        "pass": [
+          0,
+          30
+        ],
+        "through": [
+          0,
+          70
+        ],
+        "shoot": [
+          0,
+          28
+        ],
+        "chase": [
+          1783,
+          1872
+        ],
+        "tackle": [
+          327,
+          352
+        ],
+        "switch": [
+          0,
+          174
+        ]
+      }
+    },
+    "tiny2": {
+      "n": 3305,
+      "correct": 2808,
+      "errors": 0,
+      "macroRecall": 0.8723833042956866,
+      "p50ms": 0.0029500000000552973,
+      "p95ms": 0.007480000000100517,
+      "byAction": {
+        "run": [
+          183,
+          194
+        ],
+        "sprint": [
+          539,
+          585
+        ],
+        "pass": [
+          23,
+          30
+        ],
+        "through": [
+          46,
+          70
+        ],
+        "shoot": [
+          28,
+          28
+        ],
+        "chase": [
+          1481,
+          1872
+        ],
+        "tackle": [
+          351,
+          352
+        ],
+        "switch": [
+          157,
+          174
+        ]
+      }
+    },
+    "qwen": {
+      "n": 3305,
+      "correct": 2883,
+      "errors": 0,
+      "macroRecall": 0.6847479892155283,
+      "p50ms": 268.5421250000072,
+      "p95ms": 296.5580450000125,
+      "byAction": {
+        "run": [
+          112,
+          194
+        ],
+        "sprint": [
+          567,
+          585
+        ],
+        "pass": [
+          14,
+          30
+        ],
+        "through": [
+          33,
+          70
+        ],
+        "shoot": [
+          23,
+          28
+        ],
+        "chase": [
+          1829,
+          1872
+        ],
+        "tackle": [
+          192,
+          352
+        ],
+        "switch": [
+          113,
+          174
+        ]
+      }
+    }
+  },
+  "expected": [
+    "run",
+    "sprint",
+    "pass",
+    "through",
+    "shoot",
+    "chase",
+    "tackle",
+    "switch",
+    "run",
+    "sprint",
+    "pass",
+    "through",
+    "shoot",
+    "chase",
+    "tackle",
+    "switch",
+    "run",
+    "sprint",
+    "pass",
+    "through",
+    "shoot",
+    "chase",
+    "tackle",
+    "switch",
+    "run",
+    "sprint",
+    "pass",
+    "through",
+    "shoot",
+    "chase",
+    "tackle",
+    "switch",
+    "run",
+    "sprint",
+    "pass",
+    "through",
+    "shoot",
+    "chase",
+    "tackle",
+    "switch",
+    "run",
+    "sprint",
+    "pass",
+    "through",
+    "shoot",
+    "chase",
+    "tackle",
+    "switch"
+  ],
+  "predictions": {
+    "tree": [
+      "run",
+      "sprint",
+      "pass",
+      "pass",
+      "shoot",
+      "chase",
+      "tackle",
+      "switch",
+      "run",
+      "sprint",
+      "run",
+      "through",
+      "through",
+      "chase",
+      "tackle",
+      "switch",
+      "run",
+      "sprint",
+      "pass",
+      "pass",
+      "shoot",
+      "chase",
+      "tackle",
+      "switch",
+      "run",
+      "sprint",
+      "sprint",
+      "pass",
+      "shoot",
+      "chase",
+      "tackle",
+      "switch",
+      "run",
+      "sprint",
+      "pass",
+      "pass",
+      "shoot",
+      "chase",
+      "tackle",
+      "switch",
+      "run",
+      "sprint",
+      "pass",
+      "through",
+      "shoot",
+      "chase",
+      "tackle",
+      "switch"
+    ],
+    "tiny": [
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "run",
+      "chase",
+      "tackle",
+      "chase",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "run",
+      "chase",
+      "tackle",
+      "chase",
+      "run",
+      "sprint",
+      "sprint",
+      "sprint",
+      "run",
+      "chase",
+      "tackle",
+      "chase",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "run",
+      "chase",
+      "tackle",
+      "chase",
+      "run",
+      "sprint",
+      "sprint",
+      "sprint",
+      "run",
+      "chase",
+      "tackle",
+      "chase",
+      "run",
+      "sprint",
+      "sprint",
+      "sprint",
+      "run",
+      "chase",
+      "tackle",
+      "chase"
+    ],
+    "tiny2": [
+      "run",
+      "sprint",
+      "pass",
+      "shoot",
+      "shoot",
+      "chase",
+      "tackle",
+      "switch",
+      "run",
+      "sprint",
+      "shoot",
+      "through",
+      "shoot",
+      "chase",
+      "tackle",
+      "switch",
+      "run",
+      "sprint",
+      "through",
+      "pass",
+      "shoot",
+      "chase",
+      "tackle",
+      "switch",
+      "run",
+      "sprint",
+      "pass",
+      "pass",
+      "shoot",
+      "switch",
+      "tackle",
+      "switch",
+      "run",
+      "sprint",
+      "pass",
+      "through",
+      "shoot",
+      "chase",
+      "tackle",
+      "switch",
+      "run",
+      "sprint",
+      "pass",
+      "pass",
+      "shoot",
+      "chase",
+      "tackle",
+      "switch"
+    ],
+    "qwen": [
+      "run",
+      "sprint",
+      "pass",
+      "through",
+      "shoot",
+      "chase",
+      "tackle",
+      "switch",
+      "run",
+      "sprint",
+      "through",
+      "through",
+      "shoot",
+      "chase",
+      "tackle",
+      "chase",
+      "sprint",
+      "sprint",
+      "sprint",
+      "run",
+      "shoot",
+      "chase",
+      "chase",
+      "switch",
+      "run",
+      "sprint",
+      "through",
+      "through",
+      "shoot",
+      "chase",
+      "tackle",
+      "chase",
+      "sprint",
+      "sprint",
+      "pass",
+      "sprint",
+      "shoot",
+      "chase",
+      "chase",
+      "chase",
+      "sprint",
+      "sprint",
+      "pass",
+      "sprint",
+      "shoot",
+      "chase",
+      "tackle",
+      "switch"
+    ],
+    "a126": [
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "tackle",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "tackle",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "tackle",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "tackle",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "tackle",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "sprint",
+      "tackle",
+      "tackle",
+      "sprint"
+    ]
+  }
+}

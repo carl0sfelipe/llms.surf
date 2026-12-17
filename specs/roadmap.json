@@ -1,0 +1,1 @@
+{"version":1,"domains":[{"id":"gamedev-qa","title":"Game development QA","status":"ready","path":"gamedev-qa","dependsOn":[]},{"id":"mobile-gameplay-physics","title":"Mobile gameplay physics","status":"draft","path":"mobile-gameplay-physics","dependsOn":["gamedev-qa"]}]}
