@@ -31,9 +31,9 @@ From what never changes to what always changes:
 - [The rules of the cache](https://api-docs.deepseek.com/guides/kv_cache): saved at the end of each
   input and of each answer; a start that two requests share is hit only by the **third**; best effort.
 - DeepSeek's own harness does the same:
-  [summarize at the end](https://github.com/deepseek-ai/deepseek-harness/blob/main/.agents/notes/archived/bug-fix/2026-07-21-compaction-summary-prefix-cache-reuse.md),
-  [paths and ports out of the system prompt](https://github.com/deepseek-ai/deepseek-harness/blob/main/.agents/notes/archived/bug-fix/2026-10-11-process-specific-prompt-values-in-runtime-context.md),
-  [unchanged instructions stay where they are](https://github.com/deepseek-ai/deepseek-harness/blob/main/.agents/notes/archived/bug-fix/2026-10-22-series-start-unchanged-prompt-prefix.md).
+  [summarize at the end](https://github.com/deepseek-ai/deepseek-harness/blob/master/.agents/notes/archived/bug-fix/2026-07-21-compaction-summary-prefix-cache-reuse.md),
+  [paths and ports out of the system prompt](https://github.com/deepseek-ai/deepseek-harness/blob/master/.agents/notes/archived/bug-fix/2026-10-11-process-specific-prompt-values-in-runtime-context.md),
+  [unchanged instructions stay where they are](https://github.com/deepseek-ai/deepseek-harness/blob/master/.agents/notes/archived/bug-fix/2026-10-22-series-start-unchanged-prompt-prefix.md).
 - Reports of users, with numbers we did not check and that others dispute:
   [a counter in the system prompt](https://github.com/deepseek-ai/DeepSeek-V3/issues/1799) and
   [a drop of the hit rate on the side of the provider](https://github.com/deepseek-ai/DeepSeek-V3/issues/1261).
