@@ -50,3 +50,14 @@ body.vertical .top-left { width: calc(100vh * 9 / 16 - 24px); left: 50%; transfo
 body.vertical .top-right { top: auto; bottom: 70px; right: 50%; transform: translateX(50%); text-align: center; }
 body.vertical .left { display: none; }
 body.vertical .milestone { top: 30%; font-size: 18px; }
+#trace { display:none; }
+.vertical .hud, .vertical .milestone { display:none; }
+.vertical #trace:not([hidden]) {
+  display:block; position:absolute; top:12%; left:50%; transform:translateX(-50%);
+  width:min(85vw,48vh); text-align:center; background:#052738cf; color:#eafffb;
+  font:bold min(4vw,2vh) system-ui; padding: .8em 0; border-radius:2em;
+}
+.score details { margin-top:6px; pointer-events:auto; }
+.score label { display:block; }
+.software .panel { backdrop-filter:none; background:#041b29eb; }
+.vertical #alert { display:none; }

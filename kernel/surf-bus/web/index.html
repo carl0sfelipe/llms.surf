@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>llms.surf world</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="world.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
 <body>
 <canvas id="scene" aria-label="Surf world: each wave is a dispatched task"></canvas>
 
+<output id="trace" hidden></output>
 <div id="hud" class="hud">
   <div class="panel top-left">
     <div class="brand">llms.surf <span class="dim">world</span></div>
@@ -32,9 +34,10 @@
   </div>
 
   <div class="panel top-right score">
-    <div class="dim">Free Surf · Host vs AI</div>
+    <div id="room" class="dim">Free Surf · Host vs AI</div>
     <div class="scoreline"><span>HOST <b id="score-host">0</b></span><span>AI <b id="score-ai">0</b></span></div>
     <div id="riding" class="dim">paddle with WASD / arrows</div>
+    <details><summary>Motion</summary><label>Shake <input type="range" id="shake" value="100"></label><label><input type="checkbox" id="flash"> Reduce flash</label><label><input type="checkbox" id="motion"> Reduce camera</label></details>
   </div>
 
   <div class="panel left feed-wrap">

@@ -10,8 +10,12 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ---------- scene ----------
 const canvas = $('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+const gl = renderer.getContext();
+const debug = gl.getExtension('WEBGL_debug_renderer_info');
+const software = debug && /swiftshader|llvmpipe/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));
+if (software) document.body.classList.add("software");
+renderer.setPixelRatio(software ? Math.min(0.5, 400 / innerWidth) : Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x8fd3ea);
 scene.fog = new THREE.Fog(0x8fd3ea, 90, 260);
@@ -21,16 +25,16 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.6);
 sun.position.set(-40, 80, 30);
 scene.add(sun);
 
-const SHORE_Z = 38, OUTSIDE_Z = -70, BREAK_Z = 30;
-const OCEAN_W = 260, OCEAN_D = 200, SEG_W = 140, SEG_D = 110;
+import { createGame, removeAt, SHORE_Z, OUTSIDE_Z, BREAK_Z } from './rules.js';
+import { makeSea } from './sea.js';
+import { makeFeel } from './feel.js';
+const game = createGame();
+const controls = { ax: 0, az: 0, pop: false };
+const inputs = [controls, null];
+const OCEAN_W = 260, OCEAN_D = 200, SEG_W = software ? 52 : 180, SEG_D = software ? 64 : 160;
 const oceanGeo = new THREE.PlaneGeometry(OCEAN_W, OCEAN_D, SEG_W, SEG_D);
 oceanGeo.rotateX(-Math.PI / 2);
 oceanGeo.translate(0, 0, -50);
-const oceanColors = new Float32Array(oceanGeo.attributes.position.count * 3);
-oceanGeo.setAttribute('color', new THREE.BufferAttribute(oceanColors, 3));
-const ocean = new THREE.Mesh(oceanGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.05, flatShading: true }));
-scene.add(ocean);
-
 const beach = new THREE.Mesh(new THREE.BoxGeometry(OCEAN_W, 2, 40), new THREE.MeshStandardMaterial({ color: 0xf1dca7, roughness: 1 }));
 beach.position.set(0, -0.6, SHORE_Z + 20);
 scene.add(beach);
@@ -39,36 +43,23 @@ scene.add(beach);
 // h(x, z) = chop + sum of ridges. A ridge is a gaussian bump in z travelling
 // toward the shore, with a gaussian falloff in x. Sets are for Free Surf;
 // agent ridges belong to runs and move only when the run progresses.
-const ridges = [];
+const ridges = game.ridges;
 let windFactor = 1; // calm 1, breeze 1.25, offshore 1.5, gale 1.9
-function spawnSet() {
-  ridges.push({ kind: 'set', x: (Math.random() - 0.5) * 120, z: OUTSIDE_Z - 10, speed: 5.5 + Math.random() * 1.5, height: 1.6 + Math.random() * 0.9, sx: 34, sz: 3.2 });
-}
 function heightAt(x, z, t) {
   let h = 0.18 * Math.sin(x * 0.21 + t * 1.3 * windFactor) + 0.14 * Math.sin(z * 0.27 - t * 1.7) + 0.08 * Math.sin((x + z) * 0.5 + t * 2.3 * windFactor);
-  for (const r of ridges) {
+  for (let i = 0; i < ridges.length; i++) {
+    const r = ridges[i];
+    if (r.height <= 0 || Math.abs(z - r.z) > r.sz * 6) continue;
     const dz = z - r.z, dx = x - r.x;
     const steep = dz > 0 ? 0.75 : 1.4; // steeper face toward the shore
     h += r.height * Math.exp(-(dz * dz) / (2 * (r.sz * steep) ** 2) - (dx * dx) / (2 * r.sx * r.sx));
   }
   return h;
 }
-const deep = new THREE.Color(0x0e5a78), shallow = new THREE.Color(0x3ec2d6), foam = new THREE.Color(0xf4fbff), tmp = new THREE.Color();
-function updateOcean(t) {
-  const p = oceanGeo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i);
-    const h = heightAt(x, z, t);
-    p.setY(i, h);
-    const near = clamp((z - OUTSIDE_Z) / (SHORE_Z - OUTSIDE_Z), 0, 1);
-    tmp.copy(deep).lerp(shallow, near * 0.8);
-    if (h > 1.1) tmp.lerp(foam, clamp((h - 1.1) / 1.2, 0, 1));
-    oceanColors[i * 3] = tmp.r; oceanColors[i * 3 + 1] = tmp.g; oceanColors[i * 3 + 2] = tmp.b;
-  }
-  p.needsUpdate = true;
-  oceanGeo.attributes.color.needsUpdate = true;
-  oceanGeo.computeVertexNormals();
-}
+const updateOcean = makeSea(THREE, scene, oceanGeo, heightAt);
+const feel = makeFeel(THREE, scene);
+let tube = null;
+const tiers = { maneuver: 'small', tube_in: 'medium', rescue: 'medium', wipeout: 'large', arrival: 'large' };
 
 // ---------- text sprites ----------
 function label(text, color = '#ffffff', scale = 1) {
@@ -134,7 +125,7 @@ function agentFor(ev) {
   const tag = label(name, '#ffffff', 0.7);
   scene.add(mesh, tag);
   mesh.userData.run_id = ev.run_id;
-  const a = { run_id: ev.run_id, mesh, tag, ridge, x, z: OUTSIDE_Z, targetZ: OUTSIDE_Z, state: 'forming', flip: 0, spin: 0, hop: 0, glow: 0, started: Date.now(), done: 0, jetski: null, name };
+  const a = { phase: h, run_id: ev.run_id, mesh, tag, ridge, x, z: OUTSIDE_Z, targetZ: OUTSIDE_Z, state: 'forming', flip: 0, spin: 0, hop: 0, glow: 0, started: Date.now(), done: 0, jetski: null, name };
   agents.set(ev.run_id, a);
   return a;
 }
@@ -148,50 +139,40 @@ function jetski() {
 }
 
 // ---------- player and AI bot (Free Surf, Host vs AI) ----------
-const player = { mesh: makeSurfer(0xff4f81, 0x1c3d5a), x: 6, z: 0, vx: 0, vz: 0, riding: null, score: 0, name: 'HOST' };
-const bot = { mesh: makeSurfer(0x9be15d, 0x3a2a5a), x: -10, z: -10, vx: 0, vz: 0, riding: null, score: 0, name: 'AI', skill: 0.8, decided: null };
+const player = game.surfers[0];
+player.mesh = makeSurfer(0xff4f81, 0x1c3d5a);
+const bot = game.surfers[1];
+bot.mesh = makeSurfer(0x9be15d, 0x3a2a5a);
 const hostTag = label('HOST', '#ff9fbf', 0.6), botTag = label('AI', '#c9ff9a', 0.6);
 scene.add(player.mesh, bot.mesh, hostTag, botTag);
 const keys = new Set();
-
-function tryPopUp(s) {
-  for (const r of ridges) {
-    if (r.kind !== 'set') continue;
-    const dz = s.z - r.z, dx = Math.abs(s.x - r.x);
-    if (dz > -0.5 && dz < 3.2 && dx < r.sx * 0.9 && r.height > 1) { s.riding = r; return true; }
-  }
-  return false;
+import { joinRoom } from './link.js';
+import { trace } from './milestones.js';
+const third = makeSurfer(0xffaa23, 0x241c32);
+const remote = joinRoom(controls, (msg, slot) => {
+  Object.assign(player, msg.surfers[slot]);
+  Object.assign(bot, msg.surfers[(slot + 1) % 3]);
+  third.userData.state = msg.surfers[(slot + 2) % 3];
+  for (let i = ridges.length - 1; i >= 0; i--)
+    if (ridges[i].kind === 'set') removeAt(ridges, i);
+  ridges.push(...msg.ridges);
+}, $('room'));
+if (remote) {
+  scene.add(third);
+  hostTag.visible = botTag.visible = false;
+  $('score-host').previousSibling.textContent = 'YOU ';
+  $('score-ai').previousSibling.textContent = 'NEXT ';
 }
-function stepSurfer(s, dt, ax, az, pop) {
-  if (s.riding) {
-    const r = s.riding;
-    s.x += ax * 9 * dt;
-    s.z = r.z + 1.4;
-    s.score += dt * (1 + Math.abs(ax)) * r.height;
-    if (!ridges.includes(r) || Math.abs(s.x - r.x) > r.sx * 1.2 || r.z > BREAK_Z) { s.riding = null; s.vz = 0; }
-  } else {
-    s.vx += ax * 7 * dt; s.vz += az * 7 * dt;
-    s.vx *= 0.94; s.vz *= 0.94;
-    s.x += s.vx * dt; s.z += s.vz * dt;
-    if (pop) tryPopUp(s);
-  }
-  s.x = clamp(s.x, -125, 125); s.z = clamp(s.z, OUTSIDE_Z - 15, SHORE_Z - 2);
-}
-const botOut = [0, 0, false];
-const bc = (x, z, p) => { botOut[0] = x; botOut[1] = z; botOut[2] = p; return botOut; };
-function botControl(dt) {
-  // Head to the nearest incoming set, wait in front of it, pop up when it arrives.
-  if (bot.riding) return bc(Math.sin(performance.now() / 700) * 0.6, 0, false);
-  let best = null;
-  for (const r of ridges) if (r.kind === 'set' && r.z < bot.z + 2 && (!best || r.z > best.z)) best = r;
-  if (!best) return bc(0, -0.6, false);
-  const ax = clamp((best.x - bot.x) / 10, -1, 1);
-  const az = bot.z > BREAK_Z - 12 ? -1 : 0;
-  if (best.z > bot.z - 2.5 && bot.decided !== best) { bot.decided = best; return bc(ax, az, Math.random() < bot.skill); }
-  return bc(ax, az, false);
+$('shake').oninput = e => { feel.shakeGain = e.target.valueAsNumber / 100; };
+$('flash').onchange = e => { feel.reduceFlash = e.target.checked; };
+$('motion').onchange = e => { feel.reduceCamera = e.target.checked; };
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  feel.reduceCamera = $('motion').checked = true;
+  feel.reduceFlash = $('flash').checked = true;
+  feel.shakeGain = $('shake').valueAsNumber = 0;
 }
 
-// ---------- HUD ----------
+
 const counts = { wave: 0, arrival: 0, wipeout: 0, qa_tag: 0 };
 let lastRun = null;
 const busLat = [], totalLat = [];
@@ -239,6 +220,7 @@ let slowUntil = 0;
 function apply(ev, live) {
   if (ev.run_id) lastRun = ev.run_id;
   feed(ev);
+  trace(ev, $('trace'));
   if (live) {
     busLat.push(Date.now() - ev.emitted_at_us / 1000); if (busLat.length > 300) busLat.shift();
     const t = Date.parse(ev.ts); if (!Number.isNaN(t)) { totalLat.push(Date.now() - t); if (totalLat.length > 300) totalLat.shift(); }
@@ -247,6 +229,14 @@ function apply(ev, live) {
   if (ev.kind === 'qa_tag') { counts.qa_tag++; return; }
   if (!ev.run_id) return;
   const a = agentFor(ev);
+  if (live) {
+    if (tiers[ev.kind]) {
+      a.mesh.position.set(a.x, heightAt(a.x, a.z, simT), a.z);
+      feel.feedback(tiers[ev.kind], a.mesh.position);
+    }
+    if (ev.kind === 'tube_in') tube = a;
+    if (tube === a && ['tube_out', 'wipeout', 'arrival', 'rescue'].includes(ev.kind)) tube = null;
+  }
   switch (ev.kind) {
     case 'wave': counts.wave++; a.state = 'forming'; a.name = ev.attrs.task || a.name; break;
     case 'swell': a.model = ev.attrs.model; a.ridge.height = 1.2 + (hash(ev.attrs.model) % 6) / 10; break;
@@ -389,7 +379,8 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
 canvas.addEventListener('click', (e) => {
-  mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  const rect = canvas.getBoundingClientRect();
+  mouse.set((e.clientX - rect.left) * 2 / rect.width - 1, 1 - (e.clientY - rect.top) * 2 / rect.height);
   ray.setFromCamera(mouse, camera);
   const hit = ray.intersectObjects([...agents.values()].map((a) => a.mesh), true)[0];
   let o = hit?.object;
@@ -400,7 +391,10 @@ canvas.addEventListener('click', (e) => {
 // ---------- loop ----------
 function resize() {
   const vertical = document.body.classList.contains('vertical');
-  const w = vertical ? Math.round(innerHeight * 9 / 16) : innerWidth, h = innerHeight;
+  const w = vertical ? Math.min(innerWidth, Math.round(innerHeight * 9 / 16)) : innerWidth;
+  const h = vertical ? Math.round(w * 16 / 9) : innerHeight;
+  canvas.style.height = h + "px";
+  canvas.style.top = (innerHeight - h) / 2 + "px";
   renderer.setSize(w, h, false);
   canvas.style.width = w + 'px'; canvas.style.left = vertical ? `${(innerWidth - w) / 2}px` : '0';
   camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -408,70 +402,82 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-let last = performance.now(), simT = 0, nextSet = 0, fps = 60;
+let last = performance.now(), simT = 0, fps = 60;
 const camPos = new THREE.Vector3(20, 18, 30), look = new THREE.Vector3();
 const camGoal = new THREE.Vector3(), lookGoal = new THREE.Vector3(); // reused: no allocation per frame
-let hudAt = 0;
+
 function placeSurfer(mesh, x, z, t, tilt = 0) {
   mesh.position.set(x, heightAt(x, z, t) + 0.1, z);
   mesh.rotation.set(tilt, 0, 0);
 }
+let agentDt = 0;
+function moveAgent(a, id) {
+  a.z += (a.targetZ - a.z) * Math.min(1, agentDt * 0.8);
+  a.ridge.z = a.state === 'forming' ? OUTSIDE_Z : a.z - 1.6;
+  a.ridge.height = a.flip || (a.state === 'arrived' && a.z >= BREAK_Z) ? Math.max(0, a.ridge.height - agentDt) : Math.max(a.ridge.height, 1);
+  a.hop = Math.max(0, a.hop - agentDt * 1.6); a.spin = Math.max(0, a.spin - agentDt * 1.4);
+  const riderX = a.x + Math.sin(simT * 0.7 + a.phase) * 1.2;
+  const y = heightAt(riderX, a.z, simT) + 0.1 + Math.sin(a.hop * Math.PI) * 1.8;
+  a.mesh.position.set(riderX, y, a.z);
+  a.mesh.rotation.set(0, a.spin * Math.PI * 2, a.flip ? Math.PI * 0.9 : 0);
+  a.mesh.userData.body.material.emissive?.setHex(a.glow ? 0x0a8f8a : 0x000000);
+  a.tag.visible = a !== tube || feel.reduceCamera;
+  a.tag.position.set(a.mesh.position.x, y + 3, a.z);
+  if (a.jetski) {
+    a.jetski.position.set(a.x + 2.5, heightAt(a.x + 2.5, a.z, simT) + 0.3, a.z + 1);
+    if (last > a.jetskiUntil) { scene.remove(a.jetski); a.jetski = null; }
+  }
+  if (a.done && Date.now() - a.done > a.linger) { scene.remove(a.mesh, a.tag); removeAt(ridges, ridges.indexOf(a.ridge)); agents.delete(id); }
+}
 function frame(now) {
-  const real = Math.min(0.05, (now - last) / 1000);
+  const elapsed = (now - last) / 1000;
+  const real = Math.min(0.05, elapsed);
   last = now;
   fps = fps * 0.95 + (1 / Math.max(real, 1e-3)) * 0.05;
-  const dt = now < slowUntil ? real * 0.25 : real;
+  const dt = real * feel.timeScale * (now < slowUntil ? 0.25 : 1);
   simT += dt;
-  if (simT > nextSet) { spawnSet(); nextSet = simT + 6 + Math.random() * 4; }
-  for (let i = ridges.length - 1; i >= 0; i--) {
-    const r = ridges[i];
-    if (r.kind === 'set') { r.z += r.speed * windFactor * 0.8 * dt; if (r.z > BREAK_Z + 6) ridges.splice(i, 1); else if (r.z > BREAK_Z - 6) r.height *= 1 - dt * 0.9; }
-  }
-  // Player and bot
   const ax = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
   const az = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
-  stepSurfer(player, dt, ax, az, keys.has(' '));
-  const [bx, bz, bp] = botControl(dt);
-  stepSurfer(bot, dt, bx, bz, bp);
+  controls.ax = ax;
+  controls.az = az;
+  controls.pop = keys.has(' ');
+  if (!remote) game.step(dt, inputs, windFactor);
+  const guest = third.userData.state;
+  if (guest) placeSurfer(third, guest.x, guest.z, simT);
   placeSurfer(player.mesh, player.x, player.z, simT, player.riding ? -0.25 : 0);
   placeSurfer(bot.mesh, bot.x, bot.z, simT, bot.riding ? -0.25 : 0);
   hostTag.position.set(player.x, player.mesh.position.y + 3, player.z);
   botTag.position.set(bot.x, bot.mesh.position.y + 3, bot.z);
+  // Agents
+  agentDt = dt;
+  agents.forEach(moveAgent);
+  if (tube && !feel.reduceCamera) {
+    const x = tube.mesh.position.x + 1, z = tube.z + 2.4;
+    camPos.set(x, heightAt(x, z, simT) - 1.15, z);
+    look.copy(tube.mesh.position);
+    look.y += 0.65;
+  } else {
+    camPos.lerp(camGoal.set(player.x + 14, 12, player.z + 24), Math.min(1, real * 2));
+    look.lerp(lookGoal.set(player.x, 0, player.z - 18), Math.min(1, real * 3));
+  }
+  camera.position.copy(camPos);
+  camera.lookAt(look);
+  feel.tick(elapsed, camera);
+  updateOcean(simT, windFactor, player, bot, camera.position.y < heightAt(camPos.x, camPos.z, simT));
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+function refreshHud() {
   $('score-host').textContent = Math.floor(player.score);
   $('score-ai').textContent = Math.floor(bot.score);
   $('riding').textContent = player.riding ? 'riding! steer with A/D' : 'paddle out, Space to pop up on a swell';
-  // Agents
-  for (const [id, a] of agents) {
-    a.z += (a.targetZ - a.z) * Math.min(1, dt * 0.8);
-    a.ridge.z = a.state === 'forming' ? OUTSIDE_Z : a.z - 1.6;
-    a.ridge.height = a.state === 'lost' || a.state === 'arrived' ? Math.max(0, a.ridge.height - dt) : Math.max(a.ridge.height, 1);
-    a.hop = Math.max(0, a.hop - dt * 1.6); a.spin = Math.max(0, a.spin - dt * 1.4);
-    const y = heightAt(a.x, a.z, simT) + 0.1 + Math.sin(a.hop * Math.PI) * 1.8;
-    a.mesh.position.set(a.x + Math.sin(simT * 0.7 + hash(id)) * 1.2, y, a.z);
-    a.mesh.rotation.set(0, a.spin * Math.PI * 2, a.flip ? Math.PI * 0.9 : 0);
-    a.mesh.userData.body.material.emissive?.setHex(a.glow ? 0x0a8f8a : 0x000000);
-    a.tag.position.set(a.mesh.position.x, y + 3, a.z);
-    if (a.jetski) {
-      a.jetski.position.set(a.x + 2.5, heightAt(a.x + 2.5, a.z, simT) + 0.3, a.z + 1);
-      if (now > a.jetskiUntil) { scene.remove(a.jetski); a.jetski = null; }
-    }
-    if (a.done && Date.now() - a.done > a.linger) { scene.remove(a.mesh, a.tag); ridges.splice(ridges.indexOf(a.ridge), 1); agents.delete(id); }
-  }
-  updateOcean(simT);
-  // Camera follows the host from the shore side, a little above.
-  camPos.lerp(camGoal.set(player.x + 14, 14, player.z + 24), Math.min(1, real * 2));
-  camera.position.copy(camPos);
-  look.lerp(lookGoal.set(player.x, 0, player.z - 18), Math.min(1, real * 3));
-  camera.lookAt(look);
-  renderer.render(scene, camera);
-  if (now - hudAt > 250) { // HUD text and percentiles 4x per second, not every frame
-    hudAt = now;
-    for (const k in counts) { const el = $('n-' + (k === 'qa_tag' ? 'qa' : k)); if (el) el.textContent = counts[k]; }
-    $('lat').textContent = p95(busLat);
-    $('lat-total').textContent = p95(totalLat);
-  }
-  requestAnimationFrame(frame);
+
+  for (const k in counts) { const el = $('n-' + (k === 'qa_tag' ? 'qa' : k)); if (el) el.textContent = counts[k]; }
+  $('lat').textContent = p95(busLat);
+  $('lat-total').textContent = p95(totalLat);
 }
+setInterval(refreshHud, 250);
+
 connect();
 refreshEnergy();
 setInterval(refreshEnergy, 30000);

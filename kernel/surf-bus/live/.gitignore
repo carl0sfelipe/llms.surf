@@ -1,0 +1,4 @@
+node_modules/
+qa-progress.json*
+qa-failed.jsonl
+world.png
