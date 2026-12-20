@@ -287,3 +287,21 @@ fn xray_diff_includes_new_files_without_touching_the_index() {
     let status = std::process::Command::new("git").arg("-C").arg(&dir).args(["status", "--porcelain"]).output().unwrap();
     assert!(String::from_utf8_lossy(&status.stdout).contains("?? new.py"), "real index was touched");
 }
+
+/// Real tokens: the X-ray reads opencode's own session row (read-only).
+#[test]
+fn xray_reads_real_opencode_tokens() {
+    let dir = tmpdir("tokens");
+    let logs = dir.join(".dispatch/logs");
+    std::fs::create_dir_all(logs.join("inbox")).unwrap();
+    std::fs::write(logs.join("inbox/rt.opencode-session"), "ses_test123\n").unwrap();
+    let db = dir.join("oc.db");
+    let sql = "create table session_v2(id text, tokens_input int, tokens_output int, tokens_reasoning int, tokens_cache_read int, tokens_cache_write int, cost real, time_created int, time_updated int); insert into session_v2 values('ses_test123', 1000, 300, 100, 50, 0, 0.0, 1000, 11000);";
+    assert!(std::process::Command::new("sqlite3").arg(&db).arg(sql).status().unwrap().success());
+    std::env::set_var("OPENCODE_DB", &db);
+    let t = surf_bus::xray::opencode_tokens(&logs.join("events.jsonl"), "rt").unwrap();
+    assert_eq!(t["input"], 1000.0);
+    assert_eq!(t["tok_s"], 40.0);
+    std::fs::write(logs.join("inbox/bad.opencode-session"), "x'; drop table session_v2; --").unwrap();
+    assert!(surf_bus::xray::opencode_tokens(&logs.join("events.jsonl"), "bad").is_none());
+}

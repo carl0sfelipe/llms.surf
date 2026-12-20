@@ -110,6 +110,20 @@ impl State {
             return 0;
         }
         let raw_type = raw.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+        let mut drafts = drafts;
+        // Real wind: when the run is over and the runner left token counts,
+        // tok/s replaces the tool-call proxy for this run.
+        if raw_type == "run_finished" {
+            if let Some(t) = crate::xray::opencode_tokens(&path, &run_id) {
+                let tok_s = t["tok_s"].as_f64().unwrap_or(0.0);
+                let bucket = match tok_s as u64 { 0..=19 => "calm", 20..=59 => "breeze", 60..=149 => "offshore", _ => "gale" };
+                let mut attrs = serde_json::Map::new();
+                attrs.insert("bucket".into(), Value::String(bucket.into()));
+                attrs.insert("tok_s".into(), t["tok_s"].clone());
+                attrs.insert("source".into(), Value::String("opencode session_v2 (output+reasoning tokens / wall time)".into()));
+                drafts.push(Draft { kind: Kind::Wind, label: format!("wind: {bucket} ({tok_s:.1} tok/s measured)"), attrs });
+            }
+        }
         let n = drafts.len();
         for d in drafts {
             self.seq += 1;

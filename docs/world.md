@@ -55,15 +55,17 @@ lockfile. O build é `--offline`.
 | Energia verde / amarelo / vermelho, não bloqueante | ok | `energy_is_advice_never_a_block` |
 | 0 viewers: Host vs IA com overlay | ok: bot da IA disputa as séries com o host; `H` = HUD limpo, `L` = 9:16 | manual |
 
-Suíte do repo: `tests/test-surf-bus.sh` (13 testes Rust + checagem de sintaxe do mundo).
+Suíte do repo: `tests/test-surf-bus.sh` (14 testes Rust + checagem de sintaxe do mundo).
 
 ## O que é medido de verdade e o que não é
 
-- **Vento é um proxy.** Os runners não emitem tok/s; o vento é tool calls por
-  minuto, e o evento diz isso (`proxy`).
-- **Tokens:** só aparecem no Raio-X se o `metric` do runner trouxer campo com
-  `token` no nome. Hoje o opencode não traz; o Raio-X escreve "not emitted by
-  this runner" em vez de inventar.
+- **Vento:** durante o run, é tool calls por minuto (proxy, o evento diz
+  `proxy`). Quando o run termina e o runner é o opencode, o bus emite um Vento
+  medido em tok/s (tokens de saída + raciocínio / tempo de parede, lidos do
+  `session_v2` do próprio opencode, só leitura). No run de 20/12: 45,3 tok/s.
+- **Tokens:** o Raio-X mostra os tokens reais (entrada, saída, raciocínio,
+  cache) do opencode pelo mesmo caminho. Outros runners: "not emitted by this
+  runner" até emitirem campo com `token` no `metric`.
 - **O diff é do agora**, não do instante do evento: árvore de trabalho contra
   HEAD, arquivos novos incluídos, via índice de rascunho fora do workdir (o
   índice real não é tocado). `.dispatch/` fica fora.

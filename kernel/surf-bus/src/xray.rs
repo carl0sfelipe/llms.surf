@@ -75,6 +75,38 @@ pub fn worktree_diff(workdir: &Path) -> (String, String) {
     out
 }
 
+/// Real token counts for an opencode run, read-only from opencode's own
+/// database (`session_v2`), through the session id the runner wrote in the
+/// run inbox. None when the run is not opencode or the data is missing.
+pub fn opencode_tokens(events_file: &Path, run_id: &str) -> Option<Value> {
+    let inbox = events_file.parent()?.join("inbox");
+    let sid = std::fs::read_to_string(inbox.join(format!("{run_id}.opencode-session"))).ok()?;
+    let sid = sid.trim();
+    if sid.is_empty() || !sid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    let db = std::env::var("OPENCODE_DB")
+        .unwrap_or_else(|_| format!("{}/.local/share/opencode/opencode.db", std::env::var("HOME").unwrap_or_default()));
+    let sql = format!(
+        "select tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, cost, time_created, time_updated from session_v2 where id='{sid}'"
+    );
+    let out = Command::new("sqlite3").args(["-readonly", "-json", &db, &sql]).output().ok()?;
+    let rows: Vec<Value> = serde_json::from_slice(&out.stdout).ok()?;
+    let r = rows.into_iter().next()?;
+    let n = |k: &str| r.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+    let secs = (n("time_updated") - n("time_created")) / 1000.0;
+    let generated = n("tokens_output") + n("tokens_reasoning");
+    let tok_s = if secs > 0.0 { generated / secs } else { 0.0 };
+    Some(json!({
+        "source": "opencode session_v2",
+        "session": sid,
+        "input": n("tokens_input"), "output": n("tokens_output"), "reasoning": n("tokens_reasoning"),
+        "cache_read": n("tokens_cache_read"), "cache_write": n("tokens_cache_write"),
+        "cost": n("cost"), "wall_s": (secs * 10.0).round() / 10.0,
+        "tok_s": (tok_s * 10.0).round() / 10.0,
+    }))
+}
+
 pub fn read_run(events_file: &Path, run_id: &str) -> Vec<Value> {
     std::fs::read_to_string(events_file)
         .unwrap_or_default()
@@ -114,7 +146,11 @@ pub fn build(events_file: &Path, run_id: &str, with_git: bool) -> XRay {
             json!({
                 "estimated_cost": text(m, "estimated_cost"),
                 "work_s": text(m, "flash_work_s"),
-                "tokens": if tokens.is_empty() { Value::String("not emitted by this runner".into()) } else { Value::Object(tokens) },
+                "tokens": match (tokens.is_empty(), opencode_tokens(events_file, run_id)) {
+                    (false, _) => Value::Object(tokens),
+                    (true, Some(t)) => t,
+                    (true, None) => Value::String("not emitted by this runner".into()),
+                },
             })
         }
         None => json!({"note": "no metric event yet"}),
