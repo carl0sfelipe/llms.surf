@@ -28,3 +28,10 @@ Run `node qa.mjs` for a bounded batch or `node qa.mjs --persistent` to
 checkpoint every 100 sessions in the current working directory. Use a separate
 writable directory per worker. Failures post to the local QA queue. Undelivered
 reports stay in qa-failed.jsonl. Ctrl-C stops the worker.
+
+Run `node allocations.mjs` with the same Playwright setup to profile a
+running world. For comparable runs, use an empty event root on each side
+and the same GPU and browser. After a 25-second warmup the script samples
+six seconds of frame callbacks, including collected objects. The JSON
+separates application, vendor and native samples and reports estimated
+bytes per frame. Sampling can miss small allocations.

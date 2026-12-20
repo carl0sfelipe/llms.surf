@@ -45,16 +45,28 @@ scene.add(beach);
 // agent ridges belong to runs and move only when the run progresses.
 const ridges = game.ridges;
 let windFactor = 1; // calm 1, breeze 1.25, offshore 1.5, gale 1.9
-function heightAt(x, z, t) {
-  let h = 0.18 * Math.sin(x * 0.21 + t * 1.3 * windFactor) + 0.14 * Math.sin(z * 0.27 - t * 1.7) + 0.08 * Math.sin((x + z) * 0.5 + t * 2.3 * windFactor);
-  for (let i = 0; i < ridges.length; i++) {
-    const r = ridges[i];
-    if (r.height <= 0 || Math.abs(z - r.z) > r.sz * 6) continue;
-    const dz = z - r.z, dx = x - r.x;
-    const steep = dz > 0 ? 0.75 : 1.4; // steeper face toward the shore
-    h += r.height * Math.exp(-(dz * dz) / (2 * (r.sz * steep) ** 2) - (dx * dx) / (2 * r.sx * r.sx));
+// Batch mode writes the same surface into the packed XYZ mesh. The scalar
+// path is used for boards, camera and event effects.
+function heightAt(x, z, t, grid = null) {
+  const end = grid === null ? 3 : grid.length;
+  const phase = t * windFactor;
+  for (let offset = 0; offset < end; offset += 3) {
+    const px = grid === null ? x : grid[offset];
+    const pz = grid === null ? z : grid[offset + 2];
+    let h = 0.18 * Math.sin(px * 0.21 + phase * 1.3)
+      + 0.14 * Math.sin(pz * 0.27 - t * 1.7)
+      + 0.08 * Math.sin((px + pz) * 0.5 + phase * 2.3);
+    for (let i = 0; i < ridges.length; i++) {
+      const r = ridges[i];
+      const dz = pz - r.z;
+      if (r.height <= 0 || Math.abs(dz) > r.sz * 6) continue;
+      const width = r.sz * (dz > 0 ? 0.75 : 1.4);
+      const dx = px - r.x;
+      h += r.height * Math.exp(-(dz * dz) / (2 * width * width) - (dx * dx) / (2 * r.sx * r.sx));
+    }
+    if (grid === null) return h;
+    grid[offset + 1] = h;
   }
-  return h;
 }
 const updateOcean = makeSea(THREE, scene, oceanGeo, heightAt);
 const feel = makeFeel(THREE, scene);
@@ -231,7 +243,7 @@ function apply(ev, live) {
   const a = agentFor(ev);
   if (live) {
     if (tiers[ev.kind]) {
-      a.mesh.position.set(a.x, heightAt(a.x, a.z, simT), a.z);
+      a.mesh.position.set(a.x, heightAt(a.x, a.z, clock.time), a.z);
       feel.feedback(tiers[ev.kind], a.mesh.position);
     }
     if (ev.kind === 'tube_in') tube = a;
@@ -348,7 +360,7 @@ function screenshot() {
 async function saveQa() {
   const body = {
     kind: qaKind, note: $('qa-note').value, world: 'surf', run_id: lastRun || '',
-    state: { player: { x: +player.x.toFixed(2), z: +player.z.toFixed(2), riding: !!player.riding, score: +player.score.toFixed(1) }, bot_score: +bot.score.toFixed(1), agents: agents.size, ridges: ridges.length, wind: windFactor, fps: Math.round(fps) },
+    state: { player: { x: +player.x.toFixed(2), z: +player.z.toFixed(2), riding: !!player.riding, score: +player.score.toFixed(1) }, bot_score: +bot.score.toFixed(1), agents: agents.size, ridges: ridges.length, wind: windFactor, fps: Math.round(clock.fps) },
     screenshot: screenshot(),
   };
   $('qa').classList.add('hidden');
@@ -402,7 +414,8 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-let last = performance.now(), simT = 0, fps = 60;
+// Keep fractional timestamps in reusable numeric fields, not module bindings.
+const clock = { last: performance.now(), time: 0, fps: 60, dt: 0 };
 const camPos = new THREE.Vector3(20, 18, 30), look = new THREE.Vector3();
 const camGoal = new THREE.Vector3(), lookGoal = new THREE.Vector3(); // reused: no allocation per frame
 
@@ -410,32 +423,33 @@ function placeSurfer(mesh, x, z, t, tilt = 0) {
   mesh.position.set(x, heightAt(x, z, t) + 0.1, z);
   mesh.rotation.set(tilt, 0, 0);
 }
-let agentDt = 0;
+
 function moveAgent(a, id) {
-  a.z += (a.targetZ - a.z) * Math.min(1, agentDt * 0.8);
+  const dt = clock.dt;
+  a.z += (a.targetZ - a.z) * Math.min(1, dt * 0.8);
   a.ridge.z = a.state === 'forming' ? OUTSIDE_Z : a.z - 1.6;
-  a.ridge.height = a.flip || (a.state === 'arrived' && a.z >= BREAK_Z) ? Math.max(0, a.ridge.height - agentDt) : Math.max(a.ridge.height, 1);
-  a.hop = Math.max(0, a.hop - agentDt * 1.6); a.spin = Math.max(0, a.spin - agentDt * 1.4);
-  const riderX = a.x + Math.sin(simT * 0.7 + a.phase) * 1.2;
-  const y = heightAt(riderX, a.z, simT) + 0.1 + Math.sin(a.hop * Math.PI) * 1.8;
+  a.ridge.height = a.flip || (a.state === 'arrived' && a.z >= BREAK_Z) ? Math.max(0, a.ridge.height - dt) : Math.max(a.ridge.height, 1);
+  a.hop = Math.max(0, a.hop - dt * 1.6); a.spin = Math.max(0, a.spin - dt * 1.4);
+  const riderX = a.x + Math.sin(clock.time * 0.7 + a.phase) * 1.2;
+  const y = heightAt(riderX, a.z, clock.time) + 0.1 + Math.sin(a.hop * Math.PI) * 1.8;
   a.mesh.position.set(riderX, y, a.z);
   a.mesh.rotation.set(0, a.spin * Math.PI * 2, a.flip ? Math.PI * 0.9 : 0);
   a.mesh.userData.body.material.emissive?.setHex(a.glow ? 0x0a8f8a : 0x000000);
   a.tag.visible = a !== tube || feel.reduceCamera;
   a.tag.position.set(a.mesh.position.x, y + 3, a.z);
   if (a.jetski) {
-    a.jetski.position.set(a.x + 2.5, heightAt(a.x + 2.5, a.z, simT) + 0.3, a.z + 1);
-    if (last > a.jetskiUntil) { scene.remove(a.jetski); a.jetski = null; }
+    a.jetski.position.set(a.x + 2.5, heightAt(a.x + 2.5, a.z, clock.time) + 0.3, a.z + 1);
+    if (clock.last > a.jetskiUntil) { scene.remove(a.jetski); a.jetski = null; }
   }
   if (a.done && Date.now() - a.done > a.linger) { scene.remove(a.mesh, a.tag); removeAt(ridges, ridges.indexOf(a.ridge)); agents.delete(id); }
 }
 function frame(now) {
-  const elapsed = (now - last) / 1000;
+  const elapsed = (now - clock.last) / 1000;
   const real = Math.min(0.05, elapsed);
-  last = now;
-  fps = fps * 0.95 + (1 / Math.max(real, 1e-3)) * 0.05;
+  clock.last = now;
+  clock.fps = clock.fps * 0.95 + (1 / Math.max(real, 1e-3)) * 0.05;
   const dt = real * feel.timeScale * (now < slowUntil ? 0.25 : 1);
-  simT += dt;
+  clock.time += dt;
   const ax = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
   const az = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
   controls.ax = ax;
@@ -443,17 +457,17 @@ function frame(now) {
   controls.pop = keys.has(' ');
   if (!remote) game.step(dt, inputs, windFactor);
   const guest = third.userData.state;
-  if (guest) placeSurfer(third, guest.x, guest.z, simT);
-  placeSurfer(player.mesh, player.x, player.z, simT, player.riding ? -0.25 : 0);
-  placeSurfer(bot.mesh, bot.x, bot.z, simT, bot.riding ? -0.25 : 0);
+  if (guest) placeSurfer(third, guest.x, guest.z, clock.time);
+  placeSurfer(player.mesh, player.x, player.z, clock.time, player.riding ? -0.25 : 0);
+  placeSurfer(bot.mesh, bot.x, bot.z, clock.time, bot.riding ? -0.25 : 0);
   hostTag.position.set(player.x, player.mesh.position.y + 3, player.z);
   botTag.position.set(bot.x, bot.mesh.position.y + 3, bot.z);
   // Agents
-  agentDt = dt;
+  clock.dt = dt;
   agents.forEach(moveAgent);
   if (tube && !feel.reduceCamera) {
     const x = tube.mesh.position.x + 1, z = tube.z + 2.4;
-    camPos.set(x, heightAt(x, z, simT) - 1.15, z);
+    camPos.set(x, heightAt(x, z, clock.time) - 1.15, z);
     look.copy(tube.mesh.position);
     look.y += 0.65;
   } else {
@@ -463,7 +477,7 @@ function frame(now) {
   camera.position.copy(camPos);
   camera.lookAt(look);
   feel.tick(elapsed, camera);
-  updateOcean(simT, windFactor, player, bot, camera.position.y < heightAt(camPos.x, camPos.z, simT));
+  updateOcean(clock.time, windFactor, player, bot, camera.position.y < heightAt(camPos.x, camPos.z, clock.time));
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

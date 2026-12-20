@@ -107,21 +107,19 @@ export function makeSea(THREE, scene, geometry, heightAt) {
     }
     normals.needsUpdate=true;
   }
-  let previous=0;
   function track(target,s) {
     target.set(s.x,s.z,s.vx,s.riding ? 6 : s.vz);
   }
   return function updateOcean(t, factor, player, bot, underwater) {
-    const fade=Math.exp(-2.2*(t-previous));
-    previous=t;
+    const fade=Math.exp(-2.2*(t-time.value));
     time.value=t;
     wind.value=factor;
     submerged.value=underwater;
     track(host.value,player);
     track(rival.value,bot);
+    heightAt(0,0,t,positions.array);
     for(let i=0;i<positions.count;i++){
-      const h=heightAt(positions.getX(i),positions.getZ(i),t);
-      positions.setY(i,h);
+      const h=positions.array[i*3+1];
       spray.array[i]=Math.max(spray.array[i]*fade,Math.min(1,(h-1.1)*1.65));
     }
     spray.needsUpdate=positions.needsUpdate=true;

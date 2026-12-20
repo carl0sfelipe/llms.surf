@@ -11,7 +11,7 @@ export function createGame(random = Math.random) {
     x, z: -10 * i, vx: 0, vz: 0, riding: null, score: 0, skill: 0.8, decided: null
   }));
   const ridges = [];
-  let simT = 0, nextSet = 0;
+  const clock = { time: 0, nextSet: 0 };
   // Even at calm speed a set crosses the whole field before the sixth spawn.
   const sets = Array.from({ length: 6 }, () => ({
     kind: 'set', x: 0, z: 0, speed: 0, height: 0, sx: 34, sz: 3.2
@@ -53,11 +53,11 @@ export function createGame(random = Math.random) {
     }
     s.x = clamp(s.x, -125, 125); s.z = clamp(s.z, OUTSIDE_Z - 15, SHORE_Z - 2);
   }
-  const botOut = [0, 0, false];
-  const bc = (x, z, p) => { botOut[0] = x; botOut[1] = z; botOut[2] = p; return botOut; };
+  const botOut = { ax: 0, az: 0, pop: false };
+  const bc = (x, z, p) => { botOut.ax = x; botOut.az = z; botOut.pop = p; return botOut; };
   function botControl(bot) {
     // Head to the nearest incoming set, wait in front of it, pop up when it arrives.
-    if (bot.riding) return bc(Math.sin(simT / 0.7) * 0.6, 0, false);
+    if (bot.riding) return bc(Math.sin(clock.time / 0.7) * 0.6, 0, false);
     let best = null;
     for (let i = 0; i < ridges.length; i++) {
       const r = ridges[i];
@@ -71,20 +71,17 @@ export function createGame(random = Math.random) {
   }
 
   function step(dt, inputs, windFactor) {
-    simT += dt;
-    if (simT > nextSet) { spawnSet(); nextSet = simT + 6 + random() * 4; }
+    clock.time += dt;
+    if (clock.time > clock.nextSet) { spawnSet(); clock.nextSet = clock.time + 6 + random() * 4; }
     for (let i = ridges.length - 1; i >= 0; i--) {
       const r = ridges[i];
       if (r.kind === 'set') { r.z += r.speed * windFactor * 0.8 * dt; if (r.z > BREAK_Z + 6) removeAt(ridges, i); else if (r.z > BREAK_Z - 6) r.height *= 1 - dt * 0.9; }
     }
 
     for (let i = 0; i < inputs.length; i++) {
-      const s = surfers[i], input = inputs[i];
-      if (input) stepSurfer(s, dt, input.ax, input.az, input.pop);
-      else {
-        const ai = botControl(s);
-        stepSurfer(s, dt, ai[0], ai[1], ai[2]);
-      }
+      const s = surfers[i];
+      const input = inputs[i] || botControl(s);
+      stepSurfer(s, dt, input.ax, input.az, input.pop);
     }
   }
   return { surfers, ridges, step };

@@ -45,6 +45,7 @@ export function makeFeel(THREE, scene) {
   let timeScale = 1;  // rest 1, forced to 0 while a hit stop is active
   let freezeLeft = 0; // hit stop seconds remaining, counts down on real time
   let flashI = 0;     // current flash light intensity
+  let active = 0;
   let sinceFlash = 1; // real seconds since the last flash (starts armed)
   let shakeT = 0;     // shake phase clock, advanced on real time
   let cursor = 0;     // round-robin position in the particle pool
@@ -84,6 +85,7 @@ export function makeFeel(THREE, scene) {
       p.mesh.position.set(px + rand(-0.2, 0.2) * spread, py, pz + rand(-0.2, 0.2) * spread);
       p.mesh.scale.set(1, 1, 1);
       p.mesh.visible = true;
+      active++;
       spawned++;
     }
     cursor = (cursor + count) % POOL_SIZE;
@@ -95,6 +97,7 @@ export function makeFeel(THREE, scene) {
       if (!p.active) continue;
       p.age += real;
       if (p.age >= p.life) { // settle back to rest exactly
+        active--;
         p.active = false;
         p.mesh.visible = false;
         p.mesh.scale.set(1, 1, 1);
@@ -140,7 +143,8 @@ export function makeFeel(THREE, scene) {
 
   function tick(real, camera) {
     const r = Math.max(0, real || 0);
-    sinceFlash += r;
+    if (sinceFlash < FLASH_INTERVAL) sinceFlash += r;
+    if (!active && !trauma && !strength && !flashI && timeScale === 1) return;
     // freeze timer and every recovery below run on REAL time, so the feel
     // layer settles back to rest even while the simulation is frozen.
     if (freezeLeft > 0) {
@@ -152,7 +156,7 @@ export function makeFeel(THREE, scene) {
     strength = Math.max(0, strength - STRENGTH_DECAY * r);
     flashI = Math.max(0, flashI - FLASH_DECAY * r);
     flashLight.intensity = flashI;
-    updateSplash(r);
+    if (active) updateSplash(r);
     if (!reduceCamera) applyShake(r, camera);
   }
 

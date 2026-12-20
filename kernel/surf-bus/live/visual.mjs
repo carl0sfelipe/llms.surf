@@ -47,6 +47,11 @@ try {
       camera.up.set(0,0,-1);
       camera.lookAt(0,0,0);
       updateOcean(4,1,player,bot,false);
+      const samples = oceanGeo.attributes.position;
+      for (let i = 0; i < samples.count; i++) {
+        const expected = Math.fround(heightAt(samples.getX(i), samples.getZ(i), 4));
+        if (samples.getY(i) !== expected) throw Error('Surface and physics differ at vertex ' + i);
+      }
       renderer.render(scene,camera);
       window.ready = true;`;
     await route.fulfill({response:res,body});
