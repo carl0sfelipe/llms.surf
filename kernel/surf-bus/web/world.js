@@ -177,16 +177,18 @@ function stepSurfer(s, dt, ax, az, pop) {
   }
   s.x = clamp(s.x, -125, 125); s.z = clamp(s.z, OUTSIDE_Z - 15, SHORE_Z - 2);
 }
+const botOut = [0, 0, false];
+const bc = (x, z, p) => { botOut[0] = x; botOut[1] = z; botOut[2] = p; return botOut; };
 function botControl(dt) {
   // Head to the nearest incoming set, wait in front of it, pop up when it arrives.
-  if (bot.riding) return [Math.sin(performance.now() / 700) * 0.6, 0, false];
+  if (bot.riding) return bc(Math.sin(performance.now() / 700) * 0.6, 0, false);
   let best = null;
   for (const r of ridges) if (r.kind === 'set' && r.z < bot.z + 2 && (!best || r.z > best.z)) best = r;
-  if (!best) return [0, -0.6, false];
+  if (!best) return bc(0, -0.6, false);
   const ax = clamp((best.x - bot.x) / 10, -1, 1);
   const az = bot.z > BREAK_Z - 12 ? -1 : 0;
-  if (best.z > bot.z - 2.5 && bot.decided !== best) { bot.decided = best; return [ax, az, Math.random() < bot.skill]; }
-  return [ax, az, false];
+  if (best.z > bot.z - 2.5 && bot.decided !== best) { bot.decided = best; return bc(ax, az, Math.random() < bot.skill); }
+  return bc(ax, az, false);
 }
 
 // ---------- HUD ----------
@@ -408,6 +410,8 @@ resize();
 
 let last = performance.now(), simT = 0, nextSet = 0, fps = 60;
 const camPos = new THREE.Vector3(20, 18, 30), look = new THREE.Vector3();
+const camGoal = new THREE.Vector3(), lookGoal = new THREE.Vector3(); // reused: no allocation per frame
+let hudAt = 0;
 function placeSurfer(mesh, x, z, t, tilt = 0) {
   mesh.position.set(x, heightAt(x, z, t) + 0.1, z);
   mesh.rotation.set(tilt, 0, 0);
@@ -455,14 +459,17 @@ function frame(now) {
   }
   updateOcean(simT);
   // Camera follows the host from the shore side, a little above.
-  camPos.lerp(new THREE.Vector3(player.x + 14, 14, player.z + 24), Math.min(1, real * 2));
+  camPos.lerp(camGoal.set(player.x + 14, 14, player.z + 24), Math.min(1, real * 2));
   camera.position.copy(camPos);
-  look.lerp(new THREE.Vector3(player.x, 0, player.z - 18), Math.min(1, real * 3));
+  look.lerp(lookGoal.set(player.x, 0, player.z - 18), Math.min(1, real * 3));
   camera.lookAt(look);
   renderer.render(scene, camera);
-  for (const k of Object.keys(counts)) { const el = $('n-' + (k === 'qa_tag' ? 'qa' : k)); if (el) el.textContent = counts[k]; }
-  $('lat').textContent = p95(busLat);
-  $('lat-total').textContent = p95(totalLat);
+  if (now - hudAt > 250) { // HUD text and percentiles 4x per second, not every frame
+    hudAt = now;
+    for (const k in counts) { const el = $('n-' + (k === 'qa_tag' ? 'qa' : k)); if (el) el.textContent = counts[k]; }
+    $('lat').textContent = p95(busLat);
+    $('lat-total').textContent = p95(totalLat);
+  }
   requestAnimationFrame(frame);
 }
 connect();
