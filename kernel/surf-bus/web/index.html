@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>llms.surf world</title>
+<link rel="stylesheet" href="world.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="scene" aria-label="Surf world: each wave is a dispatched task"></canvas>
+
+<div id="hud" class="hud">
+  <div class="panel top-left">
+    <div class="brand">llms.surf <span class="dim">world</span></div>
+    <div id="energy" class="energy unknown" title="Budget arbiter: advice only, never blocks">
+      <div class="bar"><div class="fill"></div></div>
+      <div class="energy-text"><b id="energy-label">energy ?</b> <span id="energy-advice" class="dim"></span></div>
+    </div>
+    <div class="stats">
+      <span>waves <b id="n-wave">0</b></span>
+      <span>arrivals <b id="n-arrival">0</b></span>
+      <span>wipeouts <b id="n-wipeout">0</b></span>
+      <span>QA tags <b id="n-qa">0</b></span>
+      <span>wind <b id="wind">calm</b></span>
+    </div>
+    <div class="stats dim">
+      <span>bus→browser p95 <b id="lat">-</b></span>
+      <span>agent→browser p95 <b id="lat-total">-</b></span>
+      <span id="conn">connecting</span>
+    </div>
+  </div>
+
+  <div class="panel top-right score">
+    <div class="dim">Free Surf · Host vs AI</div>
+    <div class="scoreline"><span>HOST <b id="score-host">0</b></span><span>AI <b id="score-ai">0</b></span></div>
+    <div id="riding" class="dim">paddle with WASD / arrows</div>
+  </div>
+
+  <div class="panel left feed-wrap">
+    <div class="dim">events (click for X-ray)</div>
+    <ol id="feed" class="feed"></ol>
+  </div>
+
+  <div class="panel bottom keys dim">
+    <span><kbd>WASD</kbd> paddle</span><span><kbd>Space</kbd> pop-up</span><span><kbd>B</kbd> bug</span><span><kbd>I</kbd> idea</span>
+    <span><kbd>Tab</kbd>/<kbd>X</kbd> X-ray</span><span><kbd>H</kbd> clean HUD</span><span><kbd>L</kbd> 16:9 / 9:16</span>
+  </div>
+
+  <div id="milestone" class="milestone hidden"></div>
+</div>
+
+<div id="alert" class="alert hidden" role="alertdialog" aria-live="assertive">
+  <div class="alert-title">Deep Surf</div>
+  <div id="alert-text"></div>
+  <textarea id="alert-msg" rows="2" placeholder="guidance for the agent (goes to its inbox)"></textarea>
+  <div class="row">
+    <button data-act="orient">ORIENT</button>
+    <button data-act="pause">PAUSE</button>
+    <button data-act="take_over">TAKE OVER</button>
+    <button data-act="xray" class="ghost">X-ray</button>
+    <button data-act="dismiss" class="ghost">dismiss</button>
+  </div>
+  <div id="alert-result" class="dim"></div>
+</div>
+
+<aside id="drawer" class="drawer hidden" aria-label="Technical X-ray">
+  <header><b>X-ray</b> <span id="x-run" class="dim"></span><button id="x-close" class="ghost">close (Esc)</button></header>
+  <section id="x-body"></section>
+</aside>
+
+<div id="qa" class="qa hidden" role="dialog">
+  <div><b id="qa-title">Bug</b> <span class="dim">saved locally, 0 tokens</span></div>
+  <input id="qa-note" maxlength="2000" placeholder="short note, Enter to save, Esc to cancel">
+</div>
+
+<script type="module" src="world.js"></script>
+</body>
+</html>

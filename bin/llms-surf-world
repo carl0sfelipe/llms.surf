@@ -1,0 +1,15 @@
+#!/bin/bash
+# llms-surf-world — open the surf world over the dispatch runs on this machine.
+#
+#   bin/llms-surf-world [--root DIR]... [--addr 127.0.0.1:9940] [--streamer] [other surf-bus flags]
+#
+# Builds kernel/surf-bus once (offline, no new crates), then serves the world
+# on loopback. With no --root it watches the current directory. --streamer
+# masks home paths and credential-shaped strings in everything the browser sees.
+set -euo pipefail
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BIN="$REPO_ROOT/kernel/target/release/surf-bus"
+if [ ! -x "$BIN" ] || [ -n "$(find "$REPO_ROOT/kernel/surf-bus/src" -newer "$BIN" -name '*.rs' 2>/dev/null | head -1)" ]; then
+  (cd "$REPO_ROOT/kernel" && cargo build --release -p surf-bus --offline -q)
+fi
+exec "$BIN" --web "$REPO_ROOT/kernel/surf-bus/web" "$@"
