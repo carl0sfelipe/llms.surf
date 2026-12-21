@@ -15,15 +15,15 @@ const GUI_PAGES = [
   ]},
   { group: "Observar", items: [
     { href: "rings.html", label: "Anéis", id: "rings" },
-    { href: "delegations.html", label: "Delegations", id: "delegations" },
-    { href: "dispatches.html", label: "Dispatches", id: "dispatches" },
-    { href: "index.html", label: "Run ao vivo", id: "live" },
+    { href: "delegations.html", label: "Delegações", id: "delegations" },
+    { href: "dispatches.html", label: "Despachos", id: "dispatches" },
+    { href: "index.html", label: "Execução ao vivo", id: "live" },
   ]},
   { group: "Manutenção", items: [
     { href: "corte.html", label: "Corte público", id: "corte" },
-    { href: "incidents.html", label: "Incidents", id: "incidents" },
+    { href: "incidents.html", label: "Incidentes", id: "incidents" },
     { href: "registry.html", label: "Modelos & uso", id: "registry" },
-    { href: "freellmapi.html", label: "Free models", id: "freellmapi" },
+    { href: "freellmapi.html", label: "Modelos grátis", id: "freellmapi" },
   ]},
 ];
 
@@ -46,7 +46,7 @@ function buildSidebar() {
   }
   html += '<div class="sidebar-foot">';
   html += '<button type="button" class="nav-link nav-btn" id="nav-simplify">Modo simples</button>';
-  html += '<a class="nav-link nav-logout" href="/logout" data-nav="logout">Sign out</a>';
+  html += '<a class="nav-link nav-logout" href="/logout" data-nav="logout">Sair</a>';
   html += '</div>';
   host.innerHTML = html;
 
@@ -182,9 +182,23 @@ function fmtTs(ts) {
   if (!ts) return "—";
   try {
     const d = typeof ts === "number" ? new Date(ts * 1000) : new Date(ts);
-    return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit",
-      hour: "2-digit", minute: "2-digit" });
+    if (isNaN(d.getTime())) return String(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   } catch (_) { return String(ts); }
+}
+
+function pluralPt(count, singular, plural) {
+  const n = Number(count) || 0;
+  return `${n} ${n === 1 ? singular : plural}`;
+}
+
+function shortPath(raw) {
+  const clean = String(raw || "").trim().replace(/[\\/]+$/, "");
+  if (!clean) return "";
+  if (clean === "~" || clean === "/") return clean;
+  const parts = clean.split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : clean;
 }
 
 function fmtDur(s) {
