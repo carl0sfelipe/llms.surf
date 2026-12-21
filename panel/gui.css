@@ -1623,17 +1623,19 @@ details.porque p { color: var(--fg-secondary); margin: var(--space-2) 0 0; }
 }
 .dl-title-line {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
   width: 100%;
   min-width: 0;
 }
 .dl-title-text {
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 @media (max-width: 768px) {
+  .dl-title-text { flex-basis: 100%; }
   .dl-meta-wrap { padding-left: 0; }
 }
