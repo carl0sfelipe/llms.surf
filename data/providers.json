@@ -43,14 +43,22 @@
       "label": "GLM (Z.ai Coding Plan)",
       "env": "ZAI_API_KEY",
       "kind": "api_key",
-      "note": "Já logado no Z Code e no opencode (zhipuai-coding-plan). Colar aqui é opcional.",
+      "note": "A chave que está no opencode do Beelink falha. Crie uma chave em z.ai, em API Keys, na conta do GLM Coding Plan, e cole aqui. O teste faz uma chamada mínima ao endereço do Coding Plan.",
       "login_cmd": [
+        "timeout",
+        "90",
+        "opencode",
+        "run",
+        "-m",
+        "zhipuai-coding-plan/glm-4.6",
+        "Responda apenas OK"
+      ],
+      "quota": "Nenhum comando mostra a cota do plano ainda.",
+      "test_cmd": [
         "sh",
         "-c",
-        "grep -q '\"zhipuai-coding-plan\"' \"$HOME/.local/share/opencode/auth.json\""
-      ],
-      "test_url": "https://api.z.ai/api/paas/v4/models",
-      "quota": "Nenhum comando mostra a cota do plano ainda."
+        "printf 'Authorization: Bearer %s\\n' \"$ZAI_API_KEY\" | curl -sS -m 60 -o /dev/null -w '%{http_code}' -H @- -H 'Content-Type: application/json' -d '{\"model\":\"glm-4.6\",\"messages\":[{\"role\":\"user\",\"content\":\"OK\"}],\"max_tokens\":5}' https://api.z.ai/api/coding/paas/v4/chat/completions | grep -qx 200"
+      ]
     },
     {
       "id": "cursor",
