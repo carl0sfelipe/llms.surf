@@ -495,7 +495,7 @@
       it.model ? `<span>${esc(it.model)}</span>` : "",
       it.duration_seconds != null ? `<span>${esc(it.duration_seconds)}s</span>` : "",
       it.updated_at ? `<span>${esc(fmtShortTs(it.updated_at))}</span>` : "",
-      it.folder ? `<span>${esc(it.folder)}</span>` : "",
+      it.folder ? `<span>dir: ${esc(it.folder)}</span>` : "",
     ].filter(Boolean).join("");
 
     const requestText = it.request != null && it.request !== ""

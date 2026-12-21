@@ -818,6 +818,8 @@ details.porque p { color: var(--fg-secondary); margin: var(--space-2) 0 0; }
   padding-top: var(--space-3);
   border-top: 1px solid var(--border-subtle);
 }
+/* Keep the simple-mode toggle inside the sidebar footer so it never overlaps page headers. */
+#simplify { display: none !important; }
 .nav-btn {
   width: 100%;
   background: transparent;
