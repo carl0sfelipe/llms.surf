@@ -20,6 +20,11 @@
     <p class="page-sub">Atualiza sozinha a cada 15s.</p>
     <div id="lead"></div>
     <div class="telemetry-strip" id="tiles"></div>
+    <section class="panel" id="delegations-card">
+      <div class="panel-header"><h3 class="panel-title">Delegations</h3>
+        <a class="btn primary" href="delegations.html">Open Delegations</a></div>
+      <div id="dlg-summary"><div class="empty-note">…</div></div>
+    </section>
     <section class="panel">
       <div class="panel-header"><h3 class="panel-title">Rodando agora</h3></div>
       <div id="active"><div class="empty-note">…</div></div>
@@ -41,6 +46,24 @@
   </main>
 
   <script src="gui.js"></script>
+  <script>
+  "use strict";
+  // Delegations at a glance: counts per state, with the link above to the full to-do list.
+  async function loadDelegationsSummary() {
+    const el = document.getElementById("dlg-summary");
+    try {
+      const d = await getJSON("/api/gui/delegations");
+      const c = d.counts || {};
+      el.innerHTML = `<div class="row"><span class="row-main">` +
+        `${c.running || 0} running · ${c.queued || 0} queued · ${c.failed || 0} failed · ${c.done || 0} done` +
+        `</span></div>`;
+    } catch (err) {
+      showError(el, err);
+    }
+  }
+  loadDelegationsSummary();
+  setInterval(loadDelegationsSummary, 15000);
+  </script>
   <script>
   "use strict";
   const $ = (id) => document.getElementById(id);

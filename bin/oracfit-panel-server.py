@@ -108,6 +108,29 @@ MIN_TOKEN_LEN = 16
 AUTH_COOKIE = "oracfit_auth"
 AUTH_COOKIE_MAX_AGE = 30 * 24 * 3600
 
+NEXT_PATH_RE = re.compile(r"^/(?![/\\])[A-Za-z0-9._~/-]*(\?[A-Za-z0-9._~=&%+-]*)?$")
+
+
+def safe_next(raw) -> str:
+    """Where to go after login: a local path of this panel, or /home.html. Never another host:
+    no scheme, no '//', no backslash, no '..', not the login page itself (open redirect guard)."""
+    if not isinstance(raw, str) or len(raw) > 512 or not NEXT_PATH_RE.match(raw):
+        return "/home.html"
+    path = raw.split("?", 1)[0]
+    if ".." in path or path.rstrip("/") in ("/login", ""):
+        return "/home.html"
+    return raw
+
+
+def login_location(path: str, query: str = "") -> str:
+    """/login?next=<the page that was asked for>, only when that page is a safe local path."""
+    target = path + (f"?{query}" if query else "")
+    nxt = safe_next(target)
+    if nxt == "/home.html" and target != "/home.html":
+        return "/login"
+    return "/login?next=" + quote(nxt, safe="")
+
+
 LOGIN_PAGE = """<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -138,10 +161,19 @@ button{padding:12px;border-radius:8px;border:0;background:#FFB800;color:#0B1120;
 <script>
 document.getElementById("f").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const next = new URLSearchParams(location.search).get("next") || "";
   const res = await fetch("/login", {method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({token: document.getElementById("t").value})});
-  if (res.ok) { location.href = "home.html"; return; }
+    body: JSON.stringify({token: document.getElementById("t").value, next: next})});
+  // the server only ever answers a local path (safe_next); anything else falls back to home
+  if (res.ok) {
+    const data = await res.json().catch(() => ({}));
+    const n = typeof data.next === "string" ? data.next : "";
+    const local = n.charAt(0) === "/" && n.charAt(1) !== "/" && !n.includes(String.fromCharCode(92));
+    const dest = local ? n : "/home.html";
+    location.href = dest;
+    return;
+  }
   document.getElementById("err").textContent = "token errado";
 });
 </script>
@@ -1246,7 +1278,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         # isso o login nunca "pega" no túnel
         if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https":
             cookie += "; Secure"
-        out = json.dumps({"ok": True}).encode("utf-8")
+        out = json.dumps({"ok": True, "next": safe_next(body.get("next"))}).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Set-Cookie", cookie)
@@ -2025,9 +2057,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         if self.auth_token is not None:
             if parsed.path in ("/login", "/login/"):
-                if self._authorized():  # já logado — direto pra casa
+                if self._authorized():  # already signed in: straight to the page asked for
                     self.send_response(303)
-                    self.send_header("Location", "home.html")
+                    self.send_header("Location", safe_next(parse_qs(parsed.query).get("next", [""])[0]))
                     self.end_headers()
                     return
                 self._login_page()
@@ -2037,7 +2069,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
                     self._deny_json()
                 else:
                     self.send_response(303)
-                    self.send_header("Location", "/login")
+                    self.send_header("Location", login_location(parsed.path, parsed.query))
                     self.end_headers()
                 return
         if parsed.path.startswith("/ring-file/"):
@@ -2118,7 +2150,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
                 and not self._authorized():
             self.send_response(401 if parsed.path.startswith(("/api/", "/logs", MCP_PATH)) else 303)
             if not parsed.path.startswith(("/api/", "/logs", MCP_PATH)):
-                self.send_header("Location", "/login")
+                self.send_header("Location", login_location(parsed.path, parsed.query))
             self.send_header("Content-Length", "0")
             self.end_headers()
             return

@@ -105,6 +105,23 @@ check "HEAD api without token is refused"             '[ "$(head_code "$BASE/api
 check "HEAD mcp without token is refused"             '[ "$(head_code "$BASE/mcp")" = 401 ]'
 check "HEAD login page stays open"                    '[ "$(head_code "$BASE/login")" != 401 ]'
 check "HEAD page with token works"                    '[ "$(head_code "${AUTH[@]}" "$BASE/delegations.html")" = 200 ]'
+loc() { curl -s -o /dev/null -w "%{redirect_url}" "$@"; }
+check "GET page without token keeps the page in next" '[ "$(loc "$BASE/delegations.html")" = "$BASE/login?next=%2Fdelegations.html" ]'
+check "HEAD page without token keeps it too"           'curl -s -I "$BASE/delegations.html" | grep -qi "^location: /login?next=%2Fdelegations.html"'
+login_next() {  # login_next <next> -> the "next" the server answers
+  curl -s -X POST -H "Content-Type: application/json" "$BASE/login" \
+    -d "{\"token\":\"$TOKEN\",\"next\":$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1")}" |
+    python3 -c "import json,sys; print(json.load(sys.stdin)[\"next\"])"
+}
+check "login returns to the page asked for"  '[ "$(login_next /delegations.html)" = /delegations.html ]'
+check "login keeps a local query"            '[ "$(login_next "/index.html?run=abc")" = "/index.html?run=abc" ]'
+for bad in "https://evil.example/x" "//evil.example/x" "/\\evil.example" "/../etc/passwd" "/login" "javascript:alert(1)" "/a b" ""; do
+  check "login refuses next=$bad"            '[ "$(login_next "$bad")" = /home.html ]'
+done
+check "signed-in /login?next= goes to that page" '[ "$(loc "${AUTH[@]}" "$BASE/login?next=%2Fdelegations.html")" = "$BASE/delegations.html" ]'
+check "signed-in /login?next= never leaves the panel" '[ "$(loc "${AUTH[@]}" "$BASE/login?next=%2F%2Fevil.example")" = "$BASE/home.html" ]'
+check "wrong token gets no next"             '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/login" -d "{\"token\":\"nope-nope-nope-nope\",\"next\":\"/delegations.html\"}")" = 401 ]'
+check "home links to Delegations"            'curl -s "${AUTH[@]}" "$BASE/home.html" | grep -q "href=\"delegations.html\">Open Delegations"'
 check "list needs the token"            '[ "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/gui/delegations")" = 401 ]'
 LIST=$(curl -s "${AUTH[@]}" "$BASE/api/gui/delegations")
 check "list has the agy items"          'echo "$LIST" | grep -q "agy:omarchy:001-disk" && echo "$LIST" | grep -q "agy:beelink:009-hosting"'

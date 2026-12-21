@@ -314,7 +314,7 @@ class OracfitTodoHandler(base.OracfitPanelHandler):
                 self._deny_json()
             else:
                 self.send_response(303)
-                self.send_header("Location", "/login")
+                self.send_header("Location", base.login_location(parsed0.path, parsed0.query))
                 self.end_headers()
             return
         parsed = urlparse(self.path)
