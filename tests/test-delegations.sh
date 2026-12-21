@@ -121,12 +121,13 @@ done
 check "signed-in /login?next= goes to that page" '[ "$(loc "${AUTH[@]}" "$BASE/login?next=%2Fdelegations.html")" = "$BASE/delegations.html" ]'
 check "signed-in /login?next= never leaves the panel" '[ "$(loc "${AUTH[@]}" "$BASE/login?next=%2F%2Fevil.example")" = "$BASE/home.html" ]'
 check "wrong token gets no next"             '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/login" -d "{\"token\":\"nope-nope-nope-nope\",\"next\":\"/delegations.html\"}")" = 401 ]'
-HOME=$(curl -s "${AUTH[@]}" "$BASE/api/gui/home")
-home_has() { echo "$HOME" | python3 -c "import json,sys; d=json.load(sys.stdin); print(' '.join(sorted(x['id']+'='+x['state'] for x in d.get('active_delegations', []))))"; }
+HOME_JSON=$(curl -s "${AUTH[@]}" "$BASE/api/gui/home")
+home_has() { echo "$HOME_JSON" | python3 -c "import json,sys; d=json.load(sys.stdin); print(' '.join(sorted(x['id']+'='+x['state'] for x in d.get('active_delegations', []))))"; }
 check "home lists running agent tasks"       'home_has | grep -q "agy:beelink:009-hosting=running"'
 check "home lists queued agent tasks"        'home_has | grep -q "agy:beelink:010-wait=queued" && home_has | grep -q "agy:omarchy:002-wait=queued"'
 check "home leaves out finished tasks"       '! home_has | grep -q "011-done\|001-disk\|003-broken"'
 check "home counts agent tasks as live"      'curl -s "${AUTH[@]}" "$BASE/home.html" | grep -q "active_delegations"'
+if ! kill -0 "$SERVER_PID" 2>/dev/null; then echo "  server stopped; its log:"; tail -40 "$TMP/server.log"; fi
 check "home links to Delegations"            'curl -s "${AUTH[@]}" "$BASE/home.html" | grep -q "href=\"delegations.html\">Open Delegations"'
 check "list needs the token"            '[ "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/gui/delegations")" = 401 ]'
 LIST=$(curl -s "${AUTH[@]}" "$BASE/api/gui/delegations")
