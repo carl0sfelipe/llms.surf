@@ -35,7 +35,7 @@ printf '# Waiting on beelink\n' > "$Q/tarefas-beelink/010-wait.md"
 printf '# Finished on beelink\n' > "$Q/tarefas-beelink/011-done.md"
 printf '{"status":"SUCCESS","response":"ok","ponte_fim":"2026-12-21T13:44:44-0300"}\n' > "$Q/respostas-beelink/011-done.json"
 printf '{"rodando":[{"nome":"009-hosting","inicio":"2026-12-21T13:47:47-0300"}],"fila":["010-wait"]}\n' > "$Q/respostas-beelink/_status.json"
-printf '{"restante_pct":81,"maximo_agora":3,"pausa_ate":null,"renova_5h":"2026-12-21T18:37:01Z"}\n' > "$Q/respostas-beelink/_cota.json"
+printf '{"restante_pct":81,"semanal_pct":88,"cinco_horas_pct":81,"tokens_7_dias":42000,"maximo_agora":3,"pausa_ate":null,"renova_5h":"2026-12-21T18:37:01Z"}\n' > "$Q/respostas-beelink/_cota.json"
 # english-ok-end
 Q_BEFORE=$(cd "$Q" && find . -type f -exec sha1sum {} + | sort)
 
@@ -164,6 +164,63 @@ check "list needs the token"            '[ "$(curl -s -o /dev/null -w "%{http_co
 LIST=$(curl -s "${AUTH[@]}" "$BASE/api/gui/delegations")
 check "list has the agy items"          'echo "$LIST" | grep -q "agy:omarchy:001-disk" && echo "$LIST" | grep -q "agy:beelink:009-hosting"'
 check "list declares one source per machine" 'echo "$LIST" | grep -q "\"name\": \"agy-ponte (omarchy)\"" && echo "$LIST" | grep -q "\"name\": \"agy-ponte (beelink)\""'
+check "list includes detailed quota fields" 'echo "$LIST" | python3 -c "import json,sys; d=json.load(sys.stdin); q=[s[\"quota\"] for s in d[\"sources\"] if s.get(\"machine\")==\"beelink\"][0]; assert q[\"weekly_pct\"]==88 and q[\"five_hour_pct\"]==81 and q[\"tokens_7d\"]==42000"'
+check "detail endpoint needs the token"   '[ "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/gui/delegations/agy:omarchy:001-disk")" = 401 ]'
+check "detail returns request, steps and answer" 'curl -s "${AUTH[@]}" "$BASE/api/gui/delegations/agy:omarchy:001-disk" | python3 -c "import json,sys; it=json.load(sys.stdin)[\"item\"]; assert \"run df -h\" in it[\"request\"] and \"80% used\" in it[\"response\"] and len(it[\"steps\"])>=2"'
+check "detail 404 on unknown task"        '[ "$(curl -s -o /dev/null -w "%{http_code}" "${AUTH[@]}" "$BASE/api/gui/delegations/agy:omarchy:missing-task")" = 404 ]'
+check "detail 400 on invalid id"          '[ "$(curl -s -o /dev/null -w "%{http_code}" "${AUTH[@]}" "$BASE/api/gui/delegations/BAD!ID")" = 400 ]'
+check "health endpoint needs the token"   '[ "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/gui/health")" = 401 ]'
+HEALTH_OUT=$(python3 -c "
+import http.server, json, os, sys, threading
+sys.path.insert(0, '$ROOT/bin')
+import lib_health
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == '/ok':
+            self.send_response(200); self.end_headers(); self.wfile.write(b'ok')
+        elif self.path == '/redir':
+            self.send_response(303); self.send_header('Location', '/login'); self.end_headers()
+        elif self.path == '/fail':
+            self.send_response(502); self.end_headers(); self.wfile.write(b'bad')
+        else:
+            self.send_response(404); self.end_headers()
+    def log_message(self, *a): pass
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+p = srv.server_address[1]
+t = threading.Thread(target=srv.serve_forever, daemon=True); t.start()
+os.environ['ORACFIT_OMARCHY_HEALTH_URL'] = f'http://127.0.0.1:{p}/ok'
+os.environ['ORACFIT_OMARCHY_FALLBACK_URL'] = ''
+os.environ['ORACFIT_HEALTH_TIMEOUT'] = '1.0'
+os.environ['ORACFIT_HEALTH_CACHE_TTL'] = '60'
+os.environ['ORACFIT_HEALTH_SITES_JSON'] = json.dumps([
+    {'id': 's_ok', 'label': 's_ok', 'url': f'http://127.0.0.1:{p}/ok'},
+    {'id': 's_redir', 'label': 's_redir', 'url': f'http://127.0.0.1:{p}/redir'},
+    {'id': 's_fail', 'label': 's_fail', 'url': f'http://127.0.0.1:{p}/fail'},
+])
+os.environ['ORACFIT_GPU_REPORT'] = '$TMP/no-such-report.md'
+lib_health.clear_cache()
+r1 = lib_health.check('$TMP', force=False)
+r2 = lib_health.check('$TMP', force=False)
+with open('$TMP/RELATORIO.md', 'w') as f: f.write('# 4090 watch\nall good\n')
+os.environ['ORACFIT_GPU_REPORT'] = '$TMP/RELATORIO.md'
+lib_health.clear_cache()
+r3 = lib_health.check('$TMP', force=True)
+srv.shutdown()
+by_id = {s['id']: s['online'] for s in r1['sites']}
+om = [m for m in r1['machines'] if m['id']=='omarchy'][0]
+print(json.dumps({
+    'ok': by_id['s_ok'], 'redir': by_id['s_redir'], 'fail': by_id['s_fail'],
+    'omarchy': om['online'], 'cached2': r2['cached'],
+    'gpu_absent': r1['gpu_4090']['present'], 'gpu_present': r3['gpu_4090']['present'],
+    'gpu_has_text': 'all good' in r3['gpu_4090']['report'],
+    'online_count': r1['summary']['sites_online'],
+}))
+")
+check "health marks 200 and 303 online, 502 offline" 'echo "$HEALTH_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"ok\"] and d[\"redir\"] and not d[\"fail\"] and d[\"online_count\"]==2"'
+check "health probes omarchy and caches result"     'echo "$HEALTH_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"omarchy\"] and d[\"cached2\"]"'
+check "health handles missing and present 4090 report" 'echo "$HEALTH_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert (not d[\"gpu_absent\"]) and d[\"gpu_present\"] and d[\"gpu_has_text\"]"'
+check "mobile menu drawer present in gui.js"       'curl -s "${AUTH[@]}" "$BASE/gui.js" | grep -q "menu-toggle" && curl -s "${AUTH[@]}" "$BASE/gui.js" | grep -q "nav-backdrop"'
+check "new home has machine cards, infra and task sheet" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); echo "$H" | grep -q "machines-section" && echo "$H" | grep -q "infra-panel" && echo "$H" | grep -q "task-sheet-backdrop"'
 check "page is served"                  'curl -s "${AUTH[@]}" "$BASE/delegations.html" | grep -q "Delegations"'
 check "mcp without token is refused"    '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/mcp" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")" = 401 ]'
 check "mcp with a wrong path token"     '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/mcp/wrong-token-1234567" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")" = 401 ]'
