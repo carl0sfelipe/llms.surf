@@ -67,7 +67,8 @@
   function card(p) {
     const state = p.kind === "login"
       ? '<span class="ky-state on">login próprio</span>'
-      : (p.configured ? `<span class="ky-state on">configurada ${esc(p.last4)}</span>` : '<span class="ky-state off">sem chave</span>');
+      : (p.configured ? `<span class="ky-state on">configurada ${esc(p.last4)}</span>`
+        : (p.login_check ? '<span class="ky-state off">chave opcional</span>' : '<span class="ky-state off">sem chave</span>'));
     const form = p.kind === "login" ? "" : `
       <form class="ky-form" data-id="${esc(p.id)}" autocomplete="off">
         <input type="password" name="value" autocomplete="new-password" spellcheck="false"

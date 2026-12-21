@@ -9,6 +9,7 @@
   <style>
   .ck-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
   @media (min-width: 900px) { .ck-grid { grid-template-columns: 1fr 1fr; } }
+  .ck-info { border: 1px solid var(--border, #1E3A5F); border-left: 4px solid var(--data-primary, #00D4FF); border-radius: 8px; padding: 10px 12px; color: var(--text-secondary, #8BA3C7); font-size: .9rem; margin: 10px 0; overflow-wrap: anywhere; }
   .ck-sub { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 10px;
             padding: 14px; border-top: 4px solid var(--fg-tertiary); }
   .ck-sub.zone-blue { border-top-color: var(--data-secondary); }
@@ -40,7 +41,8 @@
   .ck-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--fg-secondary); margin: 6px 0 14px; }
   .ck-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
   .ck-feed { font-size: 12px; color: var(--fg-tertiary); margin-top: 16px; }
-    .ck-sub { font-size: 1rem; margin: 18px 0 8px; }
+    .ck-info { border: 1px solid var(--border, #1E3A5F); border-left: 4px solid var(--data-primary, #00D4FF); border-radius: 8px; padding: 10px 12px; color: var(--text-secondary, #8BA3C7); font-size: .9rem; margin: 10px 0; overflow-wrap: anywhere; }
+  .ck-sub { font-size: 1rem; margin: 18px 0 8px; }
   .ck-unmetered { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
   .ck-um { border: 1px solid var(--border, #333); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
   .ck-um span { color: var(--text-secondary, #999); font-size: .85rem; }
@@ -88,7 +90,7 @@
     const file = (d.sources || [])[0] || {};
     const banner = [];
     if (file.example) {
-      banner.push(`<div class="alert-banner" style="border-color:var(--data-primary)">As contas marcadas "exemplo" vêm de ${esc(file.path)}. ` +
+      banner.push(`<div class="ck-info">As contas marcadas "exemplo" vêm de ${esc(file.path)}. ` +
         `Para usar as suas, crie ${esc(file.owner_path || "~/.config/llms-surf/subscriptions.json")} no mesmo formato.</div>`);
     }
     if (file.errors && file.errors.length) {
