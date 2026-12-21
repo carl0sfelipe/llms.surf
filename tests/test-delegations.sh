@@ -128,6 +128,37 @@ check "home lists queued agent tasks"        'home_has | grep -q "agy:beelink:01
 check "home leaves out finished tasks"       '! home_has | grep -q "011-done\|001-disk\|003-broken"'
 check "home counts agent tasks as live"      'curl -s "${AUTH[@]}" "$BASE/home.html" | grep -q "active_delegations"'
 if ! kill -0 "$SERVER_PID" 2>/dev/null; then echo "  server stopped; its log:"; tail -40 "$TMP/server.log"; fi
+echo "── session: 30 days, survives a restart, password managers, sign out ──"
+LOGIN_H=$(curl -s -D - -o /dev/null -X POST -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "username=painel" --data-urlencode "password=$TOKEN" --data-urlencode "next=/delegations.html" "$BASE/login")
+COOKIE=$(echo "$LOGIN_H" | tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: oracfit_auth=\([^;]*\).*/\1/p')
+check "form login answers 303 to the page asked for" 'echo "$LOGIN_H" | tr -d "\r" | grep -qi "^location: /delegations.html$"'
+check "session cookie is Lax, HttpOnly, 30 days"     'echo "$LOGIN_H" | grep -i "^set-cookie" | grep -q "HttpOnly; SameSite=Lax; Max-Age=2592000"'
+check "cookie never carries the token"               '[ -n "$COOKIE" ] && [ "$COOKIE" != "$TOKEN" ] && ! echo "$COOKIE" | grep -q "$TOKEN"'
+check "session cookie opens pages"                   '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Cookie: oracfit_auth=$COOKIE" "$BASE/delegations.html")" = 200 ]'
+check "Secure behind https"                          'curl -s -D - -o /dev/null -X POST -H "X-Forwarded-Proto: https" -H "Content-Type: application/x-www-form-urlencoded" --data-urlencode "password=$TOKEN" "$BASE/login" | grep -i "^set-cookie" | grep -q "; Secure"'
+BAD_H=$(curl -s -D - -o /dev/null -X POST -H "Content-Type: application/x-www-form-urlencoded" --data-urlencode "password=wrong-wrong-wrong-1" --data-urlencode "next=/delegations.html" "$BASE/login")
+check "wrong form password: back to login, no cookie" 'echo "$BAD_H" | tr -d "\r" | grep -qi "^location: /login?error=1&next=%2Fdelegations.html$" && ! echo "$BAD_H" | grep -qi "^set-cookie"'
+check "form login refuses an outside next"           'curl -s -D - -o /dev/null -X POST -H "Content-Type: application/x-www-form-urlencoded" --data-urlencode "password=$TOKEN" --data-urlencode "next=//evil.example" "$BASE/login" | tr -d "\r" | grep -qi "^location: /home.html$"'
+check "login page is a real form for password managers" 'P=$(curl -s "$BASE/login"); echo "$P" | grep -q "method=\"post\" action=\"/login\"" && echo "$P" | grep -q "autocomplete=\"username\"" && echo "$P" | grep -q "type=\"password\" id=\"t\" name=\"password\" autocomplete=\"current-password\""'
+OLD=$(python3 -c "
+import sys, hmac, hashlib, time; sys.argv=['x']
+token='$TOKEN'; exp=int(time.time())+5*24*3600
+key=hashlib.sha256(b'llms-surf-session:'+token.encode()).digest()
+print(f'v1.{exp}.'+hmac.new(key, f'v1.{exp}'.encode(), hashlib.sha256).hexdigest())")
+check "an older session is renewed when used"        'curl -s -D - -o /dev/null -H "Cookie: oracfit_auth=$OLD" "$BASE/delegations.html" | grep -i "^set-cookie" | grep -q "Max-Age=2592000"'
+EXPIRED="v1.1000.$(printf '0%.0s' $(seq 1 64))"
+check "expired or forged session is refused"         '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Cookie: oracfit_auth=$EXPIRED" "$BASE/api/gui/delegations")" = 401 ]'
+check "old raw-token cookie still works and is swapped" 'curl -s -D - -o /dev/null -H "Cookie: oracfit_auth=$TOKEN" "$BASE/delegations.html" | grep -i "^set-cookie" | grep -q "oracfit_auth=v1\."'
+LOGOUT_H=$(curl -s -D - -o /dev/null -H "Cookie: oracfit_auth=$COOKIE" "$BASE/logout")
+check "sign out clears the cookie"                   'echo "$LOGOUT_H" | grep -i "^set-cookie" | grep -q "oracfit_auth=; .*Max-Age=0" && echo "$LOGOUT_H" | tr -d "\r" | grep -qi "^location: /login$"'
+check "sidebar has Sign out"                         'curl -s "${AUTH[@]}" "$BASE/gui.js" | grep -q "href=\"/logout\""'
+kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null
+python3 "$ROOT/bin/oracfit-panel-server.py" --panel-dir "$ROOT/panel" --logs-dir "$LOGS" \
+  --port "$PORT" --bind 127.0.0.1 --auth-token "$TOKEN" --agy-queue "$Q" >>"$TMP/server.log" 2>&1 &
+SERVER_PID=$!
+for _ in $(seq 1 50); do curl -s -o /dev/null "$BASE/login" && break; sleep 0.1; done
+check "session survives a server restart"            '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Cookie: oracfit_auth=$COOKIE" "$BASE/delegations.html")" = 200 ]'
 check "home links to Delegations"            'curl -s "${AUTH[@]}" "$BASE/home.html" | grep -q "href=\"delegations.html\">Open Delegations"'
 check "list needs the token"            '[ "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/gui/delegations")" = 401 ]'
 LIST=$(curl -s "${AUTH[@]}" "$BASE/api/gui/delegations")

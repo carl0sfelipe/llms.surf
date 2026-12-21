@@ -307,7 +307,7 @@ class OracfitTodoHandler(base.OracfitPanelHandler):
         # a subclasse intercepta o caminho primeiro)
         if self.auth_token is not None and not self._authorized():
             parsed0 = urlparse(self.path)
-            if parsed0.path in ("/login", "/login/"):
+            if parsed0.path in ("/login", "/login/", "/logout", "/logout/"):
                 super().do_GET()
                 return
             if parsed0.path.startswith("/api/"):

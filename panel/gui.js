@@ -40,6 +40,7 @@ function buildSidebar() {
               `<span class="nav-count" data-navcount="${it.id}"></span></a>`;
     }
   }
+  html += '<a class="nav-link" href="/logout" data-nav="logout">Sign out</a>';
   host.innerHTML = html;
   // B2: contagem de notas vem de /api/gui/home (nunca /api/rings sem alvo — 404)
   fetch("/api/gui/home").then((r) => r.json()).then((d) => {

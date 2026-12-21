@@ -80,6 +80,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
+import hmac
 import importlib.util
 import json
 import os
@@ -107,6 +109,33 @@ ADAPTER_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 MIN_TOKEN_LEN = 16
 AUTH_COOKIE = "oracfit_auth"
 AUTH_COOKIE_MAX_AGE = 30 * 24 * 3600
+# A session cookie older than this many seconds is renewed on the next request, so a panel used
+# at least once a month never asks for the password again.
+AUTH_COOKIE_RENEW_AFTER = 24 * 3600
+
+
+def _session_key(token: str) -> bytes:
+    """Derived from the panel token: sessions survive a restart, and changing the token ends them."""
+    return hashlib.sha256(b"llms-surf-session:" + token.encode("utf-8")).digest()
+
+
+def make_session(token: str, now: float | None = None) -> str:
+    """Signed session value: v1.<expiry>.<hmac>. The token itself never goes into the cookie."""
+    exp = int(now if now is not None else time.time()) + AUTH_COOKIE_MAX_AGE
+    mac = hmac.new(_session_key(token), f"v1.{exp}".encode(), hashlib.sha256).hexdigest()
+    return f"v1.{exp}.{mac}"
+
+
+def check_session(token: str, value: str, now: float | None = None) -> int | None:
+    """Expiry of a valid, unexpired session value, else None."""
+    parts = value.split(".")
+    if len(parts) != 3 or parts[0] != "v1" or not parts[1].isdigit():
+        return None
+    exp = int(parts[1])
+    if exp < (now if now is not None else time.time()):
+        return None
+    want = hmac.new(_session_key(token), f"v1.{exp}".encode(), hashlib.sha256).hexdigest()
+    return exp if secrets.compare_digest(parts[2], want) else None
 
 NEXT_PATH_RE = re.compile(r"^/(?![/\\])[A-Za-z0-9._~/-]*(\?[A-Za-z0-9._~=&%+-]*)?$")
 
@@ -170,31 +199,22 @@ button{padding:12px;border-radius:8px;border:0;background:#FFB800;color:#0B1120;
 </style>
 </head>
 <body>
-<form id="f">
+<form id="f" method="post" action="/login">
   <h1>ORACFIT</h1>
   <p>Esta GUI está protegida por token.</p>
-  <input type="password" id="t" autocomplete="current-password" autofocus>
+  <label for="u" style="font-size:12px;color:#8BA3C7">user</label>
+  <input type="text" id="u" name="username" value="painel" autocomplete="username" readonly>
+  <label for="t" style="font-size:12px;color:#8BA3C7">password</label>
+  <input type="password" id="t" name="password" autocomplete="current-password" required autofocus>
+  <input type="hidden" id="n" name="next" value="">
   <div id="err"></div>
   <button type="submit">entrar</button>
 </form>
 <script>
-document.getElementById("f").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const next = new URLSearchParams(location.search).get("next") || "";
-  const res = await fetch("/login", {method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({token: document.getElementById("t").value, next: next})});
-  // the server only ever answers a local path (safe_next); anything else falls back to home
-  if (res.ok) {
-    const data = await res.json().catch(() => ({}));
-    const n = typeof data.next === "string" ? data.next : "";
-    const local = n.charAt(0) === "/" && n.charAt(1) !== "/" && !n.includes(String.fromCharCode(92));
-    const dest = local ? n : "/home.html";
-    location.href = dest;
-    return;
-  }
-  document.getElementById("err").textContent = "token errado";
-});
+// A real form POST (no fetch): that is what makes phone browsers offer to save the password.
+const params = new URLSearchParams(location.search);
+document.getElementById("n").value = params.get("next") || "";
+if (params.get("error")) document.getElementById("err").textContent = "wrong password";
 </script>
 </body>
 </html>
@@ -1241,19 +1261,37 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
     def _authorized(self) -> bool:
         if self.auth_token is None:
             return True
-        supplied = None
         header = self.headers.get("Authorization", "")
         if header.startswith("Bearer "):
             supplied = header[7:].strip()
-        else:
-            for part in self.headers.get("Cookie", "").split(";"):
-                key, _, val = part.strip().partition("=")
-                if key == AUTH_COOKIE:
-                    supplied = val
-                    break
-        if not supplied:
+            return bool(supplied) and secrets.compare_digest(supplied, self.auth_token)
+        cookie = None
+        for part in self.headers.get("Cookie", "").split(";"):
+            key, _, val = part.strip().partition("=")
+            if key == AUTH_COOKIE:
+                cookie = val
+                break
+        if not cookie:
             return False
-        return secrets.compare_digest(supplied, self.auth_token)
+        exp = check_session(self.auth_token, cookie)
+        if exp is not None:
+            # used again: push the expiry forward (sliding 30 days)
+            if exp - time.time() < AUTH_COOKIE_MAX_AGE - AUTH_COOKIE_RENEW_AFTER:
+                self._renew_session = True
+            return True
+        if secrets.compare_digest(cookie, self.auth_token):
+            self._renew_session = True  # old cookie that carried the raw token: swap for a session
+            return True
+        return False
+
+    def _session_cookie(self, value: str, max_age: int) -> str:
+        # SameSite=Lax: coming back from another app or a link keeps the session (Strict dropped it,
+        # so the phone asked for the password every time); cross-site POSTs still carry no cookie.
+        cookie = f"{AUTH_COOKIE}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+        # behind cloudflared the browser only keeps Secure cookies over https
+        if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https":
+            cookie += "; Secure"
+        return cookie
 
     def _deny_json(self) -> None:
         self._json_response(401, {
@@ -1285,18 +1323,40 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(LOGIN_PAGE)
 
+    def _handle_login_form(self) -> None:
+        """Real form POST from the login page, so phone browsers offer to save the password."""
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length <= 0 or length > JSON_BODY_MAX:
+            self.send_error(400, "bad content-length")
+            return
+        fields = parse_qs(self.rfile.read(length).decode("utf-8", "replace"), keep_blank_values=True)
+        token = (fields.get("password") or [""])[0]
+        nxt = safe_next((fields.get("next") or [""])[0])
+        self.send_response(303)
+        if token and self.auth_token and secrets.compare_digest(token, self.auth_token):
+            self.send_header("Set-Cookie", self._session_cookie(make_session(self.auth_token),
+                                                                AUTH_COOKIE_MAX_AGE))
+            self.send_header("Location", nxt)
+        else:
+            self.send_header("Location", "/login?error=1" +
+                             (f"&next={quote(nxt, safe='')}" if nxt != "/home.html" else ""))
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _handle_logout(self) -> None:
+        self.send_response(303)
+        self.send_header("Set-Cookie", self._session_cookie("", 0))
+        self.send_header("Location", "/login")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def _handle_login(self, body: dict) -> None:
         token = str(body.get("token", ""))
         if not token or not self.auth_token \
                 or not secrets.compare_digest(token, self.auth_token):
             self._deny_json()
             return
-        cookie = (f"{AUTH_COOKIE}={self.auth_token}; Path=/; HttpOnly; "
-                  f"SameSite=Strict; Max-Age={AUTH_COOKIE_MAX_AGE}")
-        # atrás do cloudflared o navegador só guarda Secure em https — sem
-        # isso o login nunca "pega" no túnel
-        if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https":
-            cookie += "; Secure"
+        cookie = self._session_cookie(make_session(self.auth_token), AUTH_COOKIE_MAX_AGE)
         out = json.dumps({"ok": True, "next": safe_next(body.get("next"))}).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -2076,6 +2136,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if parsed.path in ("/logout", "/logout/"):
+            self._handle_logout()
+            return
         if self.auth_token is not None:
             if parsed.path in ("/login", "/login/"):
                 if self._authorized():  # already signed in: straight to the page asked for
@@ -2182,7 +2245,14 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if parsed.path == MCP_PATH or parsed.path.startswith(MCP_PATH + "/"):
             self._handle_mcp(parsed.path)
             return
+        if parsed.path in ("/logout", "/logout/"):
+            self._handle_logout()
+            return
         if parsed.path == "/login" and self.auth_token is not None:
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype == "application/x-www-form-urlencoded":
+                self._handle_login_form()
+                return
             body = self._read_json_body()
             if body is None:
                 return
@@ -2278,6 +2348,10 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
+        if getattr(self, "_renew_session", False) and self.auth_token is not None:
+            self._renew_session = False
+            self.send_header("Set-Cookie", self._session_cookie(make_session(self.auth_token),
+                                                                AUTH_COOKIE_MAX_AGE))
         super().end_headers()
 
     def log_message(self, fmt: str, *args) -> None:
