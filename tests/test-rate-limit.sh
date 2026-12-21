@@ -272,10 +272,11 @@ interrupt_rc="$(printf '%s\n' "$GATE_OUT" | sed -n 's/^RC=//p' | tail -1)"
 last_call="$(printf '%s\n' "$GATE_OUT" | sed -n 's/^LAST=//p')"
 
 # The wait must be the ceiling (2s here), not the 999s that was asked for.
-# The lower bound keeps the 150ms timer tolerance; the upper bound is
+# The lower bound is the whole 2s minus the 150ms timer tolerance (calls are
+# stamped in milliseconds, so no second is lost to rounding); the upper bound is
 # generous so a busy machine does not fail a wait that did happen — it is
 # still three orders of magnitude below the 999s it must not have waited.
-if [ "${clamped_ms:-999999}" -ge $((1000 - TIMER_TOLERANCE_MS)) ] \
+if [ "${clamped_ms:-999999}" -ge $((2000 - TIMER_TOLERANCE_MS)) ] \
   && [ "${clamped_ms:-999999}" -le 30000 ]; then
   ok "a wait above the ceiling is clamped to the ceiling (${clamped_ms}ms)"
 else
