@@ -2038,8 +2038,13 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
                 out = lib_secrets.delete_key(pid)
             elif action == "test":
                 out = lib_secrets.test_key(pid)
+            elif action == "add_plan":
+                out = lib_secrets.add_plan(body.get("plan") if isinstance(body.get("plan"), dict) else {})
+                pid = out.get("id", "")
+            elif action == "remove_plan":
+                out = lib_secrets.remove_plan(pid)
             else:
-                raise ValueError("action must be set, delete or test")
+                raise ValueError("action must be set, delete, test, add_plan or remove_plan")
         except ValueError as exc:
             self._keys_audit(pid, action, False, str(exc))
             self._json_response(400, {"ok": False, "error": str(exc)})
@@ -2052,8 +2057,8 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         self._json_response(200, out)
 
     def _keys_audit(self, pid: str, action: str, ok: bool, result: str) -> None:
-        entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "provider": pid[:40],
-                 "action": action[:10], "ok": ok, "result": str(result)[:120]}
+        entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "provider": pid[:60],
+                 "action": action[:12], "ok": ok, "result": str(result)[:120]}
         try:
             with (self.logs_dir / "keys-audit.jsonl").open("a", encoding="utf-8") as f:
                 f.write(json.dumps(entry) + "\n")
@@ -2325,6 +2330,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/keys":
             self._json_response(200, lib_secrets.status())
+            return
+        if parsed.path == "/api/gui/keys/login-state":
+            self._json_response(200, lib_secrets.login_states())
             return
         if parsed.path == "/api/gui/objectives":
             self._json_response(200, lib_objectives.build(self.agy_queue, self.logs_dir))

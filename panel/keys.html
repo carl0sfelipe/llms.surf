@@ -3,55 +3,112 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>llms.surf — Chaves dos provedores</title>
+  <title>llms.surf — Planos e chaves</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="gui.css" />
   <style>
-  .ky-card { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 10px;
-             padding: 14px; margin-bottom: 12px; }
-  .ky-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .ky-summary { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 14px; }
+  .ky-pill { border: 1px solid var(--border-default); border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--fg-secondary); }
+  .ky-pill b { color: var(--fg-primary); }
+  .ky-section { margin: 22px 0 10px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-tertiary); }
+  .ky-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .ky-card { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 12px;
+             padding: 16px; display: flex; flex-direction: column; gap: 8px; border-top: 3px solid var(--border-default); }
+  .ky-card.ok { border-top-color: var(--data-success); }
+  .ky-card.warn { border-top-color: var(--data-alert-warning, #FFB800); }
+  .ky-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .ky-head h3 { margin: 0; font-size: 16px; }
-  .ky-state { font-family: var(--font-mono); font-size: 12px; }
-  .ky-state.on { color: var(--data-success); }
-  .ky-state.off { color: var(--fg-tertiary); }
-  .ky-note { font-size: 12px; color: var(--fg-tertiary); margin: 6px 0; }
-  .ky-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  .ky-form input { flex: 1 1 220px; font: inherit; font-family: var(--font-mono); padding: 10px; border-radius: 8px;
-                   border: 1px solid var(--border-default); background: var(--bg-default); color: var(--fg-primary); min-height: 44px; }
-  .ky-form button, .ky-btns button { font: inherit; padding: 10px 14px; border-radius: 8px; cursor: pointer; min-height: 44px;
+  .ky-chip { font-size: 12px; border-radius: 999px; padding: 3px 10px; white-space: nowrap; border: 1px solid var(--border-default); color: var(--fg-tertiary); }
+  .ky-chip.on { color: var(--data-success); border-color: var(--data-success); }
+  .ky-chip.warn { color: var(--data-alert-warning, #FFB800); border-color: var(--data-alert-warning, #FFB800); }
+  .ky-tag { font-size: 11px; color: var(--fg-tertiary); border: 1px dashed var(--border-default); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
+  .ky-note { font-size: 13px; color: var(--fg-secondary); margin: 0; }
+  .ky-meta { font-size: 12px; color: var(--fg-tertiary); margin: 0; }
+  .ky-steps { font-family: var(--font-mono); font-size: 12px; background: var(--bg-default); border: 1px solid var(--border-default);
+              border-radius: 8px; padding: 8px 10px; overflow-wrap: anywhere; }
+  .ky-form { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ky-form input, .ky-add input, .ky-add select { flex: 1 1 200px; font: inherit; padding: 10px; border-radius: 8px; min-height: 44px;
+                   border: 1px solid var(--border-default); background: var(--bg-default); color: var(--fg-primary); }
+  .ky-form input[type=password] { font-family: var(--font-mono); }
+  .ky-card button, .ky-add button { font: inherit; padding: 10px 14px; border-radius: 8px; cursor: pointer; min-height: 44px;
                    border: 1px solid var(--border-default); background: transparent; color: var(--fg-primary); }
-  .ky-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .ky-card button.primary, .ky-add button.primary { background: var(--data-primary, #00D4FF); border-color: transparent; color: #04121F; font-weight: 600; }
+  .ky-btns { display: flex; gap: 8px; flex-wrap: wrap; }
   .ky-btns button.danger { border-color: var(--data-alert-critical); color: var(--data-alert-critical); }
-  .ky-result { font-size: 13px; margin-top: 8px; min-height: 1em; }
+  .ky-result { font-size: 13px; min-height: 1em; }
+  .ky-result.good { color: var(--data-success); }
+  .ky-result.bad { color: var(--data-alert-critical); }
+  .ky-add { background: var(--bg-surface); border: 1px dashed var(--border-default); border-radius: 12px; padding: 16px; margin-top: 12px; }
+  .ky-add summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+  .ky-add form { display: grid; gap: 10px; margin-top: 12px; }
+  .ky-add label { font-size: 13px; color: var(--fg-secondary); display: grid; gap: 4px; }
+  .ky-add .only-key, .ky-add .only-login { display: grid; gap: 10px; }
   </style>
 </head>
 <body class="gui" data-page="keys">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
-    <h2 class="page-title">Chaves dos provedores</h2>
-    <p class="page-plain">Cole a chave de cada provedor e salve. Ela fica só nesta máquina, num arquivo fora de qualquer
-      repositório que só o seu usuário lê. Depois de salva, a chave nunca volta para a tela: aparece só se está
-      configurada e os 4 últimos caracteres.</p>
+    <h2 class="page-title">Planos e chaves</h2>
+    <p class="page-plain">Todos os seus planos num lugar só. Nos que usam chave, cole e salve: ela fica só nesta máquina,
+      num arquivo que só o seu usuário lê, e nunca volta para a tela (aparecem só os 4 últimos caracteres).
+      Nos que entram pelo próprio programa, a página mostra se o login está ativo e como entrar.</p>
+    <div class="ky-summary" id="summary"></div>
+    <div class="ky-section">Com chave</div>
+    <div class="ky-grid" id="keyed"><div class="empty-note">Carregando…</div></div>
+    <div class="ky-section">Por login</div>
+    <div class="ky-grid" id="login"></div>
+    <details class="ky-add" id="add">
+      <summary>Adicionar plano personalizado</summary>
+      <form id="add-form" autocomplete="off">
+        <label>Nome do plano <input name="label" maxlength="60" required placeholder="Ex.: Kimi Pro"></label>
+        <label>Como ele entra
+          <select name="kind">
+            <option value="api_key">Com chave de API</option>
+            <option value="login">Pelo próprio programa (login)</option>
+          </select>
+        </label>
+        <div class="only-key">
+          <label>Nome da variável da chave <input name="env" maxlength="64" placeholder="Ex.: KIMI_API_KEY" spellcheck="false"></label>
+          <label>Endereço https para testar a chave (opcional) <input name="test_url" maxlength="300" placeholder="https://api.exemplo.com/v1/models" spellcheck="false"></label>
+        </div>
+        <div class="only-login">
+          <label>Como entrar <input name="login_steps" maxlength="240" placeholder="Ex.: no terminal do Beelink rode kimi login"></label>
+        </div>
+        <label>Limite do plano (opcional) <input name="limit" maxlength="120" placeholder="Ex.: 500 mensagens a cada 5 h"></label>
+        <label>Quando renova (opcional) <input name="renews" maxlength="60" placeholder="Ex.: todo dia 10"></label>
+        <label>Observação (opcional) <input name="note" maxlength="240"></label>
+        <div class="ky-btns"><button type="submit" class="primary">Adicionar plano</button></div>
+        <div class="ky-result" id="add-result" aria-live="polite"></div>
+      </form>
+    </details>
     <p class="page-sub" id="file"></p>
-    <div id="list"><div class="empty-note">Carregando…</div></div>
   </main>
   <script src="gui.js"></script>
   <script>
   "use strict";
   let csrf = null;
+  let loginStates = {};
   const RESULT_PT = {
-    accepted: "Chave aceita pelo provedor.",
-    rejected: "O provedor recusou a chave.",
-    unclear: "O provedor respondeu, mas não deu para confirmar a chave.",
-    network: "Não consegui falar com o provedor desta máquina.",
-    no_key: "Ainda não tem chave salva.",
-    no_test: "Este provedor ainda não tem teste.",
-    cli_missing: "O programa do provedor não está instalado nesta máquina.",
-    cli_exit: "O programa do provedor respondeu.",
-    timeout: "O teste demorou demais.",
-    login_ok: "Login do programa encontrado nesta máquina.",
-    login_missing: "Não achei o login do programa nesta máquina.",
+    accepted: ["Chave aceita pelo provedor.", true],
+    rejected: ["O provedor recusou a chave.", false],
+    unclear: ["O provedor respondeu, mas não deu para confirmar a chave.", false],
+    network: ["Não consegui falar com o provedor desta máquina.", false],
+    no_key: ["Ainda não tem chave salva.", false],
+    no_test: ["Este plano ainda não tem teste.", false],
+    cli_missing: ["O programa do provedor não está instalado nesta máquina.", false],
+    timeout: ["O teste demorou demais.", false],
+    login_ok: ["Login ativo nesta máquina.", true],
+    login_missing: ["Ainda não entrou nesta máquina.", false],
   };
+  const LOGIN_PT = { logged: ["logado", "on"], not_logged: ["falta entrar", "warn"], cli_missing: ["não instalado", "warn"],
+                     timeout: ["sem resposta", "warn"], unknown: ["", ""] };
+
+  function resultText(d) {
+    if (d.result === "cli_exit") return d.exit === 0 ? ["Chave aceita no teste.", true] : [`A chave não passou no teste (saída ${d.exit}).`, false];
+    const r = RESULT_PT[d.result];
+    if (!r) return [d.error || "Teste feito.", !!d.ok];
+    return [r[0] + (d.http ? ` (HTTP ${d.http})` : ""), r[1]];
+  }
 
   async function post(payload) {
     if (!csrf) csrf = (await getJSON("/api/gui/csrf")).token;
@@ -64,41 +121,85 @@
     return { res, data };
   }
 
+  function chip(p) {
+    if (p.kind === "login") {
+      const st = loginStates[p.id];
+      if (!p.status_check) return '<span class="ky-chip">login próprio</span>';
+      if (!st) return '<span class="ky-chip">verificando…</span>';
+      const [txt, cls] = LOGIN_PT[st] || LOGIN_PT.unknown;
+      return txt ? `<span class="ky-chip ${cls}">${txt}</span>` : '<span class="ky-chip">login próprio</span>';
+    }
+    return p.configured ? `<span class="ky-chip on">chave ${esc(p.last4)}</span>` : '<span class="ky-chip">sem chave</span>';
+  }
+
+  function cardClass(p) {
+    if (p.kind === "login") {
+      const st = loginStates[p.id];
+      return st === "logged" ? "ok" : (st && st !== "unknown" ? "warn" : "");
+    }
+    return p.configured ? "ok" : "";
+  }
+
   function card(p) {
-    const state = p.kind === "login"
-      ? '<span class="ky-state on">login próprio</span>'
-      : (p.configured ? `<span class="ky-state on">configurada ${esc(p.last4)}</span>`
-        : (p.login_check ? '<span class="ky-state off">chave opcional</span>' : '<span class="ky-state off">sem chave</span>'));
-    const form = p.kind === "login" ? "" : `
+    const keyForm = p.kind === "login" ? "" : `
       <form class="ky-form" data-id="${esc(p.id)}" autocomplete="off">
         <input type="password" name="value" autocomplete="new-password" spellcheck="false"
                placeholder="${p.configured ? "Colar outra chave para trocar" : "Colar a chave"}" aria-label="Chave ${esc(p.label)}">
-        <button type="submit">Salvar</button>
+        <button type="submit" class="primary">Salvar</button>
       </form>`;
-    return `<section class="ky-card">
-      <div class="ky-head"><h3>${esc(p.label)}</h3>${state}</div>
-      ${p.env ? `<div class="ky-note">Variável: <span class="tech">${esc(p.env)}</span>${p.saved_at ? " · salva " + esc(fmtTs(p.saved_at)) : ""}</div>` : ""}
-      ${p.note ? `<div class="ky-note">${esc(p.note)}</div>` : ""}
-      ${form}
+    const meta = [p.env ? `Variável ${esc(p.env)}` : "", p.saved_at ? "salva " + esc(fmtTs(p.saved_at)) : "",
+                  p.limit ? "Limite: " + esc(p.limit) : "", p.renews ? "Renova " + esc(p.renews) : ""].filter(Boolean).join(" · ");
+    const showSteps = p.kind === "login" && p.login_steps;
+    const testLabel = p.kind === "login" ? "Verificar login" : "Testar chave";
+    return `<section class="ky-card ${cardClass(p)}" data-card="${esc(p.id)}">
+      <div class="ky-head"><h3>${esc(p.label)}${p.custom ? '<span class="ky-tag">seu</span>' : ""}</h3>${chip(p)}</div>
+      ${p.note ? `<p class="ky-note">${esc(p.note)}</p>` : ""}
+      ${meta ? `<p class="ky-meta">${meta}</p>` : ""}
+      ${showSteps ? `<div class="ky-steps">${esc(p.login_steps)}</div>` : ""}
+      ${keyForm}
       <div class="ky-btns">
-        ${p.testable ? `<button type="button" data-test="${esc(p.id)}">${p.configured || !p.login_check ? "Testar conexão" : "Testar login"}</button>` : ""}
-        ${p.configured ? `<button type="button" class="danger" data-del="${esc(p.id)}">Remover</button>` : ""}
+        ${p.testable && (p.kind === "login" || p.configured) ? `<button type="button" data-test="${esc(p.id)}">${testLabel}</button>` : ""}
+        ${p.configured ? `<button type="button" class="danger" data-del="${esc(p.id)}">Remover chave</button>` : ""}
+        ${p.custom ? `<button type="button" class="danger" data-rmplan="${esc(p.id)}">Remover plano</button>` : ""}
       </div>
       <div class="ky-result" data-result="${esc(p.id)}" aria-live="polite"></div>
     </section>`;
   }
 
-  function say(id, text) {
+  function say(id, text, good) {
     const el = document.querySelector(`[data-result="${CSS.escape(id)}"]`);
-    if (el) el.textContent = text;
+    if (!el) return;
+    el.textContent = text;
+    el.className = "ky-result" + (good === true ? " good" : good === false ? " bad" : "");
+  }
+
+  let last = null;
+  function render() {
+    if (!last) return;
+    const keyed = last.providers.filter((p) => p.kind !== "login");
+    const login = last.providers.filter((p) => p.kind === "login");
+    document.getElementById("keyed").innerHTML = keyed.map(card).join("") || '<div class="empty-note">Nenhum plano com chave.</div>';
+    document.getElementById("login").innerHTML = login.map(card).join("") || '<div class="empty-note">Nenhum plano por login.</div>';
+    const withKey = keyed.filter((p) => p.configured).length;
+    const logged = login.filter((p) => loginStates[p.id] === "logged").length;
+    const missing = login.filter((p) => loginStates[p.id] === "not_logged").map((p) => p.label);
+    document.getElementById("summary").innerHTML =
+      `<span class="ky-pill"><b>${withKey}</b> de ${keyed.length} com chave</span>` +
+      `<span class="ky-pill"><b>${logged}</b> de ${login.length} logados</span>` +
+      (missing.length ? `<span class="ky-pill">Falta entrar: <b>${missing.map(esc).join(", ")}</b></span>` : "");
   }
 
   async function load() {
-    let d;
-    try { d = await getJSON("/api/gui/keys"); }
-    catch (err) { showError(document.getElementById("list"), err); return; }
-    document.getElementById("file").textContent = `Arquivo: ${d.file}` + (d.file_mode ? ` (permissão ${d.file_mode.replace("0o", "")})` : " (ainda não criado)");
-    document.getElementById("list").innerHTML = d.providers.map(card).join("");
+    try { last = await getJSON("/api/gui/keys"); }
+    catch (err) { showError(document.getElementById("keyed"), err); return; }
+    document.getElementById("file").textContent = `Chaves em ${last.file}` + (last.file_mode ? ` (permissão ${last.file_mode.replace("0o", "")})` : " (ainda não criado)");
+    render();
+  }
+
+  async function loadLogins() {
+    try { loginStates = (await getJSON("/api/gui/keys/login-state")).states || {}; }
+    catch (err) { loginStates = {}; }
+    render();
   }
 
   document.addEventListener("submit", async (ev) => {
@@ -112,33 +213,70 @@
     const id = form.dataset.id;
     say(id, "Salvando…");
     const { res, data } = await post({ action: "set", provider: id, value });
-    if (!res.ok || !data.ok) { say(id, "Não salvou: " + (data.error || res.status)); return; }
+    if (!res.ok || !data.ok) { say(id, "Não salvou: " + (data.error || res.status), false); return; }
     await load();
     say(id, "Salva. Testando…");
     const t = await post({ action: "test", provider: id });
-    say(id, (RESULT_PT[t.data.result] || "Teste feito.") + (t.data.http ? ` (HTTP ${t.data.http})` : "") +
-      (t.data.exit != null ? ` (saída ${t.data.exit})` : ""));
+    const [txt, good] = resultText(t.data);
+    say(id, txt, good);
   });
 
   document.addEventListener("click", async (ev) => {
     const tb = ev.target.closest("button[data-test]");
     const db = ev.target.closest("button[data-del]");
+    const rb = ev.target.closest("button[data-rmplan]");
     if (tb) {
       const id = tb.dataset.test;
       say(id, "Testando…");
       const t = await post({ action: "test", provider: id });
-      say(id, (RESULT_PT[t.data.result] || t.data.error || "Teste feito.") + (t.data.http ? ` (HTTP ${t.data.http})` : "") +
-        (t.data.exit != null ? ` (saída ${t.data.exit})` : ""));
+      const [txt, good] = resultText(t.data);
+      if (["login_ok", "login_missing"].includes(t.data.result)) {
+        loginStates[id] = t.data.result === "login_ok" ? "logged" : "not_logged";
+        render();
+      }
+      say(id, txt, good);
     } else if (db) {
       const id = db.dataset.del;
-      if (!confirm("Remover a chave deste provedor desta máquina?")) return;
+      if (!confirm("Remover a chave deste plano desta máquina?")) return;
       const { data } = await post({ action: "delete", provider: id });
       await load();
-      say(id, data.ok ? "Chave removida." : "Não removeu: " + (data.error || ""));
+      say(id, data.ok ? "Chave removida." : "Não removeu: " + (data.error || ""), data.ok);
+    } else if (rb) {
+      const id = rb.dataset.rmplan;
+      if (!confirm("Remover este plano da lista? A chave dele também sai desta máquina.")) return;
+      const { data } = await post({ action: "remove_plan", provider: id });
+      if (!data.ok) { say(id, "Não removeu: " + (data.error || ""), false); return; }
+      await load();
     }
   });
 
-  load();
+  const addForm = document.getElementById("add-form");
+  function syncKind() {
+    const kind = addForm.kind.value;
+    addForm.querySelector(".only-key").style.display = kind === "api_key" ? "" : "none";
+    addForm.querySelector(".only-login").style.display = kind === "login" ? "" : "none";
+  }
+  addForm.kind.addEventListener("change", syncKind);
+  addForm.label.addEventListener("input", () => {
+    if (addForm.env.dataset.touched) return;
+    const base = addForm.label.value.normalize("NFD").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase();
+    addForm.env.value = base ? base.slice(0, 50) + "_API_KEY" : "";
+  });
+  addForm.env.addEventListener("input", () => { addForm.env.dataset.touched = "1"; });
+  addForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const plan = Object.fromEntries(new FormData(addForm).entries());
+    const out = document.getElementById("add-result");
+    out.textContent = "Adicionando…"; out.className = "ky-result";
+    const { res, data } = await post({ action: "add_plan", plan });
+    if (!res.ok || !data.ok) { out.textContent = "Não adicionou: " + (data.error || res.status); out.className = "ky-result bad"; return; }
+    addForm.reset(); delete addForm.env.dataset.touched; syncKind();
+    out.textContent = "Plano adicionado."; out.className = "ky-result good";
+    await load();
+  });
+  syncKind();
+
+  load().then(loadLogins);
   </script>
 </body>
 </html>

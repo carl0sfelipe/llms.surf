@@ -33,6 +33,8 @@ cat > "$TMP/providers.json" <<JSON
   {"id": "nokey", "label": "Login only", "kind": "login"},
   {"id": "loginok", "label": "Logged CLI", "kind": "login", "login_cmd": ["true"], "quota": "no quota command"},
   {"id": "loginno", "label": "Missing login", "env": "MISSING_KEY", "login_cmd": ["false"]},
+  {"id": "stat", "label": "Status only", "kind": "login", "status_cmd": ["true"]},
+  {"id": "statno", "label": "Status missing", "kind": "login", "status_cmd": ["false"]},
   {"id": "http", "label": "HTTP", "env": "HTTP_KEY", "test_url": "http://not-https.example"}
 ]}
 JSON
@@ -77,6 +79,18 @@ check "server log has no key value"         '! grep -q "$SECRET_VALUE" "$TMP/ser
 check "CLI login found without a key"      'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"test\",\"provider\":\"loginok\"}" | grep -q "login_ok"'
 check "missing CLI login reported"          'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"test\",\"provider\":\"loginno\"}" | grep -q "login_missing"'
 check "cockpit lists providers with no quota reading" 'curl -s "${AUTH[@]}" "$B/api/gui/subscriptions" | python3 -c "import json,sys; d=json.load(sys.stdin); print([p[\"quota\"] for p in d[\"unmetered\"] if p[\"id\"]==\"loginok\"])" | grep -q "no quota command"'
+check "login state from status commands"    'curl -s "${AUTH[@]}" "$B/api/gui/keys/login-state" | python3 -c "import json,sys; d=json.load(sys.stdin)[\"states\"]; print(d[\"stat\"], d[\"statno\"])" | grep -qx "logged not_logged"'
+check "login state needs the token"         '[ "$(curl -s -o /dev/null -w "%{http_code}" "$B/api/gui/keys/login-state")" = 401 ]'
+ADD=$(keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"add_plan\",\"plan\":{\"label\":\"Kimi Pro\",\"kind\":\"api_key\",\"env\":\"KIMI_API_KEY\",\"test_url\":\"https://api.example.com/v1/models\",\"limit\":\"500 msgs/5h\"}}")
+check "custom plan added"                   'echo "$ADD" | grep -q "custom-kimi-pro"'
+check "custom plan listed with its limit"   'curl -s "${AUTH[@]}" "$B/api/gui/keys" | python3 -c "import json,sys; d=json.load(sys.stdin); p=[x for x in d[\"providers\"] if x[\"id\"]==\"custom-kimi-pro\"][0]; print(p[\"custom\"], p[\"env\"], p[\"limit\"])" | grep -qx "True KIMI_API_KEY 500 msgs/5h"'
+check "custom plan file is 0600"            '[ "$(stat -c %a "$TMP/home/.config/llms-surf/plans.json")" = 600 ]'
+check "custom plan takes a key"             'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"set\",\"provider\":\"custom-kimi-pro\",\"value\":\"$SECRET_VALUE\"}" | grep -q "\"configured\": true" && grep -q "^KIMI_API_KEY=" "$TMP/home/.config/llms-surf/secrets.env"'
+check "custom plan refuses a command or a non-https test" 'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"add_plan\",\"plan\":{\"label\":\"Bad\",\"env\":\"BAD_API_KEY\",\"test_url\":\"http://x.example\",\"test_cmd\":[\"rm\"]}}" | grep -q " 400$" && ! grep -q test_cmd "$TMP/home/.config/llms-surf/plans.json"'
+check "custom plan refuses a bad variable name" 'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"add_plan\",\"plan\":{\"label\":\"Bad\",\"env\":\"PATH\"}}" | grep -q " 400$"'
+check "custom plan refuses a taken variable" 'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"add_plan\",\"plan\":{\"label\":\"Dup\",\"env\":\"KIMI_API_KEY\"}}" | grep -q " 400$"'
+check "built-in plan cannot be removed"     'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"remove_plan\",\"provider\":\"fakecli\"}" | grep -q " 400$"'
+check "removing a custom plan drops its key" 'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"remove_plan\",\"provider\":\"custom-kimi-pro\"}" | grep -q "\"removed\": true" && ! grep -q KIMI_API_KEY "$TMP/home/.config/llms-surf/secrets.env"'
 check "keys page and menu"                  'curl -s "${AUTH[@]}" "$B/keys.html" | grep -q "autocomplete=\"new-password\"" && curl -s "${AUTH[@]}" "$B/gui.js" | grep -q "keys.html"'
 
 echo

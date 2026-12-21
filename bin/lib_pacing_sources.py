@@ -324,7 +324,10 @@ def unmetered_providers(sub_ids: list[str]) -> list[dict]:
         pid = str(p.get("id", ""))
         if any(sid == pid or sid.startswith(pid + "-") for sid in sub_ids):
             continue
-        out.append({"id": pid, "label": p.get("label", pid), "quota": p.get("quota", "")})
+        quota = p.get("quota", "")
+        if not quota and (p.get("limit") or p.get("renews")):
+            quota = " · ".join(x for x in (p.get("limit"), ("renova " + p["renews"]) if p.get("renews") else "") if x)  # english-ok: UI text
+        out.append({"id": pid, "label": p.get("label", pid), "quota": quota})
     return out
 
 
