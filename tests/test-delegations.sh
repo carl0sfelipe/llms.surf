@@ -1,0 +1,147 @@
+#!/bin/bash
+# tests/test-delegations.sh — Delegations to-do list, the llms.surf MCP connector, and the
+# antigravity adapter (with a fake `agy`). No model, no network: everything runs on 127.0.0.1.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMP="$(mktemp -d /tmp/llms-surf-delegations.XXXXXX)"
+PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+TOKEN="tok-$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
+SERVER_PID=""
+cleanup() {
+  [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+pass=0
+fail=0
+ok() { echo "  PASS: $1"; pass=$((pass + 1)); }
+not() { echo "  FAIL: $1"; fail=$((fail + 1)); }
+check() { if eval "$2"; then ok "$1"; else not "$1"; fi; }
+
+echo "── delegations: agy queue reader ──"
+Q="$TMP/queue"
+# english-ok-begin: the queue's own directory names, header keys and error file name
+mkdir -p "$Q/tarefas" "$Q/respostas"
+printf 'modelo: gemini-helium-xhigh\n# Check disk space\nrun df -h\n' > "$Q/tarefas/001-disk.md"
+printf '{"status":"SUCCESS","response":"80%% used","duration_seconds":6.7,"usage":{"total_tokens":10}}\n' > "$Q/respostas/001-disk.json"
+printf '# Waiting task\n' > "$Q/tarefas/002-wait.md"
+printf 'pasta: /nope\n# Broken task\n' > "$Q/tarefas/003-broken.md"
+printf 'pasta does not exist\n' > "$Q/respostas/003-broken.erro.txt"
+# english-ok-end
+Q_BEFORE=$(cd "$Q" && find . -type f -exec sha1sum {} + | sort)
+
+LOGS="$TMP/work/.dispatch/logs"
+mkdir -p "$LOGS"
+OUT=$(python3 -c "
+import sys, json; sys.path.insert(0, '$ROOT/bin')
+import lib_delegations as dl
+d = dl.build('$LOGS', '$Q')
+print(json.dumps({it['id']: [it['state'], it['model'], it['title']] for it in d['items']}))
+print(json.dumps(d['counts']))
+")
+check "done item from a json answer"    'echo "$OUT" | grep -q "\"agy:001-disk\": \[\"done\", \"gemini-helium-xhigh\", \"Check disk space\"\]"'
+check "queued item without an answer"   'echo "$OUT" | grep -q "\"agy:002-wait\": \[\"queued\""'
+check "failed item from the error file" 'echo "$OUT" | grep -q "\"agy:003-broken\": \[\"failed\""'
+check "queue left untouched"            '[ "$Q_BEFORE" = "$(cd "$Q" && find . -type f -exec sha1sum {} + | sort)" ]'
+
+echo "── delegations: store + dispatch events ──"
+OUT=$(python3 -c "
+import sys, json; sys.path.insert(0, '$ROOT/bin')
+import lib_delegations as dl
+c = dl.create('$LOGS', 'Write the report', 'claude', 'opus', state='running')
+dl.add_step('$LOGS', c['id'], 'read the inputs')
+dl.add_step('$LOGS', c['id'], 'the numbers do not add up', kind='thinking')
+dl.set_state('$LOGS', c['id'], 'done', 'report written')
+d = dl.append('$LOGS', {'op': 'create', 'id': 'd-linked', 'title': 'Linked run', 'agent': 'stub', 'task': 'dlg-x'})
+it = dl.get('$LOGS', c['id'])
+print(it['state'], len(it['steps']), len(it['thinking']), it['summary'])
+")
+check "track/step/finish fold"          '[ "$OUT" = "done 3 1 report written" ]'
+cat >> "$LOGS/events.jsonl" <<'EOF'
+{"v":1,"ts":"2099-01-01T00:00:01+00:00","run_id":"r1","type":"run_started","mode":"normal","task":"dlg-x","model_id":"tier:cheap"}
+{"v":1,"ts":"2099-01-01T00:00:02+00:00","run_id":"r1","type":"thinking","detail":"looking at the spec"}
+{"v":1,"ts":"2099-01-01T00:00:03+00:00","run_id":"r1","type":"oracle_result","exit":"0","attempt":"1"}
+{"v":1,"ts":"2099-01-01T00:00:04+00:00","run_id":"r1","type":"run_finished","status":"pass"}
+not json at all
+EOF
+OUT=$(python3 -c "
+import sys; sys.path.insert(0, '$ROOT/bin')
+import lib_delegations as dl
+it = dl.get('$LOGS', 'd-linked')
+print(it['state'], it['run_id'], it['thinking'][-1]['text'])
+")
+check "dispatch run linked by task"     '[ "$OUT" = "done r1 looking at the spec" ]'
+
+echo "── panel server: /api/gui/delegations + /mcp ──"
+python3 "$ROOT/bin/oracfit-panel-server.py" --panel-dir "$ROOT/panel" --logs-dir "$LOGS" \
+  --port "$PORT" --bind 127.0.0.1 --auth-token "$TOKEN" --agy-queue "$Q" >"$TMP/server.log" 2>&1 &
+SERVER_PID=$!
+for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$PORT/login" && break; sleep 0.1; done
+BASE="http://127.0.0.1:$PORT"
+AUTH=(-H "Authorization: Bearer $TOKEN")
+rpc() {  # rpc <url> <json>
+  curl -s -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' "$1" -d "$2"
+}
+
+check "list needs the token"            '[ "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/gui/delegations")" = 401 ]'
+LIST=$(curl -s "${AUTH[@]}" "$BASE/api/gui/delegations")
+check "list has the agy items"          'echo "$LIST" | grep -q "agy:001-disk"'
+check "list declares its sources"       'echo "$LIST" | grep -q "\"name\": \"agy-ponte\""'
+check "page is served"                  'curl -s "${AUTH[@]}" "$BASE/delegations.html" | grep -q "Delegations"'
+check "mcp without token is refused"    '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/mcp" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")" = 401 ]'
+check "mcp with a wrong path token"     '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/mcp/wrong-token-1234567" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")" = 401 ]'
+MCP="$BASE/mcp/$TOKEN"
+INIT=$(rpc "$MCP" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}')
+check "initialize"                      'echo "$INIT" | grep -q "\"name\": \"llms-surf\""'
+check "notification gets 202"           '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$MCP" -d "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}")" = 202 ]'
+TOOLS=$(rpc "$MCP" '{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
+check "six tools listed"                '[ "$(echo "$TOOLS" | python3 -c "import json,sys; print(len(json.load(sys.stdin)[\"result\"][\"tools\"]))")" = 6 ]'
+TRACK=$(rpc "$MCP" '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"track","arguments":{"title":"Cloud thread work","agent":"claude (cloud)"}}}')
+DID=$(echo "$TRACK" | python3 -c "import json,sys; print(json.load(sys.stdin)['result']['structuredContent']['id'])")
+check "track returns an id"             'echo "$DID" | grep -q "^d-"'
+rpc "$MCP" "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"step\",\"arguments\":{\"id\":\"$DID\",\"text\":\"weighing two options\",\"kind\":\"thinking\"}}}" >/dev/null
+rpc "$MCP" "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"finish\",\"arguments\":{\"id\":\"$DID\",\"ok\":true,\"summary\":\"shipped\"}}}" >/dev/null
+EV=$(rpc "$MCP" "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"events\",\"arguments\":{\"id\":\"$DID\"}}}")
+check "events show the reasoning"       'echo "$EV" | grep -q "weighing two options"'
+check "finished item is done"           'curl -s "${AUTH[@]}" "$BASE/api/gui/delegations" | python3 -c "import json,sys; d=json.load(sys.stdin); print([i[\"state\"] for i in d[\"items\"] if i[\"id\"]==\"$DID\"][0])" | grep -qx done'
+BAD=$(rpc "$MCP" '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"step","arguments":{"id":"d-nope","text":"x"}}}')
+check "unknown id is a tool error"      'echo "$BAD" | grep -q "\"isError\": true"'
+DLG=$(rpc "$MCP" '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"delegate","arguments":{"title":"t","spec":"# x\n## Oracle\ntrue","adapter":"stub"}}}')
+check "delegate refused without --enable-dispatch" 'echo "$DLG" | grep -q "dispatch is off"'
+check "token never logged"              '! grep -q "$TOKEN" "$TMP/server.log"'
+kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; SERVER_PID=""
+
+echo "── antigravity adapter (fake agy) ──"
+FAKE="$TMP/agy"
+cat > "$FAKE" <<'EOF'
+#!/bin/bash
+# fake agy: echoes its args to a file and answers like the real one
+printf '%s\n' "$@" > "$FAKE_ARGS"
+if [ "${FAKE_MODE:-ok}" = "fail" ]; then
+  echo '{"status":"FAILURE","response":"could not","usage":{}}'; exit 0
+fi
+echo '{"conversation_id":"c1","status":"SUCCESS","response":"line one\nline two","duration_seconds":1.5,"num_turns":1,"usage":{"input_tokens":10,"output_tokens":5,"thinking_tokens":3}}'
+EOF
+chmod +x "$FAKE"
+REG="$TMP/registry.json"
+echo '{"models":[{"id":"gemini-helium-high","cli_hints":{"agy":"gemini-helium-high"}},{"id":"other","cli_hints":{"opencode":"x/other"}}]}' > "$REG"
+echo "# spec" > "$TMP/spec.md"
+RUN="$ROOT/adapters/antigravity/runner.sh"
+OUT=$(AGY_BIN="$FAKE" FAKE_ARGS="$TMP/args" MODEL_REGISTRY="$REG" ORACFIT_COST_FILE="$TMP/cost" bash "$RUN" gemini-helium-high "$TMP/spec.md" 2>/dev/null); RC=$?
+check "runner exit 0 on SUCCESS"        '[ "$RC" = 0 ]'
+check "runner prints the response"      'echo "$OUT" | grep -q "line two"'
+check "runner passes the model hint"    'grep -qx "gemini-helium-high" "$TMP/args"'
+check "no skip-permissions by default"  '! grep -q dangerously "$TMP/args"'
+check "cost line written"               'grep -q "\"thinking_tok\": 3" "$TMP/cost"'
+AGY_BIN="$FAKE" FAKE_ARGS="$TMP/args" MODEL_REGISTRY="$REG" DISPATCH_UNSAFE=1 bash "$RUN" gemini-helium-high "$TMP/spec.md" >/dev/null 2>&1
+check "DISPATCH_UNSAFE=1 skips prompts"  'grep -q dangerously-skip-permissions "$TMP/args"'
+AGY_BIN="$FAKE" FAKE_ARGS="$TMP/args" FAKE_MODE=fail MODEL_REGISTRY="$REG" bash "$RUN" gemini-helium-high "$TMP/spec.md" >/dev/null 2>&1; RC=$?
+check "status FAILURE exits 1"          '[ "$RC" = 1 ]'
+AGY_BIN="$FAKE" FAKE_ARGS="$TMP/args" MODEL_REGISTRY="$REG" bash "$RUN" other "$TMP/spec.md" >/dev/null 2>&1; RC=$?
+check "model without cli_hints.agy exits 3" '[ "$RC" = 3 ]'
+
+echo
+echo "=== result: $pass PASS, $fail FAIL ==="
+[ "$fail" -eq 0 ]

@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""lib_delegations.py — one to-do list of every delegation, for the panel and the MCP connector.
+
+A delegation is one piece of work handed to an agent. The owner wants to open the panel and see,
+for each one: title, agent/model, state (queued, running, done, failed), its steps and when things
+happened. Three sources feed the list, each declared by name (rule 38: a missing source is shown
+as missing, it never silently disappears):
+
+  store      <logs-dir>/delegations.jsonl — append-only records written by the MCP connector
+             (bin/lib_mcp.py): an agent that works elsewhere (a cloud chat, a thread) calls
+             track/step/finish; `delegate` starts a real llms.surf dispatch and records it here.
+  dispatch   <logs-dir>/events.jsonl — for a delegation that started a dispatch, its run is
+             matched by task name and its events become steps (attempts, oracle, thinking).
+  agy-ponte  a checkout of the git queue that runs the Antigravity CLI (`tarefas/*.md` in,  english-ok: queue paths
+             `respostas/<name>.json|.md|.erro.txt` out; english-ok: queue paths). READ-ONLY: this module never writes there.
+
+Record format (one JSON object per line, v=1):
+  {"v":1,"ts":"…Z","op":"create","id":"d-…","title":"…","agent":"…","model":"…","source":"mcp",
+   "task":"<dispatch task name, optional>"}
+  {"v":1,"ts":"…Z","op":"step","id":"d-…","text":"…","kind":"step|thinking"}
+  {"v":1,"ts":"…Z","op":"state","id":"d-…","state":"queued|running|done|failed","summary":"…"}
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+STATES = ("queued", "running", "done", "failed")
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9:._-]{0,80}$")
+AGY_DEFAULT_MODEL = os.environ.get("AGY_MODELO", "gemini-helium-high")  # english-ok: the queue's env var
+MAX_TEXT = 4000
+MAX_STEPS = 200
+THINKING_TAIL = 40
+
+_lock = threading.Lock()
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def new_id() -> str:
+    return "d-" + time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+
+
+def _clip(text, limit: int = MAX_TEXT) -> str:
+    text = str(text or "")
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def store_path(logs_dir: Path) -> Path:
+    return Path(logs_dir) / "delegations.jsonl"
+
+
+def append(logs_dir: Path, record: dict) -> dict:
+    """Append one record; `ts` and `v` are filled in. Returns the record as written."""
+    rec = {"v": 1, "ts": now_iso(), **record}
+    path = store_path(logs_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(rec, ensure_ascii=False) + "\n"
+    with _lock:
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line)
+    return rec
+
+
+def create(logs_dir: Path, title: str, agent: str, model: str = "", source: str = "mcp",
+           task: str = "", state: str = "queued") -> dict:
+    title = _clip(title, 200).strip()
+    if not title:
+        raise ValueError("title is required")
+    if state not in STATES:
+        raise ValueError(f"state must be one of {', '.join(STATES)}")
+    did = new_id()
+    append(logs_dir, {"op": "create", "id": did, "title": title, "agent": _clip(agent, 80),
+                      "model": _clip(model, 120), "source": source, "task": task})
+    append(logs_dir, {"op": "state", "id": did, "state": state})
+    return {"id": did}
+
+
+def add_step(logs_dir: Path, did: str, text: str, kind: str = "step") -> None:
+    if kind not in ("step", "thinking"):
+        raise ValueError("kind must be step or thinking")
+    text = _clip(text).strip()
+    if not text:
+        raise ValueError("text is required")
+    append(logs_dir, {"op": "step", "id": did, "text": text, "kind": kind})
+
+
+def set_state(logs_dir: Path, did: str, state: str, summary: str = "") -> None:
+    if state not in STATES:
+        raise ValueError(f"state must be one of {', '.join(STATES)}")
+    rec = {"op": "state", "id": did, "state": state}
+    if summary:
+        rec["summary"] = _clip(summary)
+    append(logs_dir, rec)
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    out: list[dict] = []
+    try:
+        with path.open(encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    doc = json.loads(line)
+                except ValueError:
+                    continue  # a torn last line while a writer appends: skip, never crash the panel
+                if isinstance(doc, dict):
+                    out.append(doc)
+    except OSError:
+        pass
+    return out
+
+
+def fold_store(records: list[dict]) -> dict[str, dict]:
+    items: dict[str, dict] = {}
+    for rec in records:
+        did = str(rec.get("id", ""))
+        op = rec.get("op")
+        ts = rec.get("ts", "")
+        if op == "create":
+            items[did] = {
+                "id": did, "title": rec.get("title", ""), "agent": rec.get("agent", ""),
+                "model": rec.get("model", ""), "source": rec.get("source", "mcp"),
+                "task": rec.get("task", ""), "state": "queued", "summary": "",
+                "created_at": ts, "updated_at": ts, "steps": [], "thinking": [], "run_id": "",
+            }
+            continue
+        item = items.get(did)
+        if item is None:
+            continue
+        item["updated_at"] = ts
+        if op == "link":
+            item["task"] = str(rec.get("task", ""))
+        elif op == "step":
+            entry = {"ts": ts, "text": rec.get("text", "")}
+            if rec.get("kind") == "thinking":
+                item["thinking"].append(entry)
+            else:
+                item["steps"].append(entry)
+        elif op == "state" and rec.get("state") in STATES:
+            if rec["state"] != item["state"]:
+                item["steps"].append({"ts": ts, "text": f"state: {rec['state']}"})
+            item["state"] = rec["state"]
+            if rec.get("summary"):
+                item["summary"] = rec["summary"]
+    for item in items.values():
+        item["steps"] = item["steps"][-MAX_STEPS:]
+        item["thinking"] = item["thinking"][-THINKING_TAIL:]
+    return items
+
+
+def merge_dispatch_events(items: dict[str, dict], events: list[dict]) -> None:
+    """Delegations that started a dispatch get their run's events as steps and thinking."""
+    by_task = {it["task"]: it for it in items.values() if it.get("task")}
+    if not by_task:
+        return
+    run_owner: dict[str, dict] = {}
+    for ev in events:
+        rid = str(ev.get("run_id", ""))
+        etype = ev.get("type")
+        ts = ev.get("ts", "")
+        if etype == "run_started":
+            item = by_task.get(str(ev.get("task", "")))
+            if item is not None and ts >= item["created_at"][:19]:
+                run_owner[rid] = item
+                item["run_id"] = rid
+                if item["state"] == "queued":
+                    item["state"] = "running"
+                item["steps"].append({"ts": ts, "text": f"run started ({ev.get('mode', '?')}, "
+                                                        f"{ev.get('model_id', '?')})"})
+            continue
+        item = run_owner.get(rid)
+        if item is None:
+            continue
+        item["updated_at"] = max(item["updated_at"], ts)
+        if etype == "attempt_started":
+            item["steps"].append({"ts": ts, "text": f"attempt {ev.get('attempt', '?')} started"})
+        elif etype == "oracle_result":
+            verdict = "passed" if str(ev.get("exit")) == "0" else f"failed (exit {ev.get('exit')})"
+            item["steps"].append({"ts": ts, "text": f"oracle {verdict}"})
+        elif etype in ("thinking", "tool_call"):
+            text = ev.get("detail") or ev.get("text") or ev.get("tool") or ""
+            if text:
+                item["thinking"].append({"ts": ts, "text": _clip(text, 600)})
+        elif etype == "run_finished":
+            ok = ev.get("status") == "pass"
+            item["state"] = "done" if ok else "failed"
+            item["steps"].append({"ts": ts, "text": f"run finished: {ev.get('status', '?')}"})
+    for item in by_task.values():
+        item["thinking"] = item["thinking"][-THINKING_TAIL:]
+        item["steps"] = item["steps"][-MAX_STEPS:]
+
+
+def _mtime_iso(path: Path) -> str:
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except OSError:
+        return ""
+
+
+def read_agy_queue(queue_dir: Path) -> list[dict]:
+    """The Antigravity git queue as to-do items. Reads only; the queue itself is never touched."""
+    tasks_dir = Path(queue_dir) / "tarefas"  # english-ok: directory name of the existing queue
+    answers_dir = Path(queue_dir) / "respostas"  # english-ok: directory name of the existing queue
+    items: list[dict] = []
+    if not tasks_dir.is_dir():
+        return items
+    for spec in sorted(tasks_dir.glob("*.md")):
+        name = spec.stem
+        try:
+            lines = spec.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        model, folder, body = AGY_DEFAULT_MODEL, "", []
+        header = True
+        for line in lines:
+            if header and line.startswith("modelo:"):  # english-ok: header key of the queue
+                model = line.split(":", 1)[1].strip() or model
+                continue
+            if header and line.startswith("pasta:"):  # english-ok: header key of the queue
+                folder = line.split(":", 1)[1].strip()
+                continue
+            header = False
+            body.append(line)
+        first = next((ln.strip().lstrip("#").strip() for ln in body if ln.strip()), name)
+        answer_json = answers_dir / f"{name}.json"
+        answer_md = answers_dir / f"{name}.md"
+        error_txt = answers_dir / f"{name}.erro.txt"  # english-ok: file name the queue writes
+        created = _mtime_iso(spec)
+        steps = [{"ts": created, "text": "queued in the Antigravity queue" +
+                  (f" (folder {folder})" if folder else "")}]
+        state, summary, updated = "queued", "", created
+        usage: dict = {}
+        if error_txt.is_file():
+            state, updated = "failed", _mtime_iso(error_txt)
+            summary = _clip(error_txt.read_text(encoding="utf-8", errors="replace"), 600)
+            steps.append({"ts": updated, "text": "failed (error file written by the queue)"})
+        elif answer_json.is_file():
+            state, updated = "done", _mtime_iso(answer_json)
+            try:
+                doc = json.loads(answer_json.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                doc = {}
+            usage = doc.get("usage") or {}
+            dur = doc.get("duration_seconds")
+            steps.append({"ts": updated, "text": "answered" +
+                          (f" in {round(float(dur), 1)}s" if isinstance(dur, (int, float)) else "")})
+            text = doc.get("response")
+            if not text and answer_md.is_file():
+                text = answer_md.read_text(encoding="utf-8", errors="replace")
+            summary = _clip(text or "", 600)
+        items.append({
+            "id": f"agy:{name}", "title": _clip(first, 200), "agent": "antigravity",
+            "model": model, "source": "agy-ponte", "task": name, "state": state,
+            "summary": summary, "created_at": created, "updated_at": updated,
+            "steps": steps, "thinking": [], "run_id": "", "usage": usage,
+        })
+    return items
+
+
+_ORDER = {"running": 0, "queued": 1, "failed": 2, "done": 3}
+
+
+def build(logs_dir: Path, agy_queue: Path | None = None) -> dict:
+    """The whole list, newest first inside each state, plus the declared sources."""
+    logs_dir = Path(logs_dir)
+    store = store_path(logs_dir)
+    events = logs_dir / "events.jsonl"
+    items = fold_store(_read_jsonl(store))
+    merge_dispatch_events(items, _read_jsonl(events))
+    merged = list(items.values())
+    sources = [
+        {"name": "store", "path": str(store), "present": store.is_file()},
+        {"name": "dispatch", "path": str(events), "present": events.is_file()},
+    ]
+    if agy_queue is not None:
+        present = (Path(agy_queue) / "tarefas").is_dir()  # english-ok: queue directory name
+        sources.append({"name": "agy-ponte", "path": str(agy_queue), "present": present})
+        merged.extend(read_agy_queue(Path(agy_queue)))
+    else:
+        sources.append({"name": "agy-ponte", "path": None, "present": False,
+                        "hint": "start the panel with --agy-queue DIR (or ORACFIT_AGY_QUEUE)"})
+    merged.sort(key=lambda it: it.get("updated_at") or "", reverse=True)
+    merged.sort(key=lambda it: _ORDER.get(it.get("state"), 9))
+    counts = {s: sum(1 for it in merged if it.get("state") == s) for s in STATES}
+    return {"ok": True, "items": merged, "counts": counts, "sources": sources}
+
+
+def get(logs_dir: Path, did: str, agy_queue: Path | None = None) -> dict | None:
+    for item in build(logs_dir, agy_queue)["items"]:
+        if item["id"] == did:
+            return item
+    return None

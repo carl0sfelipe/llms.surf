@@ -197,6 +197,25 @@ def _load_acao_lib():
 
 
 acao_lib = _load_acao_lib()
+
+# Delegations to-do list + the llms.surf MCP connector (bin/lib_delegations.py, bin/lib_mcp.py).
+if str(BIN_DIR) not in sys.path:
+    sys.path.insert(0, str(BIN_DIR))
+import lib_delegations  # noqa: E402
+import lib_mcp  # noqa: E402
+
+MCP_PATH = "/mcp"
+MCP_BODY_MAX = 256 * 1024
+MODEL_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,120}$")
+
+
+def default_agy_queue() -> Path | None:
+    """ORACFIT_AGY_QUEUE, else ~/agy-ponte when it exists, else None (declared as absent)."""
+    env = os.environ.get("ORACFIT_AGY_QUEUE")
+    if env:
+        return Path(env).expanduser()
+    home_queue = Path.home() / "agy-ponte"
+    return home_queue if (home_queue / "tarefas").is_dir() else None  # english-ok: queue dir name
 _USAGE_CACHE: tuple[float, dict] | None = None
 _USAGE_CACHE_TTL = 15.0
 _AUDIT_CACHE: tuple[float, dict] | None = None
@@ -1164,6 +1183,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
     auth_token: str | None = None
     dispatch_enabled: bool = False
     owner_actions: Path | None = None
+    agy_queue: Path | None = None
 
     # ── auth: cookie ou Bearer, comparação tempo-constante ───────────────────
 
@@ -1794,6 +1814,12 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self._json_response(400, {"ok": False, "error": f"spec {spec!r} não é um .md existente dentro de {workdir}"})
             return
 
+        status, payload = self._launch_dispatch(workdir, adapter, mode, resolved, task)
+        self._json_response(status, payload)
+
+    def _launch_dispatch(self, workdir: Path, adapter: str, mode: str, spec: Path, task: str,
+                         model_ref: str = "") -> tuple[int, dict]:
+        """Start one real dispatch (validated by the caller); used by the GUI form and by MCP."""
         # mesmo mecanismo do terminal: daemon start (double-fork+setsid,
         # imune à morte da GUI/sessão) + launcher que sourceia o adapter
         ts = time.strftime("%Y%m%d-%H%M%S")
@@ -1801,27 +1827,82 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         cmd = [
             "bash", str(self.oracfit_root / "bin" / "oracfit-daemon.sh"), "start", str(log),
             "bash", str(self.oracfit_root / "bin" / "oracfit-dispatch-gui.sh"),
-            adapter, mode, str(resolved), task,
+            adapter, mode, str(spec), task,
         ]
+        env = {**os.environ, "ORACFIT_WORKDIR": str(workdir)}
+        if model_ref:
+            env["DISPATCH_MODEL_REF"] = model_ref
         try:
             proc = subprocess.run(
-                cmd, cwd=str(workdir), timeout=60, capture_output=True, text=True,
-                env={**os.environ, "ORACFIT_WORKDIR": str(workdir)},
+                cmd, cwd=str(workdir), timeout=60, capture_output=True, text=True, env=env,
             )
         except subprocess.TimeoutExpired:
-            self._json_response(500, {"ok": False, "error": "daemon start estourou 60s"})
-            return
+            return 500, {"ok": False, "error": "daemon start estourou 60s"}
         if proc.returncode != 0:
             detail = " · ".join((proc.stderr.strip() or proc.stdout.strip()).splitlines()[-3:])
-            self._json_response(500, {"ok": False, "exit": proc.returncode,
-                                      "error": detail or f"daemon start saiu {proc.returncode} sem mensagem"})
-            return
-        self._json_response(200, {
+            return 500, {"ok": False, "exit": proc.returncode,
+                         "error": detail or f"daemon start exited {proc.returncode} without a message"}
+        return 200, {
             "ok": True, "task": task, "mode": mode, "adapter": adapter,
-            "spec": str(resolved), "log": str(log), "pid_file": f"{log}.pid",
+            "spec": str(spec), "log": str(log), "pid_file": f"{log}.pid",
             "watch": "index.html",
             "hint": "acompanhe em Run ao vivo; o run entra no events.jsonl em segundos",
-        })
+        }
+
+    # ── llms.surf connector (MCP over Streamable HTTP, JSON answers) ─────────
+    def _mcp_authorized(self, path: str) -> bool:
+        """Cookie/Bearer like the rest of the panel, or the token as the last path segment
+        (/mcp/<token>): claude.ai custom connectors take a URL and no static header."""
+        if self.auth_token is None or self._authorized():
+            return True
+        supplied = path[len(MCP_PATH) + 1:] if path.startswith(MCP_PATH + "/") else ""
+        return bool(supplied) and secrets.compare_digest(supplied, self.auth_token)
+
+    def _mcp_dispatch(self, adapter: str, mode: str, spec: Path, task: str, model: str) -> dict:
+        if not self.dispatch_enabled:
+            return {"ok": False, "error": "dispatch is off (start the panel with --enable-dispatch)"}
+        workdir = self._gui_workdir()
+        if workdir is None:
+            return {"ok": False, "error": f"logs-dir {self.logs_dir} is not <workdir>/.dispatch/logs"}
+        if not MODE_ID_RE.match(mode):
+            return {"ok": False, "error": f"invalid mode {mode!r}"}
+        if not ADAPTER_RE.match(adapter) or not (self.oracfit_root / "adapters" / adapter / "env.sh").is_file():
+            return {"ok": False, "error": f"no adapters/{adapter}/env.sh"}
+        mode_yaml = workdir / "core" / "modes" / f"{mode}.yaml"
+        if not mode_yaml.is_file() and not (self.oracfit_root / "core" / "modes" / f"{mode}.yaml").is_file():
+            return {"ok": False, "error": f"mode {mode!r} does not exist"}
+        if model and not MODEL_REF_RE.match(model):
+            return {"ok": False, "error": f"invalid model {model!r}"}
+        if not TASK_NAME_RE.match(task):
+            return {"ok": False, "error": f"invalid task name {task!r}"}
+        _status, payload = self._launch_dispatch(workdir, adapter, mode, spec, task, model)
+        return payload
+
+    def _handle_mcp(self, path: str) -> None:
+        if not self._mcp_authorized(path):
+            self._deny_json()
+            return
+        body = self._read_json_body(MCP_BODY_MAX)
+        if body is None:
+            return
+        workdir = self._gui_workdir()
+        server = lib_mcp.McpServer(
+            self.logs_dir, self.agy_queue,
+            dispatch_fn=self._mcp_dispatch if self.dispatch_enabled else None,
+            spec_dir=(workdir / ".dispatch" / "delegations") if workdir is not None else None,
+        )
+        answer = server.handle(body)
+        if answer is None:  # notifications only
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        data = json.dumps(answer, ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def _handle_gui_corte(self) -> None:
         # /api/gui/corte — payload do bin/corte-review.py --json (read-only:
@@ -1991,6 +2072,15 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/gui/dispatches":
             self._handle_gui_dispatches()
             return
+        if parsed.path == "/api/gui/delegations":
+            self._json_response(200, lib_delegations.build(self.logs_dir, self.agy_queue))
+            return
+        if parsed.path == MCP_PATH or parsed.path.startswith(MCP_PATH + "/"):
+            # Streamable HTTP: no server-initiated stream here; clients fall back to POST only.
+            self.send_response(405)
+            self.send_header("Allow", "POST")
+            self.end_headers()
+            return
         if parsed.path == "/api/gui/rings":
             self._handle_gui_rings()
             return
@@ -2022,6 +2112,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if parsed.path == MCP_PATH or parsed.path.startswith(MCP_PATH + "/"):
+            self._handle_mcp(parsed.path)
+            return
         if parsed.path == "/login" and self.auth_token is not None:
             body = self._read_json_body()
             if body is None:
@@ -2121,7 +2214,10 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def log_message(self, fmt: str, *args) -> None:
-        sys.stderr.write("[oracfit-panel] " + (fmt % args) + "\n")
+        line = fmt % args
+        if self.auth_token:
+            line = line.replace(self.auth_token, "<token>")
+        sys.stderr.write("[oracfit-panel] " + line + "\n")
 
 
 def main() -> int:
@@ -2141,6 +2237,9 @@ def main() -> int:
     ap.add_argument("--owner-actions", default=os.environ.get("ORACFIT_OWNER_ACTIONS"),
                     help="jsonl de ações do dono (senão env ORACFIT_OWNER_ACTIONS, "
                          "senão ~/.config/llms-surf/acoes-do-dono.jsonl)")
+    ap.add_argument("--agy-queue", default=None,
+                    help="Antigravity git queue shown in the Delegations list "
+                         "(default: ORACFIT_AGY_QUEUE, else ~/agy-ponte if it exists)")
     args = ap.parse_args()
 
     token = args.auth_token or None
@@ -2190,6 +2289,8 @@ def main() -> int:
     OracfitPanelHandler.ring_target = ring_target
     OracfitPanelHandler.auth_token = token
     OracfitPanelHandler.dispatch_enabled = bool(args.enable_dispatch)
+    OracfitPanelHandler.agy_queue = (Path(args.agy_queue).expanduser() if args.agy_queue
+                                     else default_agy_queue())
     if args.owner_actions:
         OracfitPanelHandler.owner_actions = Path(args.owner_actions).expanduser()
     else:

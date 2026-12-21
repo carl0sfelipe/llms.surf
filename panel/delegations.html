@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llms.surf — Delegations</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="gui.css" />
+  <style>
+  /* Only what the to-do list needs on top of gui.css — tokens only, no new colors. */
+  .dl-mark { font-family: var(--font-mono); font-size: 14px; font-weight: 700; width: 22px;
+             text-align: center; flex: none; }
+  .dl-mark.done { color: var(--data-success); }
+  .dl-mark.running { color: var(--data-alert-warning); }
+  .dl-mark.queued { color: var(--fg-tertiary); }
+  .dl-mark.failed { color: var(--data-alert-critical); }
+  .row.dl-done .row-main { color: var(--fg-tertiary); }
+  .row.dl-running { border-color: var(--border-default); background: var(--bg-surface-hover); }
+  .dl-steps { font-family: var(--font-mono); font-size: 12px; margin: 6px 0 0 30px;
+              white-space: pre-wrap; color: var(--fg-secondary); }
+  .dl-think { font-size: 12px; margin: 6px 0 0 30px; white-space: pre-wrap;
+              color: var(--fg-tertiary); font-style: italic; }
+  .dl-summary { font-size: 13px; margin: 6px 0 0 30px; white-space: pre-wrap; }
+  .dl-filter { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .dl-filter button { font: inherit; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+                      border: 1px solid var(--border-default); background: transparent;
+                      color: var(--fg-secondary); }
+  .dl-filter button.active { background: var(--bg-surface-hover); color: var(--fg-primary); }
+  </style>
+</head>
+<body class="gui" data-page="delegations">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <h2 class="page-title">Delegations</h2>
+    <p class="page-plain">Every piece of work handed to an agent, as a to-do list: what is running
+      now, what is waiting in line, and what is done. Open a row to see its steps and what the agent
+      was thinking. Refreshes by itself every 3 seconds.</p>
+    <div class="telemetry-strip" id="tiles"></div>
+    <section class="panel">
+      <div class="panel-header"><h3 class="panel-title">To-do</h3></div>
+      <div class="dl-filter" id="filter"></div>
+      <div id="items"><div class="empty-note">Loading…</div></div>
+    </section>
+    <section class="panel">
+      <div class="panel-header"><h3 class="panel-title">Sources</h3></div>
+      <div id="sources"></div>
+    </section>
+  </main>
+  <script src="gui.js"></script>
+  <script>
+  "use strict";
+  const MARK = { done: "✓", running: "✱", queued: "○", failed: "✗" };
+  const LABEL = { running: "running", queued: "queued", failed: "failed", done: "done" };
+  let filter = "all";
+  const open = new Set();
+
+  function stepLines(list) {
+    return list.map((s) => `${fmtTs(s.ts)}  ${s.text}`).join("\n");
+  }
+
+  function itemRow(it) {
+    const meta = joinMeta(it.agent, it.model, fmtTs(it.updated_at));
+    const source = `<span class="badge-neutral">${esc(it.source)}</span>`;
+    const isOpen = open.has(it.id) ? " open" : "";
+    const think = (it.thinking || []).length
+      ? `<div class="dl-think">${esc(stepLines(it.thinking.slice(-12)))}</div>` : "";
+    const summary = it.summary ? `<div class="dl-summary">${esc(it.summary)}</div>` : "";
+    return `
+      <div class="row dl-${esc(it.state)}" style="flex-wrap:wrap">
+        <span class="dl-mark ${esc(it.state)}" title="${esc(LABEL[it.state] || it.state)}">${MARK[it.state] || "?"}</span>
+        ${source}
+        <span class="row-main">${esc(it.title)}</span>
+        <span class="row-meta tech">${esc(meta)}</span>
+        <details class="ver-mais" data-id="${esc(it.id)}" style="flex-basis:100%"${isOpen}>
+          <summary>${(it.steps || []).length} steps${(it.thinking || []).length ? " · reasoning" : ""}</summary>
+          <div class="dl-steps">${esc(stepLines(it.steps || []))}</div>
+          ${think}
+          ${summary}
+        </details>
+      </div>`;
+  }
+
+  function renderFilter(counts) {
+    const keys = ["all", "running", "queued", "failed", "done"];
+    document.getElementById("filter").innerHTML = keys.map((k) => {
+      const n = k === "all" ? Object.values(counts).reduce((a, b) => a + b, 0) : counts[k] || 0;
+      return `<button data-f="${k}" class="${k === filter ? "active" : ""}">${k} (${n})</button>`;
+    }).join("");
+  }
+
+  async function load() {
+    let data;
+    try {
+      data = await getJSON("/api/gui/delegations");
+    } catch (err) {
+      showError(document.getElementById("items"), err);
+      return;
+    }
+    const c = data.counts || {};
+    document.getElementById("tiles").innerHTML = ["running", "queued", "failed", "done"].map((k) =>
+      `<div class="data-tile"><div class="data-tile-label">${k}</div>` +
+      `<div class="data-tile-value ${k === "failed" && c[k] ? "crit" : ""}">${c[k] || 0}</div></div>`
+    ).join("");
+    renderFilter(c);
+    const items = (data.items || []).filter((it) => filter === "all" || it.state === filter);
+    document.getElementById("items").innerHTML = items.length
+      ? items.map(itemRow).join("")
+      : '<div class="empty-note">Nothing here yet.</div>';
+    document.getElementById("sources").innerHTML = (data.sources || []).map((s) =>
+      `<div class="row"><span class="${s.present ? "badge-nominal" : "badge-warning"}">${s.present ? "present" : "absent"}</span>
+         <span class="row-main tech">${esc(s.name)}</span>
+         <span class="row-meta tech">${esc(s.path || s.hint || "")}</span></div>`
+    ).join("");
+  }
+
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-f]");
+    if (b) { filter = b.dataset.f; load(); }
+  });
+  document.addEventListener("toggle", (ev) => {
+    const d = ev.target;
+    if (d.matches && d.matches("details[data-id]")) {
+      if (d.open) open.add(d.dataset.id); else open.delete(d.dataset.id);
+    }
+  }, true);
+
+  load();
+  setInterval(load, 3000);
+  </script>
+</body>
+</html>

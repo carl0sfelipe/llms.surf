@@ -338,6 +338,8 @@ def main() -> int:
                     help="token de acesso (idem base: obrigatório fora do loopback)")
     ap.add_argument("--enable-dispatch", action="store_true",
                     help="liga POST /api/dispatch (formulário de despacho)")
+    ap.add_argument("--agy-queue", default=None,
+                    help="Antigravity git queue shown in the Delegations list")
     ap.add_argument("--owner-actions", default=os.environ.get("ORACFIT_OWNER_ACTIONS"),
                     help="jsonl de ações do dono (idem base)")
     args = ap.parse_args()
@@ -392,6 +394,8 @@ def main() -> int:
     OracfitTodoHandler.ring_target = ring_target
     OracfitTodoHandler.auth_token = token
     OracfitTodoHandler.dispatch_enabled = bool(args.enable_dispatch)
+    OracfitTodoHandler.agy_queue = (Path(args.agy_queue).expanduser() if args.agy_queue
+                                    else base.default_agy_queue())
     if args.owner_actions:
         OracfitTodoHandler.owner_actions = Path(args.owner_actions).expanduser()
     else:
