@@ -14,7 +14,10 @@ if [ ! -x "$DATA/venv/bin/python" ]; then
   python3 -m venv "$DATA/venv"
 fi
 "$DATA/venv/bin/python" -m pip install --quiet --upgrade pip
-"$DATA/venv/bin/python" -m pip install --quiet --upgrade browser-use
+# Pinned below 1.0 on purpose: 1.0 has the model write Python that runs on this machine
+# ("a guard for an aligned model, not a sandbox"), and pages the agent reads can steer that model.
+# 0.x picks one browser action per step and runs no model-written code.
+"$DATA/venv/bin/python" -m pip install --quiet "browser-use>=0.9,<1.0"
 
 write_shortcut() {  # name, extra env lines
   local f="$HOME/.local/bin/$1"

@@ -37,6 +37,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")  # no usage telemetry to Browser Use
+os.environ.setdefault("BROWSER_USE_CLOUD_SYNC", "false")
 
 HOME = Path.home()
 DATA = Path(os.environ.get("BU_DATA_DIR") or HOME / ".local" / "share" / "llms-surf" / "browser-use")
@@ -121,6 +123,11 @@ def open_login_window(url: str) -> None:
 async def run(task: str) -> int:
     try:
         import browser_use as bu
+        from importlib.metadata import version
+        if int(version("browser-use").split(".")[0]) >= 1:
+            print("browser-use 1.x runs model-written Python on this machine; this executor needs 0.x "
+                  "(bin/browser-use-setup.sh installs it)")
+            return 3
     except ImportError:
         print("browser-use is not installed in this Python (see ~/.local/bin/bu-run)")
         return 3
