@@ -43,7 +43,7 @@
       "label": "GLM (Z.ai Coding Plan)",
       "env": "ZAI_API_KEY",
       "kind": "api_key",
-      "note": "A chave que está no opencode do Beelink falha. Crie uma chave em z.ai, em API Keys, na conta do GLM Coding Plan, e cole aqui. O teste faz uma chamada mínima ao endereço do Coding Plan.",
+      "note": "Personal Coding Plan da Z.ai. Crie uma chave em z.ai, em API Keys, e cole aqui. O teste faz uma chamada mínima ao endereço do Coding Plan. Depois, o DeepSeek Harness e o opencode podem usar a mesma chave (ZAI_API_KEY).",
       "login_cmd": [
         "timeout",
         "90",
@@ -57,7 +57,7 @@
       "test_cmd": [
         "sh",
         "-c",
-        "printf 'Authorization: Bearer %s\\n' \"$ZAI_API_KEY\" | curl -sS -m 60 -o /dev/null -w '%{http_code}' -H @- -H 'Content-Type: application/json' -d '{\"model\":\"glm-4.6\",\"messages\":[{\"role\":\"user\",\"content\":\"OK\"}],\"max_tokens\":5}' https://api.z.ai/api/coding/paas/v4/chat/completions | grep -qx 200"
+        "printf 'Authorization: Bearer %s\\n' \"$ZAI_API_KEY\" | curl -sS -m 60 -o /dev/null -w '%{http_code}' -H @- -H 'Content-Type: application/json' -d '{\"model\":\"glm-4.7\",\"messages\":[{\"role\":\"user\",\"content\":\"OK\"}],\"max_tokens\":5}' https://api.z.ai/api/coding/paas/v4/chat/completions | grep -qx 200"
       ]
     },
     {
