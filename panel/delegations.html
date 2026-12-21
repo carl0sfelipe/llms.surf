@@ -152,7 +152,7 @@
         <div class="dl-title-line">
           <span class="dl-mark ${esc(it.state)}" title="${esc(stateLabel)}">${MARK[it.state] || "?"}</span>
           ${sourceBadge}
-          <span class="dl-title-text">${esc(it.title)}</span>
+          <a class="dl-title-text" href="task.html?id=${encodeURIComponent(it.id)}">${esc(it.title)}</a>
         </div>
         <div class="dl-meta-wrap">${metaChips}</div>
         <details class="ver-mais dl-row-details" data-id="${esc(it.id)}"${isOpen}>
@@ -161,6 +161,8 @@
           <div class="dl-steps">${esc(stepLines(it.steps || []))}</div>
           ${think}
           ${summary}
+          ${it.live_tail && it.live_tail.length ? `<div class="dl-think">${esc(it.live_tail.map((e) => e.text).join("\n"))}</div>` : ""}
+          <a href="task.html?id=${encodeURIComponent(it.id)}">Abrir tarefa: ao vivo e ações →</a>
         </details>
       </div>`;
   }

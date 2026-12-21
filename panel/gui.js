@@ -16,6 +16,7 @@ const GUI_PAGES = [
   { group: "Observar", items: [
     { href: "rings.html", label: "Anéis", id: "rings" },
     { href: "delegations.html", label: "Delegações", id: "delegations" },
+    { href: "objectives.html", label: "Objetivos", id: "objectives" },
     { href: "dispatches.html", label: "Despachos", id: "dispatches" },
     { href: "index.html", label: "Execução ao vivo", id: "live" },
   ]},

@@ -41,3 +41,23 @@ on the machine that has `agy` (`fluxos/verify/SKILL.md`). See `adapters/antigrav
 for what is proven and what is not yet (live streaming of reasoning).
 
 Test: `bash tests/test-delegations.sh`.
+
+## Owner actions, live feed, objectives
+
+- **Actions** (task page `task.html?id=…` and the home task sheet): retry (removes the queue's
+  error file), message (new task on the same queue pointing at the original and its answer),
+  discard (moves the task file to `descartadas/` in the queue repo; never deletes; refused while
+  running). Each is one commit pushed to the queue repo, under the queue runner's own git lock.
+  Off unless `ORACFIT_AGY_ACTIONS=1` is set for the panel service. POST
+  `/api/gui/delegations/action` needs the session, the `X-CSRF-Token` from `/api/gui/csrf`, and a
+  same-site `Origin`; discard also needs `confirm: true`. Every attempt goes to
+  `<logs>/delegation-actions.jsonl`.
+- **Live feed**: the queue runner writes `<answers dir>/<name>.live.jsonl` while a task runs.
+  `GET /api/gui/live?id=…&offset=N` returns the whole lines after byte N; the page polls every
+  2.5 s while the task runs and shows the saved log once it ends. Field names are read in English
+  or the queue's Portuguese (`ts`/`hora`, `type`/`tipo`, `content`/`conteudo`). Running tasks carry
+  `live_tail` (last 3 events) for the home cards.
+- **Objectives**: `objetivos.yml` at the root of the queue repo, plan > objective > task. A task
+  may list queue task names under `delegacoes`; its state then follows them (failed → blocked,
+  running → doing, queued → queued, all done → done). `GET /api/gui/objectives`, page
+  `objectives.html`.

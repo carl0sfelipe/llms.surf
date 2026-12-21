@@ -358,11 +358,97 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
             "steps": steps, "thinking": [], "run_id": "", "usage": usage,
             "folder": folder, "duration_seconds": duration_s,
         }
+        live = live_path(answers_dir, name)
+        item["live"] = live.is_file()
+        if state == "running" and item["live"]:
+            item["live_tail"] = live_tail(live)
         if include_body:
             item["request"] = _clip("\n".join(body).strip(), MAX_BODY)
             item["response"] = full_response
         items.append(item)
     return items
+
+
+# Live events the queue runner writes while a task runs: <answers dir>/<name>.live.jsonl, one JSON
+# object per line. Field names are read leniently (English or the queue's Portuguese) so the panel
+# keeps working while the runner's format settles.
+# english-ok-begin: the queue's own field and type names
+LIVE_TS_KEYS = ("ts", "hora", "time", "timestamp")
+LIVE_KIND_KEYS = ("tipo", "type", "kind")
+LIVE_TEXT_KEYS = ("conteudo", "conte\u00fado", "content", "texto", "text", "detail", "message")
+LIVE_KINDS = {
+    "pensamento": "thinking", "thinking": "thinking", "thought": "thinking", "reasoning": "thinking",
+    "ferramenta": "tool", "tool": "tool", "tool_call": "tool", "tool_use": "tool",
+    "comando": "command", "command": "command", "bash": "command", "shell": "command",
+    "arquivo": "file", "file": "file", "edit": "file", "write": "file",
+    "texto": "text", "text": "text", "resposta": "text", "response": "text", "message": "text",
+    "erro": "error", "error": "error",
+}
+# english-ok-end
+LIVE_MAX_BYTES = 256 * 1024
+LIVE_MAX_EVENTS = 500
+
+
+def live_path(answers_dir: Path, name: str) -> Path:
+    return Path(answers_dir) / f"{name}.live.jsonl"
+
+
+def parse_live_line(line: str) -> dict | None:
+    try:
+        doc = json.loads(line)
+    except ValueError:
+        return {"ts": "", "kind": "text", "text": _clip(line.strip(), 2000)}  # plain output line
+    if not isinstance(doc, dict):
+        return {"ts": "", "kind": "text", "text": _clip(str(doc), 2000)}
+    ts = next((doc[k] for k in LIVE_TS_KEYS if doc.get(k)), "")
+    kind_raw = str(next((doc[k] for k in LIVE_KIND_KEYS if doc.get(k)), "text")).lower()
+    text = next((doc[k] for k in LIVE_TEXT_KEYS if doc.get(k) not in (None, "")), "")
+    if not isinstance(text, str):
+        text = json.dumps(text, ensure_ascii=False)
+    return {"ts": _to_utc(ts) if isinstance(ts, str) else "", "kind": LIVE_KINDS.get(kind_raw, "text"),
+            "text": _clip(text, 2000)}
+
+
+def read_live(path: Path, offset: int = 0) -> dict:
+    """Events after byte `offset` (only whole lines). Returns events, the next offset, presence.
+    A first read (offset 0) of a big file starts at its last LIVE_MAX_BYTES."""
+    path = Path(path)
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return {"present": False, "events": [], "offset": 0}
+    if offset < 0 or offset > size:
+        offset = 0  # the file was replaced or truncated: start over
+    start = offset if offset else max(0, size - LIVE_MAX_BYTES)
+    with path.open("rb") as f:
+        f.seek(start)
+        chunk = f.read(LIVE_MAX_BYTES)
+    if start > 0 and offset == 0:
+        cut = chunk.find(b"\n")  # the first line is partial when starting mid-file
+        if cut < 0:
+            return {"present": True, "events": [], "offset": start}
+        start += cut + 1
+        chunk = chunk[cut + 1:]
+    end = chunk.rfind(b"\n")
+    whole = chunk[: end + 1] if end >= 0 else b""
+    events = [ev for ev in (parse_live_line(raw) for raw in whole.decode("utf-8", "replace").splitlines()
+                            if raw.strip()) if ev]
+    return {"present": True, "events": events[-LIVE_MAX_EVENTS:], "offset": start + len(whole)}
+
+
+def live_tail(path: Path, n: int = 3) -> list[dict]:
+    """The last few live events of a task, for the running cards on the home page."""
+    path = Path(path)
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as f:
+            f.seek(max(0, size - 16384))
+            data = f.read()
+    except OSError:
+        return []
+    lines = data.decode("utf-8", "replace").splitlines()[1 if size > 16384 else 0:]
+    out = [ev for ev in (parse_live_line(ln) for ln in lines if ln.strip()) if ev]
+    return out[-n:]
 
 
 _ORDER = {"running": 0, "queued": 1, "failed": 2, "done": 3}

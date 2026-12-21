@@ -119,6 +119,9 @@ def _session_key(token: str) -> bytes:
     return hashlib.sha256(b"llms-surf-session:" + token.encode("utf-8")).digest()
 
 
+lib_session_key = _session_key
+
+
 def make_session(token: str, now: float | None = None) -> str:
     """Signed session value: v1.<expiry>.<hmac>. The token itself never goes into the cookie."""
     exp = int(now if now is not None else time.time()) + AUTH_COOKIE_MAX_AGE
@@ -166,7 +169,7 @@ def active_delegations(logs_dir: Path, agy_queue: Path | None, active_runs: list
         if it.get("run_id") and it["run_id"] in live:
             continue
         out.append({k: it.get(k) for k in ("id", "title", "agent", "machine", "model", "state",
-                                           "updated_at")})
+                                           "updated_at", "live_tail")})
     return out
 
 
@@ -272,7 +275,9 @@ acao_lib = _load_acao_lib()
 # Delegations to-do list + the llms.surf MCP connector (bin/lib_delegations.py, bin/lib_mcp.py).
 if str(BIN_DIR) not in sys.path:
     sys.path.insert(0, str(BIN_DIR))
+import lib_agy_actions  # noqa: E402
 import lib_delegations  # noqa: E402
+import lib_objectives  # noqa: E402
 import lib_health  # noqa: E402
 import lib_mcp  # noqa: E402
 
@@ -1256,6 +1261,10 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
     dispatch_enabled: bool = False
     owner_actions: Path | None = None
     agy_queue: Path | None = None
+    # Owner actions on queue tasks (discard / retry / message) write to the queue's git repo:
+    # off unless ORACFIT_AGY_ACTIONS=1 in the service environment.
+    actions_enabled: bool = os.environ.get("ORACFIT_AGY_ACTIONS") == "1"
+    _csrf_secret: bytes = secrets.token_bytes(32)
 
     # ── auth: cookie ou Bearer, comparação tempo-constante ───────────────────
 
@@ -1963,6 +1972,72 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             "hint": "acompanhe em Run ao vivo; o run entra no events.jsonl em segundos",
         }
 
+    # ── owner actions on queue tasks + live feed ─────────────────────────────
+    def _csrf_token(self) -> str:
+        key = lib_session_key(self.auth_token) if self.auth_token else self._csrf_secret
+        return hmac.new(key, b"llms-surf-csrf", hashlib.sha256).hexdigest()[:40]
+
+    def _same_origin(self) -> bool:
+        """A browser always sends Origin on a cross-site POST; when present it must be this host."""
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").lower()
+        return urlparse(origin).netloc.lower() == host
+
+    def _handle_delegation_action(self) -> None:
+        if not self.actions_enabled:
+            self._json_response(403, {"ok": False, "error": "actions are off on this panel "
+                                      "(set ORACFIT_AGY_ACTIONS=1 in the service and restart it)"})
+            return
+        supplied = self.headers.get("X-CSRF-Token", "")
+        if not supplied or not secrets.compare_digest(supplied, self._csrf_token()) or not self._same_origin():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if self.agy_queue is None:
+            self._json_response(404, {"ok": False, "error": "no Antigravity queue configured"})
+            return
+        action = str(body.get("action", ""))
+        did = str(body.get("id", ""))
+        if action == "discard" and body.get("confirm") is not True:
+            self._json_response(400, {"ok": False, "error": "discard needs confirm: true"})
+            return
+        try:
+            out = lib_agy_actions.run(self.agy_queue, did, action, str(body.get("text", "")))
+        except lib_agy_actions.ActionError as exc:
+            lib_agy_actions.record(self.logs_dir, {"action": action, "id": did, "ok": False,
+                                                   "error": str(exc)})
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        except subprocess.TimeoutExpired:
+            self._json_response(504, {"ok": False, "error": "git took too long; try again"})
+            return
+        lib_agy_actions.record(self.logs_dir, {**out, "text_chars": len(str(body.get("text", "")))})
+        self._json_response(200, out)
+
+    def _handle_live(self, qs: dict) -> None:
+        did = (qs.get("id") or [""])[0]
+        try:
+            offset = int((qs.get("offset") or ["0"])[0])
+        except ValueError:
+            offset = 0
+        m = lib_agy_actions.ID_RE.match(did)
+        if not m or self.agy_queue is None:
+            self._json_response(400, {"ok": False, "error": "live feed needs an Antigravity task id"})
+            return
+        machine, name = m.group(1), m.group(2)
+        for mach, _tasks, answers in lib_delegations.agy_queues(self.agy_queue):
+            if mach == machine:
+                out = lib_delegations.read_live(lib_delegations.live_path(answers, name), offset)
+                item = lib_delegations.get(self.logs_dir, did, self.agy_queue)
+                out.update({"ok": True, "id": did, "state": item["state"] if item else None})
+                self._json_response(200, out)
+                return
+        self._json_response(404, {"ok": False, "error": f"no queue for machine {machine!r}"})
+
     # ── llms.surf connector (MCP over Streamable HTTP, JSON answers) ─────────
     def _mcp_authorized(self, path: str) -> bool:
         """Cookie/Bearer like the rest of the panel, or the token as the last path segment
@@ -2203,6 +2278,16 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
                 return
             self._json_response(200, {"ok": True, "item": item})
             return
+        if parsed.path == "/api/gui/objectives":
+            self._json_response(200, lib_objectives.build(self.agy_queue, self.logs_dir))
+            return
+        if parsed.path == "/api/gui/live":
+            self._handle_live(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/gui/csrf":
+            self._json_response(200, {"ok": True, "token": self._csrf_token(),
+                                      "actions_enabled": self.actions_enabled})
+            return
         if parsed.path == "/api/gui/health":
             qs = parse_qs(parsed.query)
             force = (qs.get("refresh") or [""])[0] in ("1", "true", "yes")
@@ -2282,6 +2367,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if len(arena_parts) == 6 and arena_parts[:4] == ["", "api", "gui", "arena"] \
                 and arena_parts[5] in ("pick", "salvage"):
             self._handle_gui_arena_write(unquote(arena_parts[4]), arena_parts[5])
+            return
+        if parsed.path == "/api/gui/delegations/action":
+            self._handle_delegation_action()
             return
         if parsed.path not in ("/api/message", "/api/ring-score", "/api/dispatch",
                                "/api/gui/decide", "/api/gui/acao",
@@ -2436,6 +2524,7 @@ def main() -> int:
         "ring_target": str(ring_target) if ring_target else None,
         "auth": token is not None,
         "dispatch_enabled": bool(args.enable_dispatch),
+        "actions_enabled": OracfitPanelHandler.actions_enabled,
     }
     runtime = (json.dumps(meta, indent=2) + "\n").encode("utf-8")
 

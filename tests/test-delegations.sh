@@ -317,6 +317,126 @@ check "delegate refused without --enable-dispatch" 'echo "$DLG" | grep -q "dispa
 check "token never logged"              '! grep -q "$TOKEN" "$TMP/server.log"'
 kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; SERVER_PID=""
 
+# english-ok-begin: fixtures and checks below mirror the owner's Portuguese queue (names, headers, plans)
+echo "── owner actions on queue tasks (git queue, ORACFIT_AGY_ACTIONS=1) ──"
+GQ_REMOTE="$TMP/queue-remote.git"; GQ="$TMP/queue-clone"; GQ2="$TMP/queue-other"
+git init -q --bare "$GQ_REMOTE"
+git clone -q "$GQ_REMOTE" "$GQ" 2>/dev/null
+git -C "$GQ" config user.email t@example.com; git -C "$GQ" config user.name t
+mkdir -p "$GQ/tarefas-beelink" "$GQ/respostas-beelink"
+printf 'pasta: ~/w\nmodelo: gemini-helium-xhigh\n# Old task\ndo it\n' > "$GQ/tarefas-beelink/020-old.md"
+printf '# Broken\n' > "$GQ/tarefas-beelink/021-broken.md"
+printf 'rc=1\n' > "$GQ/respostas-beelink/021-broken.erro.txt"
+printf '# Busy\n' > "$GQ/tarefas-beelink/022-busy.md"
+printf '{"rodando":[{"nome":"022-busy","inicio":"2026-12-21T13:47:47-0300"}]}\n' > "$GQ/respostas-beelink/_status.json"
+{
+  printf '{"hora":"2026-12-21T14:00:00-0300","tipo":"pensamento","conteudo":"I should read the config first"}\n'
+  printf '{"ts":"2026-12-21T17:00:01Z","type":"tool","content":"read_file ~/w/config.yml"}\n'
+  printf '{"ts":"2026-12-21T17:00:02Z","tipo":"comando","conteudo":"ls -la"}\n'
+  printf 'not json\n'
+  printf '{"ts":"2026-12-21T17:00:03Z","tipo":"arquivo","conteudo":"wrote notes.md"}\n'
+} > "$GQ/respostas-beelink/022-busy.live.jsonl"
+cat > "$GQ/objetivos.yml" <<'YML'
+planos:
+  - id: painel
+    titulo: Painel e orquestracao
+    meta: Ver e mandar em tudo pelo painel
+    objetivos:
+      - titulo: Painel
+        tarefas:
+          - titulo: Painel no ar
+            status: a_fazer
+            delegacoes: [020-old]
+          - titulo: Consertar o quebrado
+            status: feito
+            delegacoes:
+              - 021-broken
+          - titulo: Rodando agora
+            delegacoes: [022-busy]
+          - titulo: Conector no claude.ai
+            status: a_fazer
+            nota: passo do Carlos
+          - titulo: Liga em tarefa que nao existe
+            status: feito
+            delegacoes: [999-nope]
+  - id: vazio
+    titulo: Plano sem tarefas
+    objetivos:
+      - titulo: Ainda por definir
+YML
+git -C "$GQ" add -A; git -C "$GQ" commit -qm init; git -C "$GQ" push -q origin HEAD 2>/dev/null
+PORT2=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+B2="http://127.0.0.1:$PORT2"
+ORACFIT_AGY_ACTIONS=1 python3 "$ROOT/bin/oracfit-panel-server.py" --panel-dir "$ROOT/panel" --logs-dir "$LOGS" \
+  --port "$PORT2" --bind 127.0.0.1 --auth-token "$TOKEN" --agy-queue "$GQ" >"$TMP/server2.log" 2>&1 &
+SERVER_PID=$!
+for _ in $(seq 1 50); do curl -s -o /dev/null "$B2/login" && break; sleep 0.1; done
+CSRF=$(curl -s "${AUTH[@]}" "$B2/api/gui/csrf" | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+act() {  # act <json> [extra curl args...] -> "<http code> <body>"
+  local body="$1"; shift
+  curl -s -w ' %{http_code}' -X POST "${AUTH[@]}" -H "Content-Type: application/json" "$@" "$B2/api/gui/delegations/action" -d "$body"
+}
+remote_files() { git -C "$GQ_REMOTE" ls-tree -r --name-only HEAD; }
+check "csrf endpoint says actions are on"     'curl -s "${AUTH[@]}" "$B2/api/gui/csrf" | grep -q "\"actions_enabled\": true"'
+check "action without csrf token is refused"   'act "{\"id\":\"agy:beelink:020-old\",\"action\":\"retry\"}" | grep -q " 403$"'
+check "action with a wrong csrf token is refused" 'act "{\"id\":\"agy:beelink:020-old\",\"action\":\"retry\"}" -H "X-CSRF-Token: nope" | grep -q " 403$"'
+check "action from another site is refused"    'act "{\"id\":\"agy:beelink:020-old\",\"action\":\"retry\"}" -H "X-CSRF-Token: $CSRF" -H "Origin: https://evil.example" | grep -q " 403$"'
+check "discard needs confirm"                  'act "{\"id\":\"agy:beelink:020-old\",\"action\":\"discard\"}" -H "X-CSRF-Token: $CSRF" | grep -q "needs confirm"'
+check "discard refused while running"          'act "{\"id\":\"agy:beelink:022-busy\",\"action\":\"discard\",\"confirm\":true}" -H "X-CSRF-Token: $CSRF" | grep -q "running"'
+check "retry without an error is refused"      'act "{\"id\":\"agy:beelink:020-old\",\"action\":\"retry\"}" -H "X-CSRF-Token: $CSRF" | grep -q "no error to retry"'
+check "unknown id is refused"                  'act "{\"id\":\"agy:beelink:../../etc\",\"action\":\"retry\"}" -H "X-CSRF-Token: $CSRF" | grep -q " 400$"'
+check "retry removes the error file and pushes" 'act "{\"id\":\"agy:beelink:021-broken\",\"action\":\"retry\"}" -H "X-CSRF-Token: $CSRF" | grep -q "\"pushed\": true" && ! remote_files | grep -q "021-broken.erro.txt"'
+MSG=$(act "{\"id\":\"agy:beelink:020-old\",\"action\":\"message\",\"text\":\"Now also check the logs.\"}" -H "X-CSRF-Token: $CSRF")
+check "message creates a numbered task on the same queue" 'echo "$MSG" | grep -q "\"new_task\": \"agy:beelink:023-msg-020-old\"" && remote_files | grep -q "tarefas-beelink/023-msg-020-old.md"'
+check "message keeps folder and model and quotes the text" 'git -C "$GQ_REMOTE" show HEAD:tarefas-beelink/023-msg-020-old.md | head -2 | grep -q "pasta: ~/w" && git -C "$GQ_REMOTE" show HEAD:tarefas-beelink/023-msg-020-old.md | grep -q "Now also check the logs."'
+check "discard moves the file, never deletes"  'act "{\"id\":\"agy:beelink:020-old\",\"action\":\"discard\",\"confirm\":true}" -H "X-CSRF-Token: $CSRF" | grep -q "descartadas/tarefas-beelink/020-old.md" && remote_files | grep -q "^descartadas/tarefas-beelink/020-old.md$" && ! remote_files | grep -q "^tarefas-beelink/020-old.md$"'
+check "every action that reached the queue is in the ledger" '[ "$(grep -c "\"action\"" "$LOGS/delegation-actions.jsonl")" -ge 6 ] && grep -q "\"ok\": false" "$LOGS/delegation-actions.jsonl"'
+git clone -q "$GQ_REMOTE" "$GQ2" 2>/dev/null
+check "another machine pulls the changes"      '[ -f "$GQ2/tarefas-beelink/023-msg-020-old.md" ] && [ -f "$GQ2/descartadas/tarefas-beelink/020-old.md" ]'
+
+echo "── live feed ──"
+LIVE=$(curl -s "${AUTH[@]}" "$B2/api/gui/live?id=agy:beelink:022-busy&offset=0")
+check "live feed reads every whole line"       'echo "$LIVE" | python3 -c "import json,sys; d=json.load(sys.stdin); print([e[\"kind\"] for e in d[\"events\"]])" | grep -q "thinking.*tool.*command.*text.*file"'
+check "live feed converts local time to UTC"   'echo "$LIVE" | grep -q "2026-12-21T17:00:00Z"'
+check "live feed knows the task is running"    'echo "$LIVE" | grep -q "\"state\": \"running\""'
+OFF=$(echo "$LIVE" | python3 -c "import json,sys; print(json.load(sys.stdin)['offset'])")
+printf '{"ts":"2026-12-21T17:00:04Z","tipo":"texto","conteudo":"half' >> "$GQ/respostas-beelink/022-busy.live.jsonl"
+check "a half-written line is not sent yet"    'curl -s "${AUTH[@]}" "$B2/api/gui/live?id=agy:beelink:022-busy&offset=$OFF" | grep -q "\"events\": \[\]"'
+printf ' done"}\n' >> "$GQ/respostas-beelink/022-busy.live.jsonl"
+check "only new events after the offset"       'curl -s "${AUTH[@]}" "$B2/api/gui/live?id=agy:beelink:022-busy&offset=$OFF" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d[\"events\"]), d[\"events\"][0][\"text\"])" | grep -qx "1 half done"'
+check "a task without a live file says so"     'curl -s "${AUTH[@]}" "$B2/api/gui/live?id=agy:beelink:021-broken" | grep -q "\"present\": false"'
+check "live feed needs the token"              '[ "$(curl -s -o /dev/null -w "%{http_code}" "$B2/api/gui/live?id=agy:beelink:022-busy")" = 401 ]'
+check "running task carries its last actions"  'curl -s "${AUTH[@]}" "$B2/api/gui/delegations" | python3 -c "import json,sys; d=json.load(sys.stdin); it=[i for i in d[\"items\"] if i[\"id\"]==\"agy:beelink:022-busy\"][0]; print(it[\"live_tail\"][-1][\"text\"])" | grep -qx "half done"'
+check "home lists the running task with its tail" 'curl -s "${AUTH[@]}" "$B2/api/gui/home" | grep -q "half done"'
+check "task page and tools are served"         'curl -s "${AUTH[@]}" "$B2/task.html" | grep -q "task-tools.js" && curl -s "${AUTH[@]}" "$B2/task-tools.js" | grep -q "api/gui/live"'
+
+echo "── objectives ──"
+OBJ=$(curl -s "${AUTH[@]}" "$B2/api/gui/objectives")
+obj_state() { echo "$OBJ" | python3 -c "import json,sys; d=json.load(sys.stdin); print([t['state'] for p in d['plans'] for o in p['objectives'] for t in o['tasks'] if t['title']==sys.argv[1]][0])" "$1"; }
+check "objectives file is read"                'echo "$OBJ" | grep -q "\"present\": true"'
+check "discarded link falls back to the written state" '[ "$(obj_state "Painel no ar")" = todo ]'
+check "linked task that is queued again shows queued" '[ "$(obj_state "Consertar o quebrado")" = queued ]'
+check "linked running task shows doing"        '[ "$(obj_state "Rodando agora")" = doing ]'
+check "unlinked task keeps the written state"  '[ "$(obj_state "Conector no claude.ai")" = todo ]'
+check "link to a missing task is flagged, state kept" 'echo "$OBJ" | grep -q "\"name\": \"999-nope\", \"found\": false" && [ "$(obj_state "Liga em tarefa que nao existe")" = done ]'
+check "progress per plan"                      'echo "$OBJ" | python3 -c "import json,sys; p=json.load(sys.stdin)[\"plans\"][0]; print(p[\"done\"], p[\"total\"], p[\"progress_pct\"])" | grep -qx "1 5 20"'
+check "plan without tasks is kept"             'echo "$OBJ" | grep -q "Plano sem tarefas"'
+check "objectives page and menu link"          'curl -s "${AUTH[@]}" "$B2/objectives.html" | grep -q "api/gui/objectives" && curl -s "${AUTH[@]}" "$B2/gui.js" | grep -q "objectives.html" && curl -s "${AUTH[@]}" "$B2/home.html" | grep -q "href=\"objectives.html\""'
+printf 'planos:\n  - titulo: [broken\n' > "$TMP/badq.yml"
+check "works without PyYAML too"               'python3 -c "
+import sys, builtins; sys.path.insert(0, \"$ROOT/bin\")
+real = builtins.__import__
+def no_yaml(name, *a, **k):
+    if name == \"yaml\": raise ImportError(name)
+    return real(name, *a, **k)
+builtins.__import__ = no_yaml
+import lib_objectives as lo
+d = lo.build(\"$GQ\", \"$LOGS\")
+print(len(d[\"plans\"]), d[\"plans\"][0][\"total\"])" | grep -qx "2 5"'
+kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; SERVER_PID=""
+check "actions stay off without ORACFIT_AGY_ACTIONS" 'grep -q "actions_enabled: bool = os.environ.get(\"ORACFIT_AGY_ACTIONS\") == \"1\"" "$ROOT/bin/oracfit-panel-server.py"'
+# english-ok-end
+
 echo "── antigravity adapter (fake agy) ──"
 FAKE="$TMP/agy"
 cat > "$FAKE" <<'EOF'

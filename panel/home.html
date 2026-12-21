@@ -18,6 +18,7 @@
         <h2 class="page-title">Agora</h2>
         <div class="mc-header-meta" id="last-updated">Carregando…</div>
       </div>
+      <a class="btn" href="objectives.html">Objetivos</a>
       <button type="button" class="btn mc-refresh-btn" id="refresh-all">↻ Atualizar</button>
     </div>
 
@@ -75,6 +76,7 @@
   </div>
 
   <script src="gui.js"></script>
+  <script src="task-tools.js"></script>
   <script>
   "use strict";
 
@@ -201,6 +203,8 @@
         </div>
         <div class="mc-task-title">${esc(it.title)}</div>
         <div class="mc-task-meta">${meta.join(`<span aria-hidden="true">·</span>`)}</div>
+        ${it.state === "running" && it.live_tail && it.live_tail.length
+          ? `<div class="mc-task-meta tt-tail">${esc(it.live_tail.map((e) => e.text).join(" · ").slice(0, 220))}</div>` : ""}
       </button>`;
   }
 
@@ -608,6 +612,7 @@
         <h4>${it.state === "failed" ? "Erro / Resposta" : "Resposta"}</h4>
         ${responseHtml}
       </div>`;
+    if (window.TaskTools && !it._localOnly && !loadingBody) TaskTools.mount(byId("sheet-body"), it);
   }
 
   let activeSheetId = null;
@@ -636,6 +641,7 @@
   }
 
   function closeTaskSheet() {
+    if (window.TaskTools) TaskTools.unmount();
     activeSheetId = null;
     byId("task-sheet-backdrop").hidden = true;
     document.body.style.overflow = "";
