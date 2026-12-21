@@ -77,17 +77,29 @@
         ${passo}
       </div>`;
     }
-    if (d.active_runs.length > 0) {
+    const dl = d.active_delegations || [];
+    const dlRunning = dl.filter((x) => x.state === "running").length;
+    const dlQueued = dl.length - dlRunning;
+    const live = d.active_runs.length + dlRunning;
+    if (live > 0 || dlQueued > 0) {
+      const parts = [];
+      if (live) parts.push(`${live} running`);
+      if (dlQueued) parts.push(`${dlQueued} queued`);
       return `<div class="action-lead">
-        <span class="lead-text">${d.active_runs.length} run(s) em execução — nada exige você agora.</span>
-        ${passo}
-        <a class="btn" href="index.html">Acompanhar ao vivo</a>
+        <span class="lead-text">${parts.join(" · ")} — nothing needs you right now.</span>
+        <a class="btn primary" href="delegations.html">Open Delegations</a>
+        ${d.active_runs.length ? '<a class="btn" href="index.html">Acompanhar ao vivo</a>' : ""}
       </div>`;
     }
     return `<div class="action-lead calm">
       <span class="lead-text">Nada rodando e nada esperando você.</span>
       ${passo}
     </div>`;
+  }
+
+  // live = oracfit runs + agent tasks running on any machine (Delegations)
+  function liveCount(d) {
+    return d.active_runs.length + (d.active_delegations || []).filter((x) => x.state === "running").length;
   }
 
   function diskClass(level) { return level === "critico" ? "crit" : (level === "atencao" ? "warn" : "ok"); }
@@ -104,7 +116,7 @@
       <div class="data-tile"><div class="data-tile-label">Disco livre</div>
         <div class="data-tile-value ${diskClass(d.disk.level)}">${d.disk.free_gb ?? "—"}<span class="data-tile-unit">GB</span></div></div>
       <div class="data-tile"><div class="data-tile-label">Runs vivos</div>
-        <div class="data-tile-value ${d.active_runs.length ? "" : "ok"}">${d.active_runs.length}</div></div>
+        <div class="data-tile-value ${liveCount(d) ? "" : "ok"}">${liveCount(d)}</div></div>
       <div class="data-tile"><div class="data-tile-label">Anéis abertos</div>
         <div class="data-tile-value ${d.open_rings.length ? "" : "ok"}">${d.open_rings.length}</div></div>
       <div class="data-tile"><div class="data-tile-label">Incidents sem regra</div>
@@ -115,11 +127,17 @@
         `<div class="alert-banner">Disco em ${d.disk.free_gb} GB livres — abaixo de ${d.disk.level === "critico" ? "10 GB: pausar trabalho em massa e liberar espaço pelos alvos seguros" : "25 GB: vale liberar espaço em breve"} (regra 51).</div>`);
     }
 
-    renderCapped($("active"), d.active_runs, (r) => `
+    const activeRows = d.active_runs.map((r) => ({ kind: "run", ...r })).concat(
+      (d.active_delegations || []).map((x) => ({ kind: "delegation", ...x })));
+    renderCapped($("active"), activeRows, (r) => r.kind === "run" ? `
       <div class="row"><span class="badge-nominal">vivo</span>
         <span class="row-main">${esc(r.task || r.run_id)} <span class="row-meta">${esc(r.mode || "")}</span></span>
-        <span class="row-meta">${r.model ? `<span class="tech">${esc(r.model)}</span> ` : ""}${fmtTs(r.started)}</span></div>`);
-    if (!d.active_runs.length) $("active").innerHTML = '<div class="empty-note">Nenhum run em execução.</div>';
+        <span class="row-meta">${r.model ? `<span class="tech">${esc(r.model)}</span> ` : ""}${fmtTs(r.started)}</span></div>` : `
+      <div class="row"><span class="${r.state === "running" ? "badge-nominal" : "badge-neutral"}">${esc(r.state)}</span>
+        <span class="badge-neutral">${esc(r.machine ? "agy · " + r.machine : r.agent || "")}</span>
+        <a class="row-main" href="delegations.html">${esc(r.title)}</a>
+        <span class="row-meta">${r.model ? `<span class="tech">${esc(r.model)}</span> ` : ""}${fmtTs(r.updated_at)}</span></div>`);
+    if (!activeRows.length) $("active").innerHTML = '<div class="empty-note">Nothing running or queued.</div>';
 
     renderCapped($("open-rings"), d.open_rings, (r) => `
       <div class="row"><span class="badge-warning">aberto</span>

@@ -122,6 +122,25 @@ def safe_next(raw) -> str:
     return raw
 
 
+def active_delegations(logs_dir: Path, agy_queue: Path | None, active_runs: list[dict]) -> list[dict]:
+    """Running and queued delegations for the home page (agents on every machine), minus the ones
+    whose dispatch run is already listed among the live runs. Never raises: home must load."""
+    try:
+        items = lib_delegations.build(logs_dir, agy_queue)["items"]
+    except Exception:  # noqa: BLE001
+        return []
+    live = {str(r.get("run_id", "")) for r in active_runs}
+    out = []
+    for it in items:
+        if it.get("state") not in ("running", "queued"):
+            continue
+        if it.get("run_id") and it["run_id"] in live:
+            continue
+        out.append({k: it.get(k) for k in ("id", "title", "agent", "machine", "model", "state",
+                                           "updated_at")})
+    return out
+
+
 def login_location(path: str, query: str = "") -> str:
     """/login?next=<the page that was asked for>, only when that page is a safe local path."""
     target = path + (f"?{query}" if query else "")
@@ -1467,9 +1486,11 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
                 to_score = extract_target_rings(self.ring_target)["to_score"]
             except Exception:
                 to_score = None
+        active_runs = active_runs_from_events(self.logs_dir)
         self._json_response(200, {
             "ok": True,
-            "active_runs": active_runs_from_events(self.logs_dir),
+            "active_runs": active_runs,
+            "active_delegations": active_delegations(self.logs_dir, self.agy_queue, active_runs),
             "open_rings": open_rings,
             "to_score": to_score,
             "ring_target": str(self.ring_target) if self.ring_target else None,
