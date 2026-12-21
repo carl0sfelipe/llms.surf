@@ -15,6 +15,10 @@ window.TaskTools = (() => {
     file: { icon: "📄", label: "arquivo" },
     text: { icon: "💬", label: "texto" },
     error: { icon: "⚠", label: "erro" },
+    result: { icon: "↳", label: "resultado" },
+    plan: { icon: "☰", label: "plano" },
+    start: { icon: "▶", label: "início" },
+    end: { icon: "■", label: "fim" },
   };
   let timer = null;
   let offset = 0;
@@ -38,6 +42,10 @@ window.TaskTools = (() => {
       .tt-ev.tool, .tt-ev.command, .tt-ev.file { font-family: var(--font-mono); font-size: 12px;
                         color: var(--fg-secondary); white-space: pre-wrap; }
       .tt-ev.error { color: var(--data-alert-critical); }
+      .tt-ev.result { font-family: var(--font-mono); font-size: 11px; color: var(--fg-tertiary);
+                      white-space: pre-wrap; max-height: 5.5em; overflow: hidden; padding-left: 26px; }
+      .tt-ev.plan { white-space: pre-wrap; font-size: 12px; color: var(--fg-secondary); }
+      .tt-ev.start, .tt-ev.end { font-size: 12px; color: var(--fg-tertiary); }
       .tt-live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
                      background: var(--data-success); margin-right: 6px; animation: tt-pulse 1.2s infinite; }
       @keyframes tt-pulse { 50% { opacity: .3; } }

@@ -55,7 +55,7 @@ Test: `bash tests/test-delegations.sh`.
 - **Live feed**: the queue runner writes `<answers dir>/<name>.live.jsonl` while a task runs.
   `GET /api/gui/live?id=…&offset=N` returns the whole lines after byte N; the page polls every
   2.5 s while the task runs and shows the saved log once it ends. Field names are read in English
-  or the queue's Portuguese (`ts`/`hora`, `type`/`tipo`, `content`/`conteudo`). Running tasks carry
+  or the queue's Portuguese (`t`/`ts`/`hora`, `type`/`tipo`, `content`/`texto`/`conteudo`; the runner's format is in the queue README). Running tasks carry
   `live_tail` (last 3 events) for the home cards.
 - **Objectives**: `objetivos.yml` at the root of the queue repo, plan > objective > task. A task
   may list queue task names under `delegacoes`; its state then follows them (failed → blocked,

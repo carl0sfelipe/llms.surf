@@ -335,6 +335,8 @@ printf '{"rodando":[{"nome":"022-busy","inicio":"2026-12-21T13:47:47-0300"}]}\n'
   printf '{"ts":"2026-12-21T17:00:02Z","tipo":"comando","conteudo":"ls -la"}\n'
   printf 'not json\n'
   printf '{"ts":"2026-12-21T17:00:03Z","tipo":"arquivo","conteudo":"wrote notes.md"}\n'
+  printf '{"t":"2026-12-21T15:06:45-03:00","tipo":"comando","texto":"run_command: ls /tmp","passo":2}\n'
+  printf '{"t":"2026-12-21T15:06:46-03:00","tipo":"resultado","texto":"a\\nb","passo":2}\n'
 } > "$GQ/respostas-beelink/022-busy.live.jsonl"
 cat > "$GQ/objetivos.yml" <<'YML'
 planos:
@@ -397,6 +399,7 @@ check "another machine pulls the changes"      '[ -f "$GQ2/tarefas-beelink/023-m
 echo "── live feed ──"
 LIVE=$(curl -s "${AUTH[@]}" "$B2/api/gui/live?id=agy:beelink:022-busy&offset=0")
 check "live feed reads every whole line"       'echo "$LIVE" | python3 -c "import json,sys; d=json.load(sys.stdin); print([e[\"kind\"] for e in d[\"events\"]])" | grep -q "thinking.*tool.*command.*text.*file"'
+check "queue runner format (t, tipo, texto) is read" 'echo "$LIVE" | grep -q "\"ts\": \"2026-12-21T18:06:45Z\", \"kind\": \"command\", \"text\": \"run_command: ls /tmp\"" && echo "$LIVE" | grep -q "\"kind\": \"result\""'
 check "live feed converts local time to UTC"   'echo "$LIVE" | grep -q "2026-12-21T17:00:00Z"'
 check "live feed knows the task is running"    'echo "$LIVE" | grep -q "\"state\": \"running\""'
 OFF=$(echo "$LIVE" | python3 -c "import json,sys; print(json.load(sys.stdin)['offset'])")

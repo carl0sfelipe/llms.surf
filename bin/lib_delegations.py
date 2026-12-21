@@ -373,7 +373,7 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
 # object per line. Field names are read leniently (English or the queue's Portuguese) so the panel
 # keeps working while the runner's format settles.
 # english-ok-begin: the queue's own field and type names
-LIVE_TS_KEYS = ("ts", "hora", "time", "timestamp")
+LIVE_TS_KEYS = ("t", "ts", "hora", "time", "timestamp")
 LIVE_KIND_KEYS = ("tipo", "type", "kind")
 LIVE_TEXT_KEYS = ("conteudo", "conte\u00fado", "content", "texto", "text", "detail", "message")
 LIVE_KINDS = {
@@ -383,6 +383,9 @@ LIVE_KINDS = {
     "arquivo": "file", "file": "file", "edit": "file", "write": "file",
     "texto": "text", "text": "text", "resposta": "text", "response": "text", "message": "text",
     "erro": "error", "error": "error",
+    "inicio": "start", "start": "start", "fim": "end", "end": "end",
+    "plano": "plan", "plan": "plan", "resultado": "result", "result": "result",
+    "saida": "text", "outro": "text",
 }
 # english-ok-end
 LIVE_MAX_BYTES = 256 * 1024
@@ -447,7 +450,8 @@ def live_tail(path: Path, n: int = 3) -> list[dict]:
     except OSError:
         return []
     lines = data.decode("utf-8", "replace").splitlines()[1 if size > 16384 else 0:]
-    out = [ev for ev in (parse_live_line(ln) for ln in lines if ln.strip()) if ev]
+    out = [ev for ev in (parse_live_line(ln) for ln in lines if ln.strip())
+           if ev and ev["kind"] not in ("result", "start")]  # tool output is noise on a card
     return out[-n:]
 
 
