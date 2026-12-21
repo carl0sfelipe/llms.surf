@@ -62,6 +62,32 @@ Test: `bash tests/test-delegations.sh`.
   running → doing, queued → queued, all done → done). `GET /api/gui/objectives`, page
   `objectives.html`.
 
+## Fronts, media gallery and review
+
+- **Fronts**: `GET /api/gui/fronts`, page `fronts.html`. One card per plan of `objetivos.yml`: the
+  queue tasks it links that run now (with the last live event), the ones queued or failed, what came
+  out last (answers and media, newest first) and how many items wait for the owner. Queue tasks that
+  no plan names go to one card without a front.
+- **Gallery**: `GET /api/gui/media`, page `media.html`. Every video, image and audio file of
+  `<answers dir>/midia/` on each machine queue and of the folders in `ORACFIT_MEDIA_DIRS`
+  (separated by `:`). A file belongs to the queue tasks whose name starts with the same number
+  (`030-chamada-v2.mp4` → `030-…`), so it reaches a front through them. Only the extensions the
+  server knows are media; anything else in those folders is neither listed nor served.
+- **Files**: `GET /api/gui/media/file?path=…` serves a file only when its real path is inside one
+  of those folders — a link that points elsewhere resolves outside and is refused (403). One
+  `bytes=` range answers 206, past the end 416.
+- **Review**: `POST /api/gui/media/review` with `{path, decision: approve|reject, note}` needs the
+  session, `X-CSRF-Token` and a same-site `Origin`. Each decision is one line in
+  `<logs>/media-reviews.jsonl` (`ts`, `path`, `sha256`, `decision`, `note`). The state of a file is
+  the last decision recorded for its sha256: a new or changed file is pending again, and an identical
+  copy shares the state. The queue is never written.
+- **Waiting for the owner** (`waiting` in `/api/gui/home` and in `/api/gui/fronts`, the block at the
+  top of the home page and of Frentes): media without a decision, plus tasks that stopped on a
+  question for the owner — a queue answer whose last line is a question, or an oracfit run whose
+  last event is `run_finished` with status `owner_question`.
+
+Tests: `bash tests/test-media.sh`.
+
 ## Subscription cockpit (Pacing Governor phases 1–2) and provider keys
 
 - `bin/lib_pacing.py`: the JSON contract (`schema_version` 1.0, `subscriptions[].windows[]`), a
