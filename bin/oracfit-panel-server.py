@@ -278,6 +278,8 @@ if str(BIN_DIR) not in sys.path:
 import lib_agy_actions  # noqa: E402
 import lib_delegations  # noqa: E402
 import lib_objectives  # noqa: E402
+import lib_pacing_sources  # noqa: E402
+import lib_secrets  # noqa: E402
 import lib_health  # noqa: E402
 import lib_mcp  # noqa: E402
 
@@ -2018,6 +2020,46 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         lib_agy_actions.record(self.logs_dir, {**out, "text_chars": len(str(body.get("text", "")))})
         self._json_response(200, out)
 
+    def _handle_keys(self) -> None:
+        """Set, remove or test a provider key. The value is never echoed, logged or audited."""
+        supplied = self.headers.get("X-CSRF-Token", "")
+        if not supplied or not secrets.compare_digest(supplied, self._csrf_token()) or not self._same_origin():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        action = str(body.get("action", ""))
+        pid = str(body.get("provider", ""))
+        try:
+            if action == "set":
+                out = lib_secrets.set_key(pid, str(body.get("value", "")))
+            elif action == "delete":
+                out = lib_secrets.delete_key(pid)
+            elif action == "test":
+                out = lib_secrets.test_key(pid)
+            else:
+                raise ValueError("action must be set, delete or test")
+        except ValueError as exc:
+            self._keys_audit(pid, action, False, str(exc))
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        except OSError as exc:
+            self._keys_audit(pid, action, False, type(exc).__name__)
+            self._json_response(500, {"ok": False, "error": f"could not write the secrets file ({type(exc).__name__})"})
+            return
+        self._keys_audit(pid, action, bool(out.get("ok")), out.get("result") or "")
+        self._json_response(200, out)
+
+    def _keys_audit(self, pid: str, action: str, ok: bool, result: str) -> None:
+        entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "provider": pid[:40],
+                 "action": action[:10], "ok": ok, "result": str(result)[:120]}
+        try:
+            with (self.logs_dir / "keys-audit.jsonl").open("a", encoding="utf-8") as f:
+                f.write(json.dumps(entry) + "\n")
+        except OSError:
+            pass
+
     def _handle_live(self, qs: dict) -> None:
         did = (qs.get("id") or [""])[0]
         try:
@@ -2278,6 +2320,12 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
                 return
             self._json_response(200, {"ok": True, "item": item})
             return
+        if parsed.path == "/api/gui/subscriptions":
+            self._json_response(200, lib_pacing_sources.build(self.agy_queue))
+            return
+        if parsed.path == "/api/gui/keys":
+            self._json_response(200, lib_secrets.status())
+            return
         if parsed.path == "/api/gui/objectives":
             self._json_response(200, lib_objectives.build(self.agy_queue, self.logs_dir))
             return
@@ -2370,6 +2418,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/delegations/action":
             self._handle_delegation_action()
+            return
+        if parsed.path == "/api/gui/keys":
+            self._handle_keys()
             return
         if parsed.path not in ("/api/message", "/api/ring-score", "/api/dispatch",
                                "/api/gui/decide", "/api/gui/acao",

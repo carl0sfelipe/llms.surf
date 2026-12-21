@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""lib_pacing_sources.py — where the cockpit's subscription telemetry comes from.
+
+1. The owner's JSON (contract in lib_pacing.py): ORACFIT_SUBSCRIPTIONS, else
+   ~/.config/llms-surf/subscriptions.json. Without it, data/subscriptions.example.json is shown and
+   labelled as an example; its times are shifted so the example always looks current.
+2. Real Antigravity quota: each machine queue of the agy-ponte checkout writes _cota.json (percent
+   left in the 5-hour and weekly windows, and when each resets). The burn rate is not in that file,
+   so it is measured from the file's own git history: the change in percent used over the last hour
+   (5-hour window) or the last day (weekly window), within the same reset cycle.
+   An entry in the owner's JSON with the same id (antigravity-<machine>) overrides label, tier,
+   policy, reserve_pct and agent_cutoff_pct.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import lib_delegations as dl
+import lib_pacing as lp
+
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLE = ROOT / "data" / "subscriptions.example.json"
+OVERRIDABLE = ("label", "tier", "policy", "reserve_pct", "agent_cutoff_pct", "provider")
+# english-ok-begin: keys of the queue's _cota.json
+K_WEEKLY_LEFT, K_5H_LEFT, K_RESET_WEEKLY, K_RESET_5H, K_UPDATED = (
+    "semanal_pct", "cinco_horas_pct", "renova_semanal", "renova_5h", "atualizado_em")
+# english-ok-end
+HISTORY_HOURS = 26
+HISTORY_MAX_COMMITS = 120
+
+_sources: dict[str, lp.TelemetrySource] = {}
+_history_cache: dict[tuple[str, str], list[tuple[datetime, dict]]] = {}
+
+
+def owner_file() -> Path:
+    env = os.environ.get("ORACFIT_SUBSCRIPTIONS")
+    return Path(env).expanduser() if env else Path.home() / ".config" / "llms-surf" / "subscriptions.json"
+
+
+def _shift_example(doc: dict, now: datetime) -> dict:
+    """Move every time in the example by the same amount, so updated_at is now."""
+    base = lp.parse_time(doc.get("updated_at"))
+    if base is None:
+        return doc
+    delta = now - base
+    doc = json.loads(json.dumps(doc))
+    doc["updated_at"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    for sub in doc.get("subscriptions") or []:
+        for w in sub.get("windows") or []:
+            t = lp.parse_time(w.get("reset_at"))
+            if t is not None:
+                w["reset_at"] = (t + delta).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return doc
+
+
+def read_file_source(now: datetime) -> dict:
+    path = owner_file()
+    example = not path.is_file()
+    if example:
+        try:
+            doc = _shift_example(json.loads(EXAMPLE.read_text(encoding="utf-8")), now)
+        except (OSError, ValueError) as exc:
+            return {"name": "example", "path": str(EXAMPLE), "example": True, "subscriptions": [],
+                    "errors": [str(exc)], "stale": True, "stale_reason": str(exc)}
+        subs, errors = lp.validate(doc)
+        for s in subs:
+            s["source"] = "example"
+        return {"name": "example", "path": str(EXAMPLE), "example": True, "subscriptions": subs,
+                "errors": errors, "stale": False, "stale_reason": None, "owner_path": str(path)}
+    src = _sources.setdefault(str(path), lp.TelemetrySource(path))
+    out = src.read(now)
+    for s in out["subscriptions"]:
+        s.setdefault("source", "file")
+    return {"name": "file", "path": str(path), "example": False, **out}
+
+
+def _git(repo: Path, *args: str) -> str:
+    try:
+        proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return proc.stdout if proc.returncode == 0 else ""
+
+
+def quota_history(repo: Path, rel_path: str, now: datetime) -> list[tuple[datetime, dict]]:
+    """(time, _cota.json) snapshots from git, oldest first, cached until the file gets a new commit."""
+    last = _git(repo, "log", "-1", "--format=%H", "--", rel_path).strip()
+    if not last:
+        return []
+    key = (f"{repo}:{rel_path}", last)
+    if key in _history_cache:
+        return _history_cache[key]
+    since = (now - timedelta(hours=HISTORY_HOURS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = []
+    for line in _git(repo, "log", f"--since={since}", f"-{HISTORY_MAX_COMMITS}", "--format=%H %cI",
+                     "--", rel_path).splitlines():
+        sha, _, when = line.partition(" ")
+        body = _git(repo, "show", f"{sha}:{rel_path}")
+        try:
+            doc = json.loads(body)
+        except ValueError:
+            continue
+        t = lp.parse_time(doc.get(K_UPDATED)) or lp.parse_time(when)
+        if t is not None and isinstance(doc, dict):
+            out.append((t, doc))
+    out.sort(key=lambda x: x[0])
+    _history_cache.clear()  # one entry per file is enough
+    _history_cache[key] = out
+    return out
+
+
+def _used(doc: dict, left_key: str) -> float | None:
+    v = doc.get(left_key)
+    return 100.0 - float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def burn_rate(history: list[tuple[datetime, dict]], current: dict, now: datetime, left_key: str,
+              reset_key: str, lookback_h: float) -> float | None:
+    """Percent used per hour over the lookback, inside the current reset cycle; None if unknown."""
+    used_now = _used(current, left_key)
+    t_now = lp.parse_time(current.get(K_UPDATED)) or now
+    if used_now is None:
+        return None
+    reset_now = current.get(reset_key)
+    oldest = None
+    for t, doc in history:
+        if t >= t_now or (t_now - t).total_seconds() > lookback_h * 3600:
+            continue
+        if doc.get(reset_key) != reset_now:
+            continue  # a different cycle: the window reset in between
+        u = _used(doc, left_key)
+        if u is not None:
+            oldest = (t, u)
+            break
+    if oldest is None:
+        return None
+    hours = (t_now - oldest[0]).total_seconds() / 3600
+    if hours < 5 / 60:
+        return None
+    return max(0.0, (used_now - oldest[1]) / hours)
+
+
+def agy_subscriptions(repo: Path | None, overrides: dict[str, dict], now: datetime) -> list[dict]:
+    if repo is None:
+        return []
+    out = []
+    for machine, _tasks, answers in dl.agy_queues(Path(repo)):
+        path = answers / "_cota.json"
+        current = dl._read_json(path)
+        if not current or (current.get(K_5H_LEFT) is None and current.get(K_WEEKLY_LEFT) is None):
+            continue
+        rel = str(path.relative_to(repo))
+        history = quota_history(Path(repo), rel, now)
+        windows = []
+        for wid, label, left, reset, lookback, rate_key in (
+                ("short_5h", "Janela 5h", K_5H_LEFT, K_RESET_5H, 1.0, "burn_rate_1h"),  # english-ok: UI label
+                ("weekly", "Semanal", K_WEEKLY_LEFT, K_RESET_WEEKLY, 24.0, "burn_rate_24h")):  # english-ok: UI label
+            used = _used(current, left)
+            reset_at = dl._to_utc(current.get(reset))
+            if used is None or not reset_at:
+                continue
+            rate = burn_rate(history, current, now, left, reset, lookback)
+            w = {"window_id": wid, "label": label, "limit": 100, "used": round(used, 2),
+                 "reset_at": reset_at, "rate_estimated": True}
+            if rate is not None:
+                w[rate_key] = round(rate * (24 if rate_key == "burn_rate_24h" else 1), 4)
+            windows.append(w)
+        if not windows:
+            continue
+        sub = {"id": f"antigravity-{machine}", "label": f"Antigravity ({machine})",
+               "provider": "google", "tier": "TIER_2_WORK", "policy": "PACE_TO_RESET",
+               "unit": "pct", "reserve_pct": 0.05, "agent_cutoff_pct": 0.95,
+               "windows": windows, "source": f"agy-ponte ({machine})",
+               "updated_at": dl._to_utc(current.get(K_UPDATED)) or None}
+        for k in OVERRIDABLE:
+            if k in overrides.get(sub["id"], {}):
+                sub[k] = overrides[sub["id"]][k]
+        out.append(sub)
+    return out
+
+
+def build(repo: Path | None, now: datetime | None = None,
+          stale_after_s: int = lp.DEFAULT_STALE_AFTER_S) -> dict:
+    now = now or datetime.now(timezone.utc)
+    file_src = read_file_source(now)
+    file_subs = file_src["subscriptions"]
+    overrides = {s["id"]: s for s in file_subs if str(s.get("id", "")).startswith("antigravity-")}
+    real = agy_subscriptions(repo, overrides, now)
+    real_ids = {s["id"] for s in real}
+    subs = real + [s for s in file_subs if s["id"] not in real_ids]
+    evaluated = lp.evaluate(subs, now)
+    for ev, raw in zip(evaluated, subs):
+        upd = lp.parse_time(raw.get("updated_at"))
+        if raw.get("source", "").startswith("agy-ponte"):
+            age = (now - upd).total_seconds() if upd else None
+            ev["updated_at"] = raw.get("updated_at")
+            ev["stale"] = age is None or age > stale_after_s
+            ev["stale_reason"] = None if not ev["stale"] else (
+                "no update time in _cota.json" if age is None else
+                f"last quota reading {int(age // 60)} min ago")
+        else:
+            ev["stale"] = bool(file_src.get("stale"))
+            ev["stale_reason"] = file_src.get("stale_reason")
+            ev["updated_at"] = file_src.get("updated_at") if not file_src.get("example") else None
+        ev["example"] = raw.get("source") == "example"
+    return {
+        "ok": True, "now": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "subscriptions": evaluated,
+        "sources": [{k: file_src.get(k) for k in ("name", "path", "example", "stale", "stale_reason",
+                                                    "errors", "owner_path")}] +
+                   [{"name": s["source"], "subscription": s["id"]} for s in real],
+        "zones": {"blue_max": lp.ZONE_BLUE_MAX, "green_max": lp.ZONE_GREEN_MAX,
+                  "yellow_max": lp.ZONE_YELLOW_MAX},
+    }

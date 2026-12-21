@@ -61,3 +61,21 @@ Test: `bash tests/test-delegations.sh`.
   may list queue task names under `delegacoes`; its state then follows them (failed → blocked,
   running → doing, queued → queued, all done → done). `GET /api/gui/objectives`, page
   `objectives.html`.
+
+## Subscription cockpit (Pacing Governor phases 1–2) and provider keys
+
+- `bin/lib_pacing.py`: the JSON contract (`schema_version` 1.0, `subscriptions[].windows[]`), a
+  resilient reader that keeps the last valid state and flags old telemetry, and the pure math:
+  useful quota, target and current pace, PI, tank ETA, zones, effective PI = worst window.
+- `bin/lib_pacing_sources.py`: the owner's file (`ORACFIT_SUBSCRIPTIONS` or
+  `~/.config/llms-surf/subscriptions.json`; without it `data/subscriptions.example.json`, labelled
+  as an example) plus real Antigravity quota from each queue's `_cota.json`, with the burn rate
+  measured from that file's git history (marked as estimated).
+- `panel/subscriptions.html` + `panel/cockpit.js`: one card per subscription, one gauge per window
+  (green sweet spot at 12 o'clock), "Seca em / Reset em", the governing window marked.
+- `panel/keys.html` + `bin/lib_secrets.py`: one field per provider (`data/providers.json`), saved to
+  `ORACFIT_SECRETS_FILE` or `~/.config/llms-surf/secrets.env` (0600, 0700 dir, atomic write). The
+  value is never sent back: the list shows only configured / last 4 characters / when saved. Test
+  button: the provider's HTTPS endpoint (status code only) or its CLI (exit code only). Every
+  change goes to `<logs>/keys-audit.jsonl` without the value.
+Tests: `bash tests/test-pacing.sh`.

@@ -1,0 +1,79 @@
+#!/bin/bash
+# tests/test-pacing.sh — Pacing Governor phases 1-2: the math (tests/test_pacing.py), the cockpit API
+# and page, and the provider keys screen (value never echoed, file 0600, audit without values).
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMP="$(mktemp -d /tmp/llms-surf-pacing.XXXXXX)"
+SERVER_PID=""
+cleanup() { [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null; rm -rf "$TMP"; }
+trap cleanup EXIT
+pass=0; fail=0
+ok() { echo "  PASS: $1"; pass=$((pass + 1)); }
+not() { echo "  FAIL: $1"; fail=$((fail + 1)); }
+check() { if eval "$2"; then ok "$1"; else not "$1"; fi; }
+
+echo "── math (unit tests) ──"
+if python3 "$ROOT/tests/test_pacing.py" >"$TMP/unit.log" 2>&1; then ok "test_pacing.py"; else not "test_pacing.py"; cat "$TMP/unit.log"; fi
+
+echo "── cockpit API and page ──"
+PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+TOKEN="tok-$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
+SECRET_VALUE="sk-test-$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+mkdir -p "$TMP/work/.dispatch/logs" "$TMP/home/.config"
+cat > "$TMP/fake-cli" <<'SH'
+#!/bin/bash
+[ -n "${FAKE_KEY:-}" ] && [ "$FAKE_KEY" = "$(cat "$FAKE_EXPECT")" ] && exit 0
+exit 7
+SH
+chmod +x "$TMP/fake-cli"
+printf '%s' "$SECRET_VALUE" > "$TMP/expect"
+cat > "$TMP/providers.json" <<JSON
+{"providers": [
+  {"id": "fakecli", "label": "Fake CLI", "env": "FAKE_KEY", "test_cmd": ["$TMP/fake-cli"]},
+  {"id": "nokey", "label": "Login only", "kind": "login"},
+  {"id": "http", "label": "HTTP", "env": "HTTP_KEY", "test_url": "http://not-https.example"}
+]}
+JSON
+FAKE_EXPECT="$TMP/expect" HOME="$TMP/home" ORACFIT_PROVIDERS_FILE="$TMP/providers.json" \
+  ORACFIT_SECRETS_FILE="$TMP/home/.config/llms-surf/secrets.env" \
+  python3 "$ROOT/bin/oracfit-panel-server.py" --panel-dir "$ROOT/panel" --logs-dir "$TMP/work/.dispatch/logs" \
+  --port "$PORT" --bind 127.0.0.1 --auth-token "$TOKEN" >"$TMP/server.log" 2>&1 &
+SERVER_PID=$!
+B="http://127.0.0.1:$PORT"
+for _ in $(seq 1 50); do curl -s -o /dev/null "$B/login" && break; sleep 0.1; done
+AUTH=(-H "Authorization: Bearer $TOKEN")
+SUBS=$(curl -s "${AUTH[@]}" "$B/api/gui/subscriptions")
+check "subscriptions need the token"        '[ "$(curl -s -o /dev/null -w "%{http_code}" "$B/api/gui/subscriptions")" = 401 ]'
+check "example shown and labelled"          'echo "$SUBS" | grep -q "\"example\": true" && echo "$SUBS" | grep -q "claude-pro-main"'
+check "mixed reset example has two windows" 'echo "$SUBS" | python3 -c "import json,sys; d=json.load(sys.stdin); s=[x for x in d[\"subscriptions\"] if x[\"id\"]==\"claude-pro-main\"][0]; print(len(s[\"windows\"]), s[\"governing_window\"])" | grep -qx "2 weekly"'
+check "example times follow the clock"      'echo "$SUBS" | python3 -c "import json,sys; d=json.load(sys.stdin); s=[x for x in d[\"subscriptions\"] if x[\"id\"]==\"claude-pro-main\"][0]; print(abs(s[\"windows\"][0][\"hours_to_reset\"]-2.5) < 0.01)" | grep -qx True'
+check "owner file replaces the example"     'mkdir -p "$TMP/home/.config/llms-surf" && printf "{\"schema_version\":\"1.0\",\"updated_at\":\"%s\",\"subscriptions\":[{\"id\":\"mine\",\"label\":\"Mine\",\"policy\":\"BURN_FAST\",\"windows\":[{\"window_id\":\"d\",\"limit\":10,\"used\":1,\"reset_at\":\"2099-01-01T00:00:00Z\",\"burn_rate_1h\":1}]}]}" "$(date -u +%FT%TZ)" > "$TMP/home/.config/llms-surf/subscriptions.json" && curl -s "${AUTH[@]}" "$B/api/gui/subscriptions" | grep -q "\"id\": \"mine\""'
+check "broken owner file keeps the last good state" 'printf "{ nope" > "$TMP/home/.config/llms-surf/subscriptions.json" && touch -d "+5 seconds" "$TMP/home/.config/llms-surf/subscriptions.json" && R=$(curl -s "${AUTH[@]}" "$B/api/gui/subscriptions") && echo "$R" | grep -q "\"id\": \"mine\"" && echo "$R" | grep -q "\"stale\": true"'
+check "cockpit page, gauges and menu"       'curl -s "${AUTH[@]}" "$B/subscriptions.html" | grep -q "cockpit.js" && curl -s "${AUTH[@]}" "$B/cockpit.js" | grep -q "gaugeSvg" && curl -s "${AUTH[@]}" "$B/gui.js" | grep -q "subscriptions.html"'
+check "gauge renders in node"               'node -e "const C=require(\"$ROOT/panel/cockpit.js\"); const s=C.gaugeSvg({label:\"x\",pi:0.9,zone:\"green\"}); if(!/<svg/.test(s)||!/0.90/.test(s)) process.exit(1)"'
+
+echo "── provider keys ──"
+CSRF=$(curl -s "${AUTH[@]}" "$B/api/gui/csrf" | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+keys() { curl -s -w " %{http_code}" -X POST "${AUTH[@]}" -H "Content-Type: application/json" "$@" "$B/api/gui/keys"; }
+check "keys list needs the token"           '[ "$(curl -s -o /dev/null -w "%{http_code}" "$B/api/gui/keys")" = 401 ]'
+check "keys write needs csrf"               'keys -d "{\"action\":\"set\",\"provider\":\"fakecli\",\"value\":\"$SECRET_VALUE\"}" | grep -q " 403$"'
+check "keys write from another site refused" 'keys -H "X-CSRF-Token: $CSRF" -H "Origin: https://evil.example" -d "{\"action\":\"set\",\"provider\":\"fakecli\",\"value\":\"$SECRET_VALUE\"}" | grep -q " 403$"'
+SET=$(keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"set\",\"provider\":\"fakecli\",\"value\":\"$SECRET_VALUE\"}")
+check "key saved"                           'echo "$SET" | grep -q "\"configured\": true"'
+check "save answer never echoes the key"    '! echo "$SET" | grep -q "$SECRET_VALUE"'
+LIST=$(curl -s "${AUTH[@]}" "$B/api/gui/keys")
+check "list shows configured and last 4 only" 'echo "$LIST" | grep -q "\"last4\": \"…${SECRET_VALUE: -4}\"" && ! echo "$LIST" | grep -q "$SECRET_VALUE"'
+check "secrets file is 0600 in a 0700 dir"  '[ "$(stat -c %a "$TMP/home/.config/llms-surf/secrets.env")" = 600 ] && [ "$(stat -c %a "$TMP/home/.config/llms-surf")" = 700 ]'
+check "secrets file holds the key"          'grep -qx "FAKE_KEY=$SECRET_VALUE" "$TMP/home/.config/llms-surf/secrets.env"'
+check "test passes the stored key to the CLI" 'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"test\",\"provider\":\"fakecli\"}" | grep -q "\"exit\": 0"'
+check "test refuses a non-https address"    'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"test\",\"provider\":\"http\"}" | grep -q "no_test"'
+check "bad key value is refused"            'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"set\",\"provider\":\"fakecli\",\"value\":\"has space inside\"}" | grep -q " 400$"'
+check "login-only provider takes no key"    'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"set\",\"provider\":\"nokey\",\"value\":\"$SECRET_VALUE\"}" | grep -q " 400$"'
+check "remove the key"                      'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"delete\",\"provider\":\"fakecli\"}" | grep -q "\"configured\": false" && ! grep -q FAKE_KEY "$TMP/home/.config/llms-surf/secrets.env"'
+check "audit has no key value"              '[ -s "$TMP/work/.dispatch/logs/keys-audit.jsonl" ] && ! grep -q "$SECRET_VALUE" "$TMP/work/.dispatch/logs/keys-audit.jsonl"'
+check "server log has no key value"         '! grep -q "$SECRET_VALUE" "$TMP/server.log"'
+check "keys page and menu"                  'curl -s "${AUTH[@]}" "$B/keys.html" | grep -q "autocomplete=\"new-password\"" && curl -s "${AUTH[@]}" "$B/gui.js" | grep -q "keys.html"'
+
+echo
+echo "=== result: $pass PASS, $fail FAIL ==="
+[ "$fail" -eq 0 ]

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llms.surf — Chaves dos provedores</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="gui.css" />
+  <style>
+  .ky-card { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 10px;
+             padding: 14px; margin-bottom: 12px; }
+  .ky-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .ky-head h3 { margin: 0; font-size: 16px; }
+  .ky-state { font-family: var(--font-mono); font-size: 12px; }
+  .ky-state.on { color: var(--data-success); }
+  .ky-state.off { color: var(--fg-tertiary); }
+  .ky-note { font-size: 12px; color: var(--fg-tertiary); margin: 6px 0; }
+  .ky-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .ky-form input { flex: 1 1 220px; font: inherit; font-family: var(--font-mono); padding: 10px; border-radius: 8px;
+                   border: 1px solid var(--border-default); background: var(--bg-default); color: var(--fg-primary); min-height: 44px; }
+  .ky-form button, .ky-btns button { font: inherit; padding: 10px 14px; border-radius: 8px; cursor: pointer; min-height: 44px;
+                   border: 1px solid var(--border-default); background: transparent; color: var(--fg-primary); }
+  .ky-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .ky-btns button.danger { border-color: var(--data-alert-critical); color: var(--data-alert-critical); }
+  .ky-result { font-size: 13px; margin-top: 8px; min-height: 1em; }
+  </style>
+</head>
+<body class="gui" data-page="keys">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <h2 class="page-title">Chaves dos provedores</h2>
+    <p class="page-plain">Cole a chave de cada provedor e salve. Ela fica só nesta máquina, num arquivo fora de qualquer
+      repositório que só o seu usuário lê. Depois de salva, a chave nunca volta para a tela: aparece só se está
+      configurada e os 4 últimos caracteres.</p>
+    <p class="page-sub" id="file"></p>
+    <div id="list"><div class="empty-note">Carregando…</div></div>
+  </main>
+  <script src="gui.js"></script>
+  <script>
+  "use strict";
+  let csrf = null;
+  const RESULT_PT = {
+    accepted: "Chave aceita pelo provedor.",
+    rejected: "O provedor recusou a chave.",
+    unclear: "O provedor respondeu, mas não deu para confirmar a chave.",
+    network: "Não consegui falar com o provedor desta máquina.",
+    no_key: "Ainda não tem chave salva.",
+    no_test: "Este provedor ainda não tem teste.",
+    cli_missing: "O programa do provedor não está instalado nesta máquina.",
+    cli_exit: "O programa do provedor respondeu.",
+    timeout: "O teste demorou demais.",
+  };
+
+  async function post(payload) {
+    if (!csrf) csrf = (await getJSON("/api/gui/csrf")).token;
+    const res = await fetch("/api/gui/keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { res, data };
+  }
+
+  function card(p) {
+    const state = p.kind === "login"
+      ? '<span class="ky-state on">login próprio</span>'
+      : (p.configured ? `<span class="ky-state on">configurada ${esc(p.last4)}</span>` : '<span class="ky-state off">sem chave</span>');
+    const form = p.kind === "login" ? "" : `
+      <form class="ky-form" data-id="${esc(p.id)}" autocomplete="off">
+        <input type="password" name="value" autocomplete="new-password" spellcheck="false"
+               placeholder="${p.configured ? "Colar outra chave para trocar" : "Colar a chave"}" aria-label="Chave ${esc(p.label)}">
+        <button type="submit">Salvar</button>
+      </form>`;
+    return `<section class="ky-card">
+      <div class="ky-head"><h3>${esc(p.label)}</h3>${state}</div>
+      ${p.env ? `<div class="ky-note">Variável: <span class="tech">${esc(p.env)}</span>${p.saved_at ? " · salva " + esc(fmtTs(p.saved_at)) : ""}</div>` : ""}
+      ${p.note ? `<div class="ky-note">${esc(p.note)}</div>` : ""}
+      ${form}
+      <div class="ky-btns">
+        ${p.testable ? `<button type="button" data-test="${esc(p.id)}">Testar conexão</button>` : ""}
+        ${p.configured ? `<button type="button" class="danger" data-del="${esc(p.id)}">Remover</button>` : ""}
+      </div>
+      <div class="ky-result" data-result="${esc(p.id)}" aria-live="polite"></div>
+    </section>`;
+  }
+
+  function say(id, text) {
+    const el = document.querySelector(`[data-result="${CSS.escape(id)}"]`);
+    if (el) el.textContent = text;
+  }
+
+  async function load() {
+    let d;
+    try { d = await getJSON("/api/gui/keys"); }
+    catch (err) { showError(document.getElementById("list"), err); return; }
+    document.getElementById("file").textContent = `Arquivo: ${d.file}` + (d.file_mode ? ` (permissão ${d.file_mode.replace("0o", "")})` : " (ainda não criado)");
+    document.getElementById("list").innerHTML = d.providers.map(card).join("");
+  }
+
+  document.addEventListener("submit", async (ev) => {
+    const form = ev.target.closest("form.ky-form");
+    if (!form) return;
+    ev.preventDefault();
+    const input = form.querySelector("input");
+    const value = input.value.trim();
+    input.value = "";  // a chave não fica na tela nem no formulário
+    if (!value) return;
+    const id = form.dataset.id;
+    say(id, "Salvando…");
+    const { res, data } = await post({ action: "set", provider: id, value });
+    if (!res.ok || !data.ok) { say(id, "Não salvou: " + (data.error || res.status)); return; }
+    await load();
+    say(id, "Salva. Testando…");
+    const t = await post({ action: "test", provider: id });
+    say(id, (RESULT_PT[t.data.result] || "Teste feito.") + (t.data.http ? ` (HTTP ${t.data.http})` : "") +
+      (t.data.exit != null ? ` (saída ${t.data.exit})` : ""));
+  });
+
+  document.addEventListener("click", async (ev) => {
+    const tb = ev.target.closest("button[data-test]");
+    const db = ev.target.closest("button[data-del]");
+    if (tb) {
+      const id = tb.dataset.test;
+      say(id, "Testando…");
+      const t = await post({ action: "test", provider: id });
+      say(id, (RESULT_PT[t.data.result] || t.data.error || "Teste feito.") + (t.data.http ? ` (HTTP ${t.data.http})` : "") +
+        (t.data.exit != null ? ` (saída ${t.data.exit})` : ""));
+    } else if (db) {
+      const id = db.dataset.del;
+      if (!confirm("Remover a chave deste provedor desta máquina?")) return;
+      const { data } = await post({ action: "delete", provider: id });
+      await load();
+      say(id, data.ok ? "Chave removida." : "Não removeu: " + (data.error || ""));
+    }
+  });
+
+  load();
+  </script>
+</body>
+</html>

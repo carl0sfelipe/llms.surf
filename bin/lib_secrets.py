@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""lib_secrets.py — provider API keys set from the panel, stored outside every repository.
+
+File: ORACFIT_SECRETS_FILE, else ~/.config/llms-surf/secrets.env — KEY=value lines, mode 0600, in
+a 0700 directory, written atomically. The queue runner and the adapters read the same file.
+
+What never happens here: a key value is never returned, logged, put in an error message or
+written anywhere but that file. Callers get only "configured", the last 4 characters and when it
+was saved. The connection test sends the key to the provider's own HTTPS endpoint and returns
+only the HTTP status (or the CLI's exit code), never the response body.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+PROVIDERS_FILE = Path(__file__).resolve().parent.parent / "data" / "providers.json"
+VALUE_RE = re.compile(r"^[\x21-\x7e]{8,512}$")  # printable ASCII, no spaces or newlines
+ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{2,63}$")
+TEST_TIMEOUT_S = 15
+
+
+def secrets_path() -> Path:
+    env = os.environ.get("ORACFIT_SECRETS_FILE")
+    return Path(env).expanduser() if env else Path.home() / ".config" / "llms-surf" / "secrets.env"
+
+
+def providers() -> list[dict]:
+    path = Path(os.environ.get("ORACFIT_PROVIDERS_FILE") or PROVIDERS_FILE)
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    return [p for p in doc.get("providers", []) if isinstance(p, dict) and p.get("id")]
+
+
+def provider(pid: str) -> dict | None:
+    return next((p for p in providers() if p["id"] == pid), None)
+
+
+def _read(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return out
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, _, v = line.partition("=")
+        out[k.strip()] = v.strip()
+    return out
+
+
+def _meta_path(path: Path) -> Path:
+    return path.with_name(path.name + ".meta.json")
+
+
+def _write(path: Path, values: dict[str, str], header: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    lines = [header] + [f"{k}={v}" for k, v in values.items()]
+    fd, tmp = tempfile.mkstemp(prefix=".secrets-", dir=str(path.parent))
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    os.chmod(path, 0o600)
+
+
+HEADER = "# Provider keys for llms.surf. Owner only (chmod 600). Never commit. Set from the panel."
+
+
+def status() -> dict:
+    path = secrets_path()
+    values = _read(path)
+    meta = {}
+    try:
+        meta = json.loads(_meta_path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    mode = None
+    try:
+        mode = oct(path.stat().st_mode & 0o777)
+    except OSError:
+        pass
+    rows = []
+    for p in providers():
+        env = p.get("env")
+        val = values.get(env, "") if env else ""
+        rows.append({
+            "id": p["id"], "label": p.get("label", p["id"]), "env": env,
+            "kind": p.get("kind", "api_key"), "note": p.get("note", ""),
+            "configured": bool(val),
+            "last4": ("…" + val[-4:]) if len(val) >= 12 else ("…" if val else ""),
+            "saved_at": meta.get(env or "", {}).get("saved_at") if env else None,
+            "testable": bool(p.get("test_url") or p.get("test_cmd")),
+        })
+    return {"ok": True, "file": str(path), "file_mode": mode, "providers": rows}
+
+
+def set_key(pid: str, value: str) -> dict:
+    p = provider(pid)
+    if p is None or not p.get("env") or not ENV_RE.match(p["env"]):
+        raise ValueError("this provider takes no key here")
+    value = (value or "").strip()
+    if not VALUE_RE.match(value):
+        raise ValueError("the key must be 8 to 512 printable characters, without spaces")
+    path = secrets_path()
+    values = _read(path)
+    values[p["env"]] = value
+    _write(path, values, HEADER)
+    meta_path = _meta_path(path)
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = {}
+    meta[p["env"]] = {"saved_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    os.chmod(meta_path, 0o600)
+    return {"ok": True, "id": pid, "configured": True}
+
+
+def delete_key(pid: str) -> dict:
+    p = provider(pid)
+    if p is None or not p.get("env"):
+        raise ValueError("this provider takes no key here")
+    path = secrets_path()
+    values = _read(path)
+    if values.pop(p["env"], None) is not None:
+        _write(path, values, HEADER)
+    return {"ok": True, "id": pid, "configured": False}
+
+
+def test_key(pid: str) -> dict:
+    """Try the stored key against the provider. Returns ok/status only — never the body or key."""
+    p = provider(pid)
+    if p is None:
+        raise ValueError("unknown provider")
+    started = time.monotonic()
+    if p.get("test_cmd"):
+        cmd = [str(x) for x in p["test_cmd"]]
+        env = dict(os.environ)
+        if p.get("env"):
+            val = _read(secrets_path()).get(p["env"])
+            if val:
+                env[p["env"]] = val
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=TEST_TIMEOUT_S, env=env)
+        except FileNotFoundError:
+            return {"ok": False, "id": pid, "result": "cli_missing", "detail": f"{cmd[0]} not installed"}
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "id": pid, "result": "timeout"}
+        return {"ok": proc.returncode == 0, "id": pid, "result": "cli_exit", "exit": proc.returncode,
+                "ms": int((time.monotonic() - started) * 1000)}
+    url = p.get("test_url")
+    if not url or not url.startswith("https://"):
+        return {"ok": False, "id": pid, "result": "no_test", "detail": "no test address for this provider"}
+    val = _read(secrets_path()).get(p.get("env") or "", "")
+    if not val:
+        return {"ok": False, "id": pid, "result": "no_key"}
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {val}",
+                                               "User-Agent": "llms-surf-panel"})
+    try:
+        with urllib.request.urlopen(req, timeout=TEST_TIMEOUT_S) as resp:
+            code = resp.status
+    except urllib.error.HTTPError as exc:
+        code = exc.code
+    except (urllib.error.URLError, OSError) as exc:
+        return {"ok": False, "id": pid, "result": "network", "detail": type(exc).__name__}
+    result = "accepted" if 200 <= code < 300 else ("rejected" if code in (401, 403) else "unclear")
+    return {"ok": result == "accepted", "id": pid, "result": result, "http": code,
+            "ms": int((time.monotonic() - started) * 1000)}

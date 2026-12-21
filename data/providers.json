@@ -1,0 +1,42 @@
+{
+  "providers": [
+    {
+      "id": "antigravity",
+      "label": "Antigravity (agy)",
+      "kind": "login",
+      "note": "Usa o login Google do próprio agy; não precisa de chave aqui.",
+      "test_cmd": ["agy", "usage", "--json"]
+    },
+    {
+      "id": "deepseek",
+      "label": "DeepSeek",
+      "env": "DEEPSEEK_API_KEY",
+      "kind": "api_key",
+      "test_url": "https://api.deepseek.com/models"
+    },
+    {
+      "id": "glm",
+      "label": "GLM (Z.ai)",
+      "env": "ZAI_API_KEY",
+      "kind": "api_key",
+      "note": "Endereço de teste a confirmar no Beelink.",
+      "test_url": "https://api.z.ai/api/paas/v4/models"
+    },
+    {
+      "id": "cursor",
+      "label": "Cursor",
+      "env": "CURSOR_API_KEY",
+      "kind": "api_key",
+      "note": "Testa rodando o cursor-agent com a chave; comando a confirmar no Beelink.",
+      "test_cmd": ["cursor-agent", "status"]
+    },
+    {
+      "id": "opencode-go",
+      "label": "OpenCode Go",
+      "env": "OPENCODE_GO_API_KEY",
+      "kind": "api_key",
+      "note": "Endereço de teste a confirmar no Beelink.",
+      "test_url": "https://opencode.ai/zen/v1/models"
+    }
+  ]
+}
