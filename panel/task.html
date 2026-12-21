@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llms.surf — Tarefa</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="gui.css" />
+</head>
+<body class="gui" data-page="task">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <p><a href="delegations.html">← Delegações</a></p>
+    <h2 class="page-title" id="title">Tarefa</h2>
+    <div class="mc-sheet-meta" id="meta"></div>
+    <div id="body"><div class="empty-note">Carregando…</div></div>
+  </main>
+  <script src="gui.js"></script>
+  <script src="task-tools.js"></script>
+  <script>
+  "use strict";
+  // Tela de uma tarefa: pedido, ao vivo, ações e resposta. Endereço: task.html?id=<id da delegação>
+  const STATE_PT = { running: "rodando", queued: "na fila", failed: "erro", done: "feito" };
+  const id = new URLSearchParams(location.search).get("id") || "";
+
+  async function load() {
+    const body = document.getElementById("body");
+    let data;
+    try {
+      data = await getJSON("/api/gui/delegations/" + encodeURIComponent(id));
+    } catch (err) {
+      showError(body, err);
+      return;
+    }
+    const it = data.item;
+    document.getElementById("title").textContent = it.title || it.id;
+    document.getElementById("meta").innerHTML = [
+      `<span class="badge-neutral">${esc(STATE_PT[it.state] || it.state)}</span>`,
+      it.machine ? `<span>${esc(it.machine)}</span>` : "",
+      it.model ? `<span class="tech">${esc(it.model)}</span>` : "",
+      it.updated_at ? `<span>${esc(fmtTs(it.updated_at))}</span>` : "",
+    ].filter(Boolean).join(" · ");
+    body.innerHTML = `
+      <div class="mc-sheet-block"><h4>Pedido</h4><pre class="mc-pre">${esc(it.request || it.title || "")}</pre></div>
+      <div id="tools"></div>
+      <div class="mc-sheet-block"><h4>${it.state === "failed" ? "Erro / Resposta" : "Resposta"}</h4>
+        ${it.response ? `<pre class="mc-pre">${esc(it.response)}</pre>` :
+          `<div class="empty-note">${it.state === "running" ? "Ainda rodando." : "Sem resposta registrada."}</div>`}</div>`;
+    TaskTools.mount(document.getElementById("tools"), it, (res) => {
+      if (res && res.new_task) setTimeout(() => { location.href = "task.html?id=" + encodeURIComponent(res.new_task); }, 1500);
+      else setTimeout(load, 1500);
+    });
+  }
+  load();
+  </script>
+</body>
+</html>

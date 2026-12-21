@@ -115,7 +115,7 @@ check_page() { # $1=página $2=marcador
   body=$(gui_get "$BASE/$1" || true)
   if echo "$body" | grep -q -- "$2"; then ok "$1 (marcador '$2')"; else not "$1 sem marcador '$2'"; fi
 }
-check_page home.html "Agora"
+check_page home.html "Now\|Agora"  # english-ok: the page title in either language
 check_page hitl.html "Que nota\|Calibração"
 check_page rings.html "god mode"
 check_page dispatches.html "regra 38"

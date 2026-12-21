@@ -25,7 +25,7 @@ bin/llms-surf start
 bin/llms-surf gui
 ```
 
-Plug a real CLI with `source adapters/<name>/env.sh` (opencode, claude-code, cursor, hermes, qwen-code, llama.cpp, zcode, prime-agent). Stub ships for dry runs.
+Plug a real CLI with `source adapters/<name>/env.sh` (opencode, claude-code, cursor, hermes, qwen-code, llama.cpp, zcode, prime-agent, antigravity). Stub ships for dry runs.
 
 ## Contract
 
@@ -50,8 +50,8 @@ Plug a real CLI with `source adapters/<name>/env.sh` (opencode, claude-code, cur
 - incidents: 127 (excludes incidents/uso/)
 - models in registry: 31,
 - modes: 21
-- adapters: 8 + 1 stub
-- test suites: 85
+- adapters: 9 + 1 stub
+- test suites: 86
 
 ## Surf aliases (the UI names — tree ids stay canonical)
 

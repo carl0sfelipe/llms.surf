@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llms.surf — Objetivos</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="gui.css" />
+  <style>
+  .ob-plan { margin-bottom: 14px; }
+  .ob-bar { height: 8px; border-radius: 4px; background: var(--bg-surface-hover); overflow: hidden; margin: 6px 0 4px; }
+  .ob-bar > span { display: block; height: 100%; background: var(--data-success); }
+  .ob-goal { font-size: 13px; color: var(--fg-secondary); margin: 4px 0; }
+  .ob-obj { margin: 10px 0 0; }
+  .ob-obj h4 { margin: 0 0 4px; font-size: 14px; }
+  .ob-task { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; font-size: 14px;
+             border-top: 1px solid var(--border-default); flex-wrap: wrap; }
+  .ob-mark { font-family: var(--font-mono); font-weight: 700; width: 20px; flex: none; text-align: center; }
+  .ob-mark.done { color: var(--data-success); }
+  .ob-mark.doing, .ob-mark.queued { color: var(--data-alert-warning); }
+  .ob-mark.blocked { color: var(--data-alert-critical); }
+  .ob-mark.todo { color: var(--fg-tertiary); }
+  .ob-task.done .ob-title { color: var(--fg-tertiary); text-decoration: line-through; }
+  .ob-title { flex: 1; min-width: 60%; }
+  .ob-links a, .ob-links span { font-family: var(--font-mono); font-size: 11px; margin-right: 6px; }
+  .ob-note { font-size: 12px; color: var(--fg-tertiary); flex-basis: 100%; padding-left: 28px; }
+  .ob-stalled { color: var(--data-alert-critical); font-size: 13px; }
+  </style>
+</head>
+<body class="gui" data-page="objectives">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <h2 class="page-title">Objetivos</h2>
+    <p class="page-plain">Cada plano, os objetivos dele e as tarefas que levam até lá. Uma tarefa ligada a
+      uma delegação segue o estado dela: erro vira travada, rodando vira fazendo, feita vira feita.
+      Atualiza sozinha a cada 15 segundos.</p>
+    <div class="telemetry-strip" id="tiles"></div>
+    <div id="plans"><div class="empty-note">Carregando…</div></div>
+    <p class="page-sub" id="source"></p>
+  </main>
+  <script src="gui.js"></script>
+  <script>
+  "use strict";
+  const MARK = { done: "✓", doing: "✱", queued: "◔", todo: "○", blocked: "✗" };
+  const LABEL = { done: "feito", doing: "fazendo", queued: "na fila", todo: "a fazer", blocked: "travado" };
+
+  function taskRow(t) {
+    const links = (t.links || []).map((l) => l.ids.length
+      ? l.ids.map((id) => `<a href="task.html?id=${encodeURIComponent(id)}">${esc(l.name)}</a>`).join("")
+      : `<span title="não achei essa tarefa na fila">${esc(l.name)}?</span>`).join("");
+    return `<div class="ob-task ${esc(t.state)}">
+      <span class="ob-mark ${esc(t.state)}" title="${esc(LABEL[t.state] || t.state)}">${MARK[t.state] || "?"}</span>
+      <span class="ob-title">${esc(t.title)}${t.due ? ` <span class="row-meta">até ${esc(t.due)}</span>` : ""}</span>
+      <span class="ob-links">${links}</span>
+      ${t.note ? `<span class="ob-note">${esc(t.note)}</span>` : ""}
+    </div>`;
+  }
+
+  function planCard(p) {
+    const objs = p.objectives.map((o) => `<div class="ob-obj"><h4>${esc(o.title)}</h4>
+        ${o.note ? `<div class="ob-goal">${esc(o.note)}</div>` : ""}
+        ${o.tasks.length ? o.tasks.map(taskRow).join("") : '<div class="empty-note">Tarefas ainda não definidas.</div>'}
+      </div>`).join("");
+    return `<section class="panel ob-plan">
+      <div class="panel-header"><h3 class="panel-title">${esc(p.title)}</h3>
+        <span class="row-meta">${p.done}/${p.total} · ${p.progress_pct}%</span></div>
+      ${p.goal ? `<div class="ob-goal">Objetivo final: ${esc(p.goal)}${p.due ? ` · até ${esc(p.due)}` : ""}</div>` : ""}
+      <div class="ob-bar"><span style="width:${p.progress_pct}%"></span></div>
+      ${p.stalled.length ? `<div class="ob-stalled">Parado: ${p.stalled.map(esc).join(" · ")}</div>` : ""}
+      ${objs}
+    </section>`;
+  }
+
+  async function load() {
+    let d;
+    try { d = await getJSON("/api/gui/objectives"); }
+    catch (err) { showError(document.getElementById("plans"), err); return; }
+    const plans = d.plans || [];
+    const total = plans.reduce((a, p) => a + p.total, 0);
+    const done = plans.reduce((a, p) => a + p.done, 0);
+    const stalled = plans.reduce((a, p) => a + p.stalled.length, 0);
+    document.getElementById("tiles").innerHTML = `
+      <div class="data-tile"><div class="data-tile-label">planos</div><div class="data-tile-value">${plans.length}</div></div>
+      <div class="data-tile"><div class="data-tile-label">tarefas feitas</div><div class="data-tile-value ok">${done}/${total}</div></div>
+      <div class="data-tile"><div class="data-tile-label">paradas</div><div class="data-tile-value ${stalled ? "crit" : "ok"}">${stalled}</div></div>`;
+    document.getElementById("plans").innerHTML = d.error
+      ? `<div class="alert-banner">${esc(d.error)}</div>`
+      : (plans.length ? plans.map(planCard).join("")
+        : `<div class="empty-note">Nenhum plano ainda. ${d.path ? "Crie " + esc(d.path) + "." : esc(d.hint || "")}</div>`);
+    document.getElementById("source").textContent = d.path ? "Fonte: " + d.path : "";
+  }
+  load();
+  setInterval(load, 15000);
+  </script>
+</body>
+</html>

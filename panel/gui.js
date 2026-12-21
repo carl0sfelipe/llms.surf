@@ -15,14 +15,16 @@ const GUI_PAGES = [
   ]},
   { group: "Observar", items: [
     { href: "rings.html", label: "Anéis", id: "rings" },
-    { href: "dispatches.html", label: "Dispatches", id: "dispatches" },
-    { href: "index.html", label: "Run ao vivo", id: "live" },
+    { href: "delegations.html", label: "Delegações", id: "delegations" },
+    { href: "objectives.html", label: "Objetivos", id: "objectives" },
+    { href: "dispatches.html", label: "Despachos", id: "dispatches" },
+    { href: "index.html", label: "Execução ao vivo", id: "live" },
   ]},
   { group: "Manutenção", items: [
     { href: "corte.html", label: "Corte público", id: "corte" },
-    { href: "incidents.html", label: "Incidents", id: "incidents" },
+    { href: "incidents.html", label: "Incidentes", id: "incidents" },
     { href: "registry.html", label: "Modelos & uso", id: "registry" },
-    { href: "freellmapi.html", label: "Free models", id: "freellmapi" },
+    { href: "freellmapi.html", label: "Modelos grátis", id: "freellmapi" },
   ]},
 ];
 
@@ -30,7 +32,11 @@ function buildSidebar() {
   const host = document.getElementById("sidebar");
   if (!host) return;
   const page = document.body.dataset.page || "";
-  let html = '<h1 class="brand">ORACFIT<small>GUI local · leitura</small></h1>';
+  const current = GUI_PAGES.flatMap((g) => g.items).find((it) => it.id === page);
+  const currentLabel = current ? current.label : "Painel";
+
+  let html = '<div class="sidebar-head"><a class="brand" href="home.html">llms.surf<small>Painel · leitura</small></a>' +
+             '<button type="button" class="nav-close" id="nav-close" aria-label="Fechar menu">✕</button></div>';
   for (const g of GUI_PAGES) {
     html += `<div class="nav-group-label">${g.group}</div>`;
     for (const it of g.items) {
@@ -39,7 +45,58 @@ function buildSidebar() {
               `<span class="nav-count" data-navcount="${it.id}"></span></a>`;
     }
   }
+  html += '<div class="sidebar-foot">';
+  html += '<button type="button" class="nav-link nav-btn" id="nav-simplify">Modo simples</button>';
+  html += '<a class="nav-link nav-logout" href="/logout" data-nav="logout">Sair</a>';
+  html += '</div>';
   host.innerHTML = html;
+
+  // Mobile sticky top bar with large touch targets and collapsible menu trigger.
+  if (!document.getElementById("mobile-topbar")) {
+    const bar = document.createElement("header");
+    bar.id = "mobile-topbar";
+    bar.className = "mobile-topbar";
+    bar.innerHTML =
+      `<button type="button" class="menu-btn" id="menu-toggle" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false">` +
+      `<span class="menu-bars" aria-hidden="true"><span></span><span></span><span></span></span></button>` +
+      `<a class="topbar-title" href="home.html">llms.surf <span class="topbar-page">· ${esc(currentLabel)}</span></a>` +
+      `<button type="button" class="topbar-action" id="topbar-refresh" aria-label="Atualizar" hidden>↻</button>`;
+    host.parentNode.insertBefore(bar, host);
+  }
+  if (!document.getElementById("nav-backdrop")) {
+    const bd = document.createElement("div");
+    bd.id = "nav-backdrop";
+    bd.className = "nav-backdrop";
+    bd.hidden = true;
+    document.body.appendChild(bd);
+  }
+
+  const toggleBtn = document.getElementById("menu-toggle");
+  const closeBtn = document.getElementById("nav-close");
+  const backdrop = document.getElementById("nav-backdrop");
+  const setOpen = (on) => {
+    document.body.classList.toggle("nav-open", on);
+    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", on ? "true" : "false");
+    if (backdrop) backdrop.hidden = !on;
+  };
+  if (toggleBtn) toggleBtn.addEventListener("click", () => setOpen(!document.body.classList.contains("nav-open")));
+  if (closeBtn) closeBtn.addEventListener("click", () => setOpen(false));
+  if (backdrop) backdrop.addEventListener("click", () => setOpen(false));
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && document.body.classList.contains("nav-open")) setOpen(false);
+  });
+  host.addEventListener("click", (ev) => {
+    if (ev.target.closest("a.nav-link")) setOpen(false);
+  });
+  const navSimplify = document.getElementById("nav-simplify");
+  if (navSimplify) {
+    navSimplify.addEventListener("click", () => {
+      const btn = document.getElementById("simplify");
+      if (btn) btn.click();
+      setOpen(false);
+    });
+  }
+
   // B2: contagem de notas vem de /api/gui/home (nunca /api/rings sem alvo — 404)
   fetch("/api/gui/home").then((r) => r.json()).then((d) => {
     if (d && d.ok && d.to_score > 0) {
@@ -60,6 +117,8 @@ function applySimple(on) {
     btn.setAttribute("aria-pressed", on ? "true" : "false");
     btn.textContent = on ? "Mostrar detalhes" : "Simplificar";
   }
+  const navBtn = document.getElementById("nav-simplify");
+  if (navBtn) navBtn.textContent = on ? "Mostrar detalhes" : "Modo simples";
 }
 
 function initSimplify() {
@@ -124,9 +183,23 @@ function fmtTs(ts) {
   if (!ts) return "—";
   try {
     const d = typeof ts === "number" ? new Date(ts * 1000) : new Date(ts);
-    return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit",
-      hour: "2-digit", minute: "2-digit" });
+    if (isNaN(d.getTime())) return String(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   } catch (_) { return String(ts); }
+}
+
+function pluralPt(count, singular, plural) {
+  const n = Number(count) || 0;
+  return `${n} ${n === 1 ? singular : plural}`;
+}
+
+function shortPath(raw) {
+  const clean = String(raw || "").trim().replace(/[\\/]+$/, "");
+  if (!clean) return "";
+  if (clean === "~" || clean === "/") return clean;
+  const parts = clean.split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : clean;
 }
 
 function fmtDur(s) {
