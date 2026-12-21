@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>llms.surf — Delegations</title>
+  <title>llms.surf — Delegações</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11,41 +11,93 @@
   <link rel="stylesheet" href="gui.css" />
   <style>
   /* Only what the to-do list needs on top of gui.css — tokens only, no new colors. */
-  .dl-mark { font-family: var(--font-mono); font-size: 14px; font-weight: 700; width: 22px;
-             text-align: center; flex: none; }
+  .dl-mark { font-family: var(--font-mono); font-size: 14px; font-weight: 700; width: 20px;
+             text-align: center; flex: none; line-height: 1.4; }
   .dl-mark.done { color: var(--data-success); }
   .dl-mark.running { color: var(--data-alert-warning); }
   .dl-mark.queued { color: var(--fg-tertiary); }
   .dl-mark.failed { color: var(--data-alert-critical); }
-  .row.dl-done .row-main { color: var(--fg-tertiary); }
+  .row.dl-done .dl-title-text { color: var(--fg-secondary); }
   .row.dl-running { border-color: var(--border-default); background: var(--bg-surface-hover); }
-  .dl-steps { font-family: var(--font-mono); font-size: 12px; margin: 6px 0 0 30px;
-              white-space: pre-wrap; color: var(--fg-secondary); }
-  .dl-think { font-size: 12px; margin: 6px 0 0 30px; white-space: pre-wrap;
-              color: var(--fg-tertiary); font-style: italic; }
-  .dl-summary { font-size: 13px; margin: 6px 0 0 30px; white-space: pre-wrap; }
-  .dl-filter { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-  .dl-filter button { font: inherit; min-height: 44px; padding: 6px 14px; border-radius: 6px; cursor: pointer;
-                      border: 1px solid var(--border-default); background: transparent;
-                      color: var(--fg-secondary); }
-  .dl-filter button.active { background: var(--bg-surface-hover); color: var(--fg-primary); }
+  .dl-steps, .dl-think, .dl-summary {
+    font-size: 12px;
+    margin: 6px 0 0 28px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    max-width: 100%;
+  }
+  .dl-steps { font-family: var(--font-mono); color: var(--fg-secondary); }
+  .dl-think { color: var(--fg-tertiary); font-style: italic; }
+  .dl-summary { font-size: 13px; }
+  .dl-filter { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .dl-filter button {
+    font: inherit;
+    font-size: 12px;
+    min-height: 40px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid var(--border-default);
+    background: transparent;
+    color: var(--fg-secondary);
+    white-space: nowrap;
+  }
+  .dl-filter button.active { background: var(--bg-surface-hover); color: var(--fg-primary); border-color: var(--data-secondary); }
+  .dl-row-details {
+    flex-basis: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding-left: 28px;
+  }
+  .dl-source-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 6px 4px;
+    border-bottom: 1px solid var(--border-subtle);
+    min-width: 0;
+  }
+  .dl-source-row:last-child { border-bottom: none; }
+  .dl-source-name {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--fg-primary);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .dl-source-short {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--fg-secondary);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 768px) {
+    .dl-steps, .dl-think, .dl-summary, .dl-row-details { margin-left: 0; padding-left: 0; }
+    .dl-filter button { min-height: 36px; padding: 4px 9px; }
+  }
   </style>
 </head>
 <body class="gui" data-page="delegations">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
-    <h2 class="page-title">Delegations</h2>
-    <p class="page-plain">Every piece of work handed to an agent, as a to-do list: what is running
-      now, what is waiting in line, and what is done. Open a row to see its steps and what the agent
-      was thinking. Refreshes by itself every 3 seconds.</p>
-    <div class="telemetry-strip" id="tiles"></div>
+    <h2 class="page-title">Delegações</h2>
+    <p class="page-plain">Cada trabalho entregue a um agente, em formato de lista: o que está rodando
+      agora, o que aguarda na fila e o que já terminou. Toque em uma linha para ver os passos e o
+      raciocínio. Atualiza a cada 3 segundos.</p>
+
+    <div class="mc-counts-line" id="tiles" style="margin-bottom:10px;"></div>
+
     <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">To-do</h3></div>
+      <div class="panel-header"><h3 class="panel-title">Tarefas</h3></div>
       <div class="dl-filter" id="filter"></div>
-      <div id="items"><div class="empty-note">Loading…</div></div>
+      <div id="items"><div class="empty-note">Carregando…</div></div>
     </section>
+
     <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Sources</h3></div>
+      <div class="panel-header"><h3 class="panel-title">Fontes</h3></div>
       <div id="sources"></div>
     </section>
   </main>
@@ -53,29 +105,59 @@
   <script>
   "use strict";
   const MARK = { done: "✓", running: "✱", queued: "○", failed: "✗" };
-  const LABEL = { running: "running", queued: "queued", failed: "failed", done: "done" };
+  const LABEL = { running: "rodando", queued: "na fila", failed: "falhou", done: "concluída" };
+  const FILTER_LABEL = { all: "todas", running: "rodando", queued: "na fila", failed: "falhou", done: "concluídas" };
   let filter = "all";
   const open = new Set();
 
+  function formatStepText(raw) {
+    let text = String(raw || "");
+    text = text.replace(/^queued on ([^ (]+)(?: \(folder ([^)]+)\))?/, (_, m, f) =>
+      `na fila em ${m}${f ? ` (pasta: ${shortPath(f)})` : ""}`);
+    text = text.replace(/^started on ([^ ]+)$/, (_, m) => `iniciada em ${m}`);
+    text = text.replace(/^answered in ([\d.]+)s$/, (_, s) => `respondida em ${s}s`);
+    text = text.replace(/^answered$/, "respondida");
+    text = text.replace(/^failed \(error file written by the queue\)$/, "falhou (erro registrado pela fila)");
+    text = text.replace(/^state: (running|queued|done|failed)$/, (_, st) => `estado: ${LABEL[st] || st}`);
+    return text;
+  }
+
   function stepLines(list) {
-    return list.map((s) => `${fmtTs(s.ts)}  ${s.text}`).join("\n");
+    return list.map((s) => `${fmtTs(s.ts)}  ${formatStepText(s.text)}`).join("\n");
   }
 
   function itemRow(it) {
-    const meta = joinMeta(it.agent, it.model, fmtTs(it.updated_at));
-    const source = `<span class="badge-neutral">${esc(it.machine ? "agy · " + it.machine : it.source)}</span>`;
+    const sourceLabel = it.machine ? `agy · ${it.machine}` : (it.source || "mcp");
+    const sourceBadge = `<span class="badge-neutral">${esc(sourceLabel)}</span>`;
+    const stateLabel = LABEL[it.state] || it.state;
     const isOpen = open.has(it.id) ? " open" : "";
-    const think = (it.thinking || []).length
+    const stepsCount = (it.steps || []).length;
+    const thinkCount = (it.thinking || []).length;
+    const think = thinkCount
       ? `<div class="dl-think">${esc(stepLines(it.thinking.slice(-12)))}</div>` : "";
     const summary = it.summary ? `<div class="dl-summary">${esc(it.summary)}</div>` : "";
+    const folderLine = it.folder
+      ? `<div class="dl-source-path">pasta completa: ${esc(it.folder)}</div>` : "";
+    const metaChips = [
+      it.agent ? `<span class="dl-chip">${esc(it.agent)}</span>` : "",
+      it.model ? `<span class="dl-chip">${esc(it.model)}</span>` : "",
+      it.folder ? `<span class="dl-chip">pasta: ${esc(shortPath(it.folder))}</span>` : "",
+      it.updated_at ? `<span class="dl-date">${esc(fmtTs(it.updated_at))}</span>` : "",
+    ].filter(Boolean).join(`<span aria-hidden="true">·</span>`);
+    const summaryLabel = pluralPt(stepsCount, "passo", "passos") +
+      (thinkCount ? ` · ${pluralPt(thinkCount, "raciocínio", "raciocínios")}` : "");
+
     return `
-      <div class="row dl-${esc(it.state)}" style="flex-wrap:wrap">
-        <span class="dl-mark ${esc(it.state)}" title="${esc(LABEL[it.state] || it.state)}">${MARK[it.state] || "?"}</span>
-        ${source}
-        <span class="row-main">${esc(it.title)}</span>
-        <span class="row-meta tech">${esc(meta)}</span>
-        <details class="ver-mais" data-id="${esc(it.id)}" style="flex-basis:100%"${isOpen}>
-          <summary>${(it.steps || []).length} steps${(it.thinking || []).length ? " · reasoning" : ""}</summary>
+      <div class="row dl-${esc(it.state)}" style="flex-wrap:wrap;gap:6px 8px;">
+        <div class="dl-title-line">
+          <span class="dl-mark ${esc(it.state)}" title="${esc(stateLabel)}">${MARK[it.state] || "?"}</span>
+          ${sourceBadge}
+          <span class="dl-title-text">${esc(it.title)}</span>
+        </div>
+        <div class="dl-meta-wrap">${metaChips}</div>
+        <details class="ver-mais dl-row-details" data-id="${esc(it.id)}"${isOpen}>
+          <summary>${esc(summaryLabel)}</summary>
+          ${folderLine}
           <div class="dl-steps">${esc(stepLines(it.steps || []))}</div>
           ${think}
           ${summary}
@@ -87,8 +169,41 @@
     const keys = ["all", "running", "queued", "failed", "done"];
     document.getElementById("filter").innerHTML = keys.map((k) => {
       const n = k === "all" ? Object.values(counts).reduce((a, b) => a + b, 0) : counts[k] || 0;
-      return `<button data-f="${k}" class="${k === filter ? "active" : ""}">${k} (${n})</button>`;
+      return `<button type="button" data-f="${k}" class="${k === filter ? "active" : ""}">${FILTER_LABEL[k]} (${n})</button>`;
     }).join("");
+  }
+
+  function quotaText(q) {
+    if (!q) return "";
+    return joinMeta(
+      q.left_pct != null ? `cota restante ${q.left_pct}%` : "cota desconhecida",
+      q.max_parallel_now != null ? `até ${q.max_parallel_now} por vez` : "",
+      q.resets_5h ? `janela de 5h renova em ${fmtTs(q.resets_5h)}` : "",
+      q.paused_until ? `pausado até ${fmtTs(q.paused_until)}` : "",
+      q.reason || "");
+  }
+
+  function renderSourceRow(s, isAbsent) {
+    const badge = isAbsent
+      ? `<span class="badge-neutral">sem dados</span>`
+      : `<span class="badge-nominal">ativa</span>`;
+    const shortLoc = s.path ? shortPath(s.path) : "";
+    const explanation = isAbsent ? "sem dados desta fonte ainda" : quotaText(s.quota);
+    const hasDetails = Boolean(s.path || s.hint || (!isAbsent && s.quota));
+    const detailLines = [];
+    if (s.path) detailLines.push(`<div class="dl-source-path">${esc(s.path)}</div>`);
+    if (s.hint) detailLines.push(`<div class="dl-source-short" style="margin-top:4px;">${esc(s.hint)}</div>`);
+    const detailsHtml = hasDetails
+      ? `<details class="dl-source-details"><summary>Ver caminho completo</summary>${detailLines.join("")}</details>`
+      : "";
+    return `
+      <div class="dl-source-row">
+        ${badge}
+        <span class="dl-source-name">${esc(s.name)}</span>
+        ${shortLoc ? `<span class="dl-source-short">· ${esc(shortLoc)}</span>` : ""}
+        ${explanation ? `<span class="dl-source-short">${esc(explanation)}</span>` : ""}
+        ${detailsHtml}
+      </div>`;
   }
 
   async function load() {
@@ -100,33 +215,41 @@
       return;
     }
     const c = data.counts || {};
-    const quotaTiles = (data.sources || []).filter((s) => s.quota && s.quota.left_pct != null).map((s) =>
-      `<div class="data-tile"><div class="data-tile-label">quota left · ${esc(s.machine)}</div>` +
-      `<div class="data-tile-value ${s.quota.left_pct < 25 ? "crit" : ""}">${esc(s.quota.left_pct)}%</div></div>`);
-    document.getElementById("tiles").innerHTML = ["running", "queued", "failed", "done"].map((k) =>
-      `<div class="data-tile"><div class="data-tile-label">${k}</div>` +
-      `<div class="data-tile-value ${k === "failed" && c[k] ? "crit" : ""}">${c[k] || 0}</div></div>`
-    ).concat(quotaTiles).join("");
+    const quotaPills = (data.sources || []).filter((s) => s.quota && s.quota.left_pct != null).map((s) => {
+      const cls = s.quota.left_pct < 25 ? "crit" : (s.quota.left_pct < 50 ? "warn" : "ok");
+      return `<span class="mc-pill ${cls}">cota ${esc(s.machine)} <strong>${esc(s.quota.left_pct)}%</strong></span>`;
+    });
+    const countPills = [
+      `<span class="mc-pill running"><strong>${c.running || 0}</strong> rodando</span>`,
+      `<span class="mc-pill queued"><strong>${c.queued || 0}</strong> na fila</span>`,
+      `<span class="mc-pill ${c.failed ? "failed" : ""}"><strong>${c.failed || 0}</strong> ${c.failed === 1 ? "falha" : "falhas"}</span>`,
+      `<span class="mc-pill done"><strong>${c.done || 0}</strong> ${c.done === 1 ? "concluída" : "concluídas"}</span>`,
+    ];
+    document.getElementById("tiles").innerHTML = countPills.concat(quotaPills).join("");
+
     renderFilter(c);
     const items = (data.items || []).filter((it) => filter === "all" || it.state === filter);
     document.getElementById("items").innerHTML = items.length
       ? items.map(itemRow).join("")
-      : '<div class="empty-note">Nothing here yet.</div>';
-    document.getElementById("sources").innerHTML = (data.sources || []).map((s) =>
-      `<div class="row"><span class="${s.present ? "badge-nominal" : "badge-warning"}">${s.present ? "present" : "absent"}</span>
-         <span class="row-main tech">${esc(s.name)}</span>
-         <span class="row-meta tech">${esc(joinMeta(s.path || s.hint || "", quotaText(s.quota)))}</span></div>`
-    ).join("");
-  }
+      : '<div class="empty-note">Nada por aqui ainda.</div>';
 
-  function quotaText(q) {
-    if (!q) return "";
-    return joinMeta(
-      q.left_pct != null ? `quota left ${q.left_pct}%` : "quota unknown",
-      q.max_parallel_now != null ? `up to ${q.max_parallel_now} at once` : "",
-      q.resets_5h ? `5h window resets ${fmtTs(q.resets_5h)}` : "",
-      q.paused_until ? `paused until ${fmtTs(q.paused_until)}` : "",
-      q.reason || "");
+    const sources = data.sources || [];
+    const presentSources = sources.filter((s) => s.present);
+    const absentSources = sources.filter((s) => !s.present);
+    let srcHtml = presentSources.length
+      ? presentSources.map((s) => renderSourceRow(s, false)).join("")
+      : '<div class="empty-note">Nenhuma fonte ativa ainda.</div>';
+    if (absentSources.length) {
+      const label = absentSources.length === 1
+        ? "1 fonte ainda sem dados"
+        : `${absentSources.length} fontes ainda sem dados`;
+      srcHtml += `
+        <details class="dl-absent-group ver-mais" id="absent-sources">
+          <summary>${esc(label)} <span class="dl-absent-note">(sem dados desta fonte ainda)</span></summary>
+          ${absentSources.map((s) => renderSourceRow(s, true)).join("")}
+        </details>`;
+    }
+    document.getElementById("sources").innerHTML = srcHtml;
   }
 
   document.addEventListener("click", (ev) => {
