@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llms.surf — Galeria</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="gui.css" />
+</head>
+<body class="gui" data-page="media">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <div class="mc-header">
+      <div>
+        <h2 class="page-title">Galeria</h2>
+        <div class="mc-header-meta" id="last-updated">Carregando…</div>
+      </div>
+      <a class="btn" href="fronts.html">Frentes</a>
+      <button type="button" class="btn mc-refresh-btn" id="refresh">↻ Atualizar</button>
+    </div>
+    <p class="page-plain">Os vídeos, as imagens e os áudios que as tarefas geraram. Veja cada um na própria página
+      e aprove ou recuse. Arquivo novo, ou alterado depois da sua decisão, volta para &quot;Aguardando&quot;.
+      A página não atualiza sozinha para não cortar o que você está assistindo.</p>
+
+    <section class="panel">
+      <div class="md-filter" id="state-filter"></div>
+      <div class="md-filter" id="kind-filter"></div>
+      <div class="md-filter" id="front-filter"></div>
+    </section>
+
+    <div id="items" class="md-grid"><div class="empty-note">Carregando…</div></div>
+    <button type="button" class="btn md-more" id="more" hidden>Mostrar mais</button>
+    <p class="page-sub" id="source"></p>
+  </main>
+  <script src="gui.js"></script>
+  <script>
+  "use strict";
+  // Galeria de mídia: lista de /api/gui/media, player na própria página, aprovar/recusar por /api/gui/media/review.
+  const STATE_LABEL = { pending: "aguardando", approved: "aprovado", rejected: "recusado" };
+  const STATE_BADGE = { pending: "badge-warning", approved: "badge-nominal", rejected: "badge-critical" };
+  const FILTER_LABEL = { pending: "Aguardando", approved: "Aprovados", rejected: "Recusados", all: "Todos" };
+  const KIND_LABEL = { all: "tudo", video: "vídeos", image: "imagens", audio: "áudios" };
+  const KIND_ONE = { video: "vídeo", image: "imagem", audio: "áudio" };
+  const NO_FRONT = "__nofront__";
+  const PAGE = 12;
+
+  const params = new URLSearchParams(location.search);
+  const stateInUrl = Object.keys(FILTER_LABEL).includes(params.get("filter"));
+  let stateFilter = stateInUrl ? params.get("filter") : "pending";
+  let kindFilter = "all";
+  let frontFilter = params.get("front") || "all";
+  const focusPath = params.get("file") || "";
+  let items = [];
+  let counts = {};
+  let shown = PAGE;
+  let csrf = null;
+
+  const byId = (id) => document.getElementById(id);
+
+  function frontOf(it) {
+    return it.fronts && it.fronts.length ? it.fronts[0].id : NO_FRONT;
+  }
+
+  function visible() {
+    const list = items.filter((it) =>
+      (stateFilter === "all" || it.state === stateFilter) &&
+      (kindFilter === "all" || it.kind === kindFilter) &&
+      (frontFilter === "all" || frontOf(it) === frontFilter));
+    if (focusPath) {
+      // link from a front: the file asked for comes first, highlighted
+      list.sort((a, b) => (a.path === focusPath ? -1 : 0) - (b.path === focusPath ? -1 : 0));
+    }
+    return list;
+  }
+
+  function playerHtml(it) {
+    const src = esc(it.url);
+    const label = `aria-label="${esc(it.name)}"`;
+    if (it.kind === "video") {
+      return `<video controls playsinline preload="metadata" loading="lazy" src="${src}" ${label}></video>`;
+    }
+    if (it.kind === "image") {
+      return `<a href="${src}" target="_blank" rel="noopener" title="Abrir em tamanho maior">
+        <img src="${src}" alt="${esc(it.name)}" loading="lazy" /></a>`;
+    }
+    return `<audio controls preload="metadata" src="${src}" ${label}></audio>`;
+  }
+
+  function cardHtml(it) {
+    const tasks = (it.tasks || []).map((t) =>
+      `<a href="task.html?id=${encodeURIComponent(t.id)}" title="${esc(t.title)}">${esc(t.name)}</a>`).join(", ");
+    const fronts = (it.fronts || []).map((f) =>
+      `<a href="fronts.html#front-${encodeURIComponent(f.id)}">${esc(f.title || f.id)}</a>`).join(", ");
+    const note = it.review && it.review.note ? `<div class="md-meta">Sua nota: ${esc(it.review.note)}</div>` : "";
+    return `<article class="panel md-card${it.path === focusPath ? " md-focus" : ""}" data-path="${esc(it.path)}" id="file-${esc(it.sha256.slice(0, 12))}">
+      <div class="md-player">${playerHtml(it)}</div>
+      <div class="md-head">
+        <span class="md-state ${STATE_BADGE[it.state] || "badge-neutral"}">${esc(STATE_LABEL[it.state] || it.state)}</span>
+        <span class="md-kind">${esc(KIND_ONE[it.kind] || it.kind)}</span>
+        <span class="md-size">${esc(fmtBytes(it.size))}</span>
+      </div>
+      <div class="md-name">${esc(it.name)}</div>
+      <div class="md-meta">tarefa: ${tasks || "nenhuma tarefa da fila com esse número"}<br />
+        frente: ${fronts || "Sem frente"} · ${esc(fmtTs(it.updated_at))}</div>
+      ${note}
+      <div class="md-actions">
+        <button type="button" class="btn approve${it.state === "approved" ? " chosen" : ""}" data-decision="approve">Aprovar</button>
+        <button type="button" class="btn reject${it.state === "rejected" ? " chosen" : ""}" data-decision="reject">Recusar</button>
+      </div>
+      <details class="md-note"><summary>Adicionar nota</summary>
+        <textarea maxlength="2000" placeholder="O que está bom, o que mudar no próximo…"></textarea></details>
+      <div class="md-result" aria-live="polite"></div>
+    </article>`;
+  }
+
+  function renderFilters() {
+    const states = Object.keys(FILTER_LABEL).map((k) => {
+      const n = k === "all" ? items.length : (counts[k] || 0);
+      return `<button type="button" data-filter="${k}" class="${k === stateFilter ? "active" : ""}">${FILTER_LABEL[k]}<span class="md-count">${n}</span></button>`;
+    });
+    byId("state-filter").innerHTML = states.join("");
+    const kinds = ["all", "video", "image", "audio"].filter((k) => k === "all" || items.some((it) => it.kind === k));
+    byId("kind-filter").innerHTML = kinds.map((k) =>
+      `<button type="button" data-kind="${k}" class="${k === kindFilter ? "active" : ""}">${KIND_LABEL[k]}</button>`).join("");
+    const fronts = new Map();
+    for (const it of items) {
+      if (it.fronts.length) for (const f of it.fronts) fronts.set(f.id, f.title || f.id);
+      else fronts.set(NO_FRONT, "Sem frente");
+    }
+    if (frontFilter !== "all" && !fronts.has(frontFilter)) frontFilter = "all";  // a front without media
+    if (fronts.size > 1) {
+      byId("front-filter").innerHTML = `<select id="front-select" aria-label="Frente">
+        <option value="all">Todas as frentes</option>
+        ${[...fronts.entries()].map(([id, title]) =>
+          `<option value="${esc(id)}"${id === frontFilter ? " selected" : ""}>${esc(title)}</option>`).join("")}</select>`;
+    } else {
+      byId("front-filter").innerHTML = "";
+    }
+  }
+
+  function renderList(reset) {
+    const host = byId("items");
+    const list = visible();
+    if (reset) {
+      shown = PAGE;
+      host.innerHTML = list.length
+        ? list.slice(0, shown).map(cardHtml).join("")
+        : `<div class="empty-note">${items.length ? "Nada aqui com esses filtros." : "Nenhum arquivo de mídia ainda. As tarefas deixam vídeos, imagens e áudios na pasta de mídia da fila."}</div>`;
+    } else {
+      host.insertAdjacentHTML("beforeend", list.slice(shown, shown + PAGE).map(cardHtml).join(""));
+      shown = Math.min(list.length, shown + PAGE);
+    }
+    byId("more").hidden = shown >= list.length;
+    byId("more").textContent = `Mostrar mais (${list.length - shown})`;
+  }
+
+  function renderSource(d) {
+    const roots = (d.roots || []).filter((r) => r.present);
+    const total = items.length;
+    byId("source").textContent = [
+      roots.length ? "Pastas: " + roots.map((r) => r.path).join(" · ") : "Nenhuma pasta de mídia configurada.",
+      d.truncated ? `Mostrando os primeiros ${total} arquivos.` : "",
+      d.skipped ? `${d.skipped} arquivo(s) grande demais ou ilegível foram deixados de fora.` : "",
+    ].filter(Boolean).join(" ");
+  }
+
+  function setCardState(card, it, message) {
+    const badge = card.querySelector(".md-state");
+    badge.className = `md-state ${STATE_BADGE[it.state] || "badge-neutral"}`;
+    badge.textContent = STATE_LABEL[it.state] || it.state;
+    card.querySelector(".approve").classList.toggle("chosen", it.state === "approved");
+    card.querySelector(".reject").classList.toggle("chosen", it.state === "rejected");
+    card.querySelector(".md-result").textContent = message;
+  }
+
+  async function review(card, decision) {
+    const it = items.find((x) => x.path === card.dataset.path);
+    if (!it) return;
+    const buttons = card.querySelectorAll(".md-actions button");
+    buttons.forEach((b) => { b.disabled = true; });
+    const result = card.querySelector(".md-result");
+    result.textContent = "Salvando…";
+    const area = card.querySelector("textarea");
+    const note = area ? area.value.trim() : "";
+    try {
+      if (!csrf) csrf = await getJSON("/api/gui/csrf");
+      const res = await fetch("/api/gui/media/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf.token },
+        body: JSON.stringify({ path: it.path, decision, note }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const next = data.item || { ...it, state: decision === "approve" ? "approved" : "rejected" };
+      items[items.indexOf(it)] = next;
+      counts = data.counts || counts;
+      renderFilters();
+      setCardState(card, next, decision === "approve"
+        ? "Aprovado. Agora ele aparece em \"Aprovados\"."
+        : "Recusado. Agora ele aparece em \"Recusados\".");
+    } catch (err) {
+      result.textContent = "Não deu: " + (err.message || err);
+    } finally {
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  }
+
+  async function load(scrollToFocus) {
+    let d;
+    try { d = await getJSON("/api/gui/media"); }
+    catch (err) { showError(byId("items"), err); return; }
+    items = d.items || [];
+    counts = d.counts || {};
+    if (focusPath && !stateInUrl) {
+      const focus = items.find((it) => it.path === focusPath);
+      if (focus) stateFilter = focus.state;
+    }
+    renderFilters();
+    renderList(true);
+    renderSource(d);
+    byId("last-updated").textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR", {
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+    if (scrollToFocus) {
+      const card = byId("items").querySelector(".md-focus");
+      if (card) card.scrollIntoView({ block: "start" });
+    }
+  }
+
+  document.addEventListener("click", (ev) => {
+    const f = ev.target.closest("button[data-filter]");
+    if (f) { stateFilter = f.dataset.filter; renderFilters(); renderList(true); return; }
+    const k = ev.target.closest("button[data-kind]");
+    if (k) { kindFilter = k.dataset.kind; renderFilters(); renderList(true); return; }
+    const b = ev.target.closest(".md-actions button[data-decision]");
+    if (b) { review(b.closest(".md-card"), b.dataset.decision); return; }
+    if (ev.target.closest("#more")) { renderList(false); return; }
+    const top = ev.target.closest("#refresh, #topbar-refresh");
+    if (top) { load(false); }
+  });
+  document.addEventListener("change", (ev) => {
+    if (ev.target.id === "front-select") { frontFilter = ev.target.value; renderList(true); }
+  });
+
+  load(true);
+  </script>
+</body>
+</html>

@@ -17,6 +17,8 @@ const GUI_PAGES = [
     { href: "rings.html", label: "Anéis", id: "rings" },
     { href: "delegations.html", label: "Delegações", id: "delegations" },
     { href: "objectives.html", label: "Objetivos", id: "objectives" },
+    { href: "fronts.html", label: "Frentes", id: "fronts" },
+    { href: "media.html", label: "Galeria", id: "media" },
     { href: "subscriptions.html", label: "Cockpit de cotas", id: "subscriptions" },
     { href: "keys.html", label: "Planos e chaves", id: "keys" },
     { href: "dispatches.html", label: "Despachos", id: "dispatches" },
@@ -99,11 +101,17 @@ function buildSidebar() {
     });
   }
 
-  // B2: contagem de notas vem de /api/gui/home (nunca /api/rings sem alvo — 404)
+  // B2: contagem de notas vem de /api/gui/home (nunca /api/rings sem alvo — 404).
+  // A Galeria mostra quantos arquivos aguardam revisão (mesma resposta, mesma regra).
   fetch("/api/gui/home").then((r) => r.json()).then((d) => {
     if (d && d.ok && d.to_score > 0) {
       const el = host.querySelector('[data-navcount="hitl"]');
       if (el) el.textContent = String(d.to_score);
+    }
+    const pending = d && d.waiting && d.waiting.ok ? d.waiting.media : 0;
+    if (pending > 0) {
+      const el = host.querySelector('[data-navcount="media"]');
+      if (el) el.textContent = String(pending);
     }
   }).catch(() => {});
 }
@@ -237,6 +245,49 @@ function renderCapped(container, items, renderItem, cap = 5) {
 
 function showError(el, err) {
   el.innerHTML = `<div class="alert-banner">Falha ao carregar: ${esc(err.message || err)}</div>`;
+}
+
+function fmtBytes(n) {
+  n = Number(n);
+  if (!isFinite(n) || n < 0) return "—";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+}
+
+/* "Espera por você" — o que só o dono fecha: mídia sem revisão e tarefa que parou numa pergunta.
+ * Mesmo bloco no topo da página inicial e das Frentes (payload: waiting de /api/gui/home e /api/gui/fronts). */
+const REPLY_SOURCE = { "agy-ponte": "fila", oracfit: "run" };
+
+function waitingHtml(w) {
+  if (!w || w.ok === false) {
+    return `<section class="wt-box wt-unknown" id="waiting-box"><div class="wt-title">Espera por você</div>
+      <div class="empty-note">Não consegui conferir o que espera por você agora. Atualize daqui a pouco.</div></section>`;
+  }
+  const items = [];
+  if (w.media > 0) {
+    items.push(`<a class="wt-item" href="${esc(w.media_href || "media.html?filter=pending")}">
+      <span class="wt-num">${esc(w.media)}</span>
+      <span class="wt-label">${w.media === 1 ? "arquivo aguardando" : "arquivos aguardando"} sua revisão</span>
+      <span class="badge-warning">mídia</span></a>`);
+  }
+  for (const r of (w.replies || [])) {
+    items.push(`<a class="wt-item" href="${esc(r.href || "#")}" title="${esc(r.title || "")}">
+      <span class="wt-label"><strong>${esc(r.title || r.id)}</strong>${r.text ? `<br>${esc(r.text)}` : ""}</span>
+      <span class="badge-critical">${esc(REPLY_SOURCE[r.source] || "resposta")}</span></a>`);
+  }
+  const title = w.total > 0 ? `Espera por você (${w.total})` : "Espera por você";
+  if (!items.length) {
+    return `<section class="wt-box" id="waiting-box"><div class="wt-title">${title}</div>
+      <div class="empty-note">Nada esperando a sua decisão agora.</div></section>`;
+  }
+  return `<section class="wt-box has-items" id="waiting-box"><div class="wt-title">${title}</div>${items.join("")}
+    <div class="wt-note">Conta: mídia que você ainda não revisou, resposta da fila que termina em pergunta
+    e run do Oracfit parado com pergunta para você.</div></section>`;
+}
+
+function renderWaiting(container, waiting) {
+  if (container) container.outerHTML = waitingHtml(waiting);
 }
 
 /* Glossário mínimo compartilhado — o jargão do framework em palavras comuns.
