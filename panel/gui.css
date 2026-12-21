@@ -348,6 +348,8 @@ abbr[title] {
 .row:hover { background: var(--bg-surface-hover); }
 
 .row .row-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row a.row-main { color: var(--fg-primary); text-decoration: none; }
+.row a.row-main:hover { color: var(--data-secondary); text-decoration: underline; }
 .row .row-meta { font-family: var(--font-mono); font-size: 11px; color: var(--fg-tertiary); white-space: nowrap; }
 .row .row-num  { font-family: var(--font-mono); font-size: 12px; color: var(--fg-secondary); white-space: nowrap; }
 
