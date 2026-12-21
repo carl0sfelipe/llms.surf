@@ -63,7 +63,7 @@
 
   function itemRow(it) {
     const meta = joinMeta(it.agent, it.model, fmtTs(it.updated_at));
-    const source = `<span class="badge-neutral">${esc(it.source)}</span>`;
+    const source = `<span class="badge-neutral">${esc(it.machine ? "agy · " + it.machine : it.source)}</span>`;
     const isOpen = open.has(it.id) ? " open" : "";
     const think = (it.thinking || []).length
       ? `<div class="dl-think">${esc(stepLines(it.thinking.slice(-12)))}</div>` : "";
@@ -100,10 +100,13 @@
       return;
     }
     const c = data.counts || {};
+    const quotaTiles = (data.sources || []).filter((s) => s.quota && s.quota.left_pct != null).map((s) =>
+      `<div class="data-tile"><div class="data-tile-label">quota left · ${esc(s.machine)}</div>` +
+      `<div class="data-tile-value ${s.quota.left_pct < 25 ? "crit" : ""}">${esc(s.quota.left_pct)}%</div></div>`);
     document.getElementById("tiles").innerHTML = ["running", "queued", "failed", "done"].map((k) =>
       `<div class="data-tile"><div class="data-tile-label">${k}</div>` +
       `<div class="data-tile-value ${k === "failed" && c[k] ? "crit" : ""}">${c[k] || 0}</div></div>`
-    ).join("");
+    ).concat(quotaTiles).join("");
     renderFilter(c);
     const items = (data.items || []).filter((it) => filter === "all" || it.state === filter);
     document.getElementById("items").innerHTML = items.length
@@ -112,8 +115,18 @@
     document.getElementById("sources").innerHTML = (data.sources || []).map((s) =>
       `<div class="row"><span class="${s.present ? "badge-nominal" : "badge-warning"}">${s.present ? "present" : "absent"}</span>
          <span class="row-main tech">${esc(s.name)}</span>
-         <span class="row-meta tech">${esc(s.path || s.hint || "")}</span></div>`
+         <span class="row-meta tech">${esc(joinMeta(s.path || s.hint || "", quotaText(s.quota)))}</span></div>`
     ).join("");
+  }
+
+  function quotaText(q) {
+    if (!q) return "";
+    return joinMeta(
+      q.left_pct != null ? `quota left ${q.left_pct}%` : "quota unknown",
+      q.max_parallel_now != null ? `up to ${q.max_parallel_now} at once` : "",
+      q.resets_5h ? `5h window resets ${fmtTs(q.resets_5h)}` : "",
+      q.paused_until ? `paused until ${fmtTs(q.paused_until)}` : "",
+      q.reason || "");
   }
 
   document.addEventListener("click", (ev) => {

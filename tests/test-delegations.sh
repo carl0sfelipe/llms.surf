@@ -29,6 +29,13 @@ printf '{"status":"SUCCESS","response":"80%% used","duration_seconds":6.7,"usage
 printf '# Waiting task\n' > "$Q/tarefas/002-wait.md"
 printf 'pasta: /nope\n# Broken task\n' > "$Q/tarefas/003-broken.md"
 printf 'pasta does not exist\n' > "$Q/respostas/003-broken.erro.txt"
+mkdir -p "$Q/tarefas-beelink" "$Q/respostas-beelink"
+printf '# Research hosting\n' > "$Q/tarefas-beelink/009-hosting.md"
+printf '# Waiting on beelink\n' > "$Q/tarefas-beelink/010-wait.md"
+printf '# Finished on beelink\n' > "$Q/tarefas-beelink/011-done.md"
+printf '{"status":"SUCCESS","response":"ok","ponte_fim":"2026-12-21T13:44:44-0300"}\n' > "$Q/respostas-beelink/011-done.json"
+printf '{"rodando":[{"nome":"009-hosting","inicio":"2026-12-21T13:47:47-0300"}],"fila":["010-wait"]}\n' > "$Q/respostas-beelink/_status.json"
+printf '{"restante_pct":81,"maximo_agora":3,"pausa_ate":null,"renova_5h":"2026-12-21T18:37:01Z"}\n' > "$Q/respostas-beelink/_cota.json"
 # english-ok-end
 Q_BEFORE=$(cd "$Q" && find . -type f -exec sha1sum {} + | sort)
 
@@ -38,12 +45,17 @@ OUT=$(python3 -c "
 import sys, json; sys.path.insert(0, '$ROOT/bin')
 import lib_delegations as dl
 d = dl.build('$LOGS', '$Q')
-print(json.dumps({it['id']: [it['state'], it['model'], it['title']] for it in d['items']}))
-print(json.dumps(d['counts']))
+print(json.dumps({it['id']: [it['state'], it['model'], it['title'], it['updated_at']] for it in d['items']}))
+print(json.dumps({s['name']: (s.get('quota') or {}).get('left_pct') for s in d['sources']}))
 ")
-check "done item from a json answer"    'echo "$OUT" | grep -q "\"agy:001-disk\": \[\"done\", \"gemini-helium-xhigh\", \"Check disk space\"\]"'
-check "queued item without an answer"   'echo "$OUT" | grep -q "\"agy:002-wait\": \[\"queued\""'
-check "failed item from the error file" 'echo "$OUT" | grep -q "\"agy:003-broken\": \[\"failed\""'
+check "done item from a json answer"    'echo "$OUT" | grep -q "\"agy:omarchy:001-disk\": \[\"done\", \"gemini-helium-xhigh\", \"Check disk space\""'
+check "queued item without an answer"   'echo "$OUT" | grep -q "\"agy:omarchy:002-wait\": \[\"queued\""'
+check "failed item from the error file" 'echo "$OUT" | grep -q "\"agy:omarchy:003-broken\": \[\"failed\""'
+check "second machine: running from _status.json, start time in UTC" 'echo "$OUT" | grep -q "\"agy:beelink:009-hosting\": \[\"running\", \"gemini-helium-high\", \"Research hosting\", \"2026-12-21T16:47:47Z\"\]"'
+check "second machine: queued"          'echo "$OUT" | grep -q "\"agy:beelink:010-wait\": \[\"queued\""'
+check "second machine: done at ponte_fim" 'echo "$OUT" | grep -q "\"agy:beelink:011-done\": \[\"done\", \"gemini-helium-high\", \"Finished on beelink\", \"2026-12-21T16:44:44Z\"\]"'
+check "quota per machine in the sources" 'echo "$OUT" | grep -q "\"agy-ponte (beelink)\": 81"'
+check "status files are not tasks"     '! echo "$OUT" | grep -q "_status"'
 check "queue left untouched"            '[ "$Q_BEFORE" = "$(cd "$Q" && find . -type f -exec sha1sum {} + | sort)" ]'
 
 echo "── delegations: store + dispatch events ──"
@@ -87,8 +99,8 @@ rpc() {  # rpc <url> <json>
 
 check "list needs the token"            '[ "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/gui/delegations")" = 401 ]'
 LIST=$(curl -s "${AUTH[@]}" "$BASE/api/gui/delegations")
-check "list has the agy items"          'echo "$LIST" | grep -q "agy:001-disk"'
-check "list declares its sources"       'echo "$LIST" | grep -q "\"name\": \"agy-ponte\""'
+check "list has the agy items"          'echo "$LIST" | grep -q "agy:omarchy:001-disk" && echo "$LIST" | grep -q "agy:beelink:009-hosting"'
+check "list declares one source per machine" 'echo "$LIST" | grep -q "\"name\": \"agy-ponte (omarchy)\"" && echo "$LIST" | grep -q "\"name\": \"agy-ponte (beelink)\""'
 check "page is served"                  'curl -s "${AUTH[@]}" "$BASE/delegations.html" | grep -q "Delegations"'
 check "mcp without token is refused"    '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/mcp" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")" = 401 ]'
 check "mcp with a wrong path token"     '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/mcp/wrong-token-1234567" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")" = 401 ]'

@@ -13,7 +13,7 @@ its steps with times, and the agent's reasoning notes. The page refreshes every 
 |---|---|---|
 | store | `<workdir>/.dispatch/logs/delegations.jsonl` | items opened through the connector (`track`, `delegate`) |
 | dispatch | `<workdir>/.dispatch/logs/events.jsonl` | for a `delegate` item: run started, attempts, oracle verdict, thinking |
-| agy-ponte | `--agy-queue DIR`, `ORACFIT_AGY_QUEUE`, or `~/agy-ponte` if it exists | the Antigravity git queue, read-only: queued / done / failed per task file |
+| agy-ponte | `--agy-queue DIR`, `ORACFIT_AGY_QUEUE`, or `~/agy-ponte` if it exists | the Antigravity git queue, read-only, one queue per machine (`tarefas/` = default machine, `tarefas-<machine>/`): queued / running / done / failed per task file, plus the quota left from `_cota.json` |
 
 ## The llms.surf connector (MCP)
 

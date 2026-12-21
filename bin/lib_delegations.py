@@ -11,8 +11,9 @@ as missing, it never silently disappears):
              track/step/finish; `delegate` starts a real llms.surf dispatch and records it here.
   dispatch   <logs-dir>/events.jsonl — for a delegation that started a dispatch, its run is
              matched by task name and its events become steps (attempts, oracle, thinking).
-  agy-ponte  a checkout of the git queue that runs the Antigravity CLI (`tarefas/*.md` in,  english-ok: queue paths
-             `respostas/<name>.json|.md|.erro.txt` out; english-ok: queue paths). READ-ONLY: this module never writes there.
+  agy-ponte  a checkout of the git queue that runs the Antigravity CLI, one queue per machine (`tarefas/*.md` in,  english-ok: queue paths
+             `respostas/<name>.json|.md|.erro.txt` out; `tarefas-<machine>/` + `respostas-<machine>/` for other  english-ok: queue paths
+             machines; `_status.json` marks running tasks, `_cota.json` the quota left; english-ok: queue paths). READ-ONLY: this module never writes there.
 
 Record format (one JSON object per line, v=1):
   {"v":1,"ts":"…Z","op":"create","id":"d-…","title":"…","agent":"…","model":"…","source":"mcp",
@@ -208,15 +209,82 @@ def _mtime_iso(path: Path) -> str:
         return ""
 
 
-def read_agy_queue(queue_dir: Path) -> list[dict]:
-    """The Antigravity git queue as to-do items. Reads only; the queue itself is never touched."""
-    tasks_dir = Path(queue_dir) / "tarefas"  # english-ok: directory name of the existing queue
-    answers_dir = Path(queue_dir) / "respostas"  # english-ok: directory name of the existing queue
+def _to_utc(stamp) -> str:
+    """'2026-12-21T13:47:47-0300' (the queue's local time) -> '2026-12-21T16:47:47Z'."""
+    if not isinstance(stamp, str) or not stamp:
+        return ""
+    for fmt in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S.%f%z"):
+        try:
+            return datetime.strptime(stamp.replace("Z", "+0000"), fmt).astimezone(
+                timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            continue
+    return stamp
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+# english-ok-begin: the queue writes these directory, file and key names in Portuguese
+TASKS = "tarefas"
+ANSWERS = "respostas"
+ERROR_SUFFIX = ".erro.txt"
+HEADER_MODEL = "modelo:"
+HEADER_FOLDER = "pasta:"
+ST_RUNNING, ST_QUEUE, ST_NAME, ST_START = "rodando", "fila", "nome", "inicio"
+QUOTA_LEFT, QUOTA_MAX_NOW, QUOTA_PAUSE, QUOTA_RESET_5H, QUOTA_REASON = (
+    "restante_pct", "maximo_agora", "pausa_ate", "renova_5h", "motivo")
+# english-ok-end
+DEFAULT_MACHINE = os.environ.get("ORACFIT_AGY_DEFAULT_MACHINE", "omarchy")
+
+
+def agy_queues(base_dir: Path) -> list[tuple[str, Path, Path]]:
+    """(machine, tasks dir, answers dir) for every queue in a checkout of the Antigravity queue.
+    No suffix is the default machine; `<tasks>-<machine>` pairs with `<answers>-<machine>`."""
+    base_dir = Path(base_dir)
+    out: list[tuple[str, Path, Path]] = []
+    if (base_dir / TASKS).is_dir():
+        out.append((DEFAULT_MACHINE, base_dir / TASKS, base_dir / ANSWERS))
+    for tasks in sorted(base_dir.glob(TASKS + "-*")):
+        machine = tasks.name[len(TASKS) + 1:]
+        if tasks.is_dir() and re.match(r"^[a-z0-9][a-z0-9_-]{0,31}$", machine):
+            out.append((machine, tasks, base_dir / f"{ANSWERS}-{machine}"))
+    return out
+
+
+def read_agy_quota(answers_dir: Path) -> dict | None:
+    """The queue's own quota file (what is left before spending stops), or None."""
+    doc = _read_json(Path(answers_dir) / "_cota.json")
+    if not doc:
+        return None
+    return {"left_pct": doc.get(QUOTA_LEFT), "max_parallel_now": doc.get(QUOTA_MAX_NOW),
+            "paused_until": _to_utc(doc.get(QUOTA_PAUSE)), "reason": doc.get(QUOTA_REASON),
+            "resets_5h": _to_utc(doc.get(QUOTA_RESET_5H))}
+
+
+def read_agy_queue(queue_dir: Path, machine: str | None = None,
+                   tasks_dir: Path | None = None, answers_dir: Path | None = None) -> list[dict]:
+    """One Antigravity queue as to-do items. Reads only; the queue itself is never touched."""
+    machine = machine or DEFAULT_MACHINE
+    tasks_dir = Path(tasks_dir) if tasks_dir else Path(queue_dir) / TASKS
+    answers_dir = Path(answers_dir) if answers_dir else Path(queue_dir) / ANSWERS
     items: list[dict] = []
     if not tasks_dir.is_dir():
         return items
+    status = _read_json(answers_dir / "_status.json")
+    running = {}
+    for entry in status.get(ST_RUNNING) or []:
+        if isinstance(entry, dict) and entry.get(ST_NAME):
+            running[str(entry[ST_NAME])] = _to_utc(entry.get(ST_START))
     for spec in sorted(tasks_dir.glob("*.md")):
         name = spec.stem
+        if name.startswith("_"):
+            continue
         try:
             lines = spec.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
@@ -224,10 +292,10 @@ def read_agy_queue(queue_dir: Path) -> list[dict]:
         model, folder, body = AGY_DEFAULT_MODEL, "", []
         header = True
         for line in lines:
-            if header and line.startswith("modelo:"):  # english-ok: header key of the queue
+            if header and line.startswith(HEADER_MODEL):
                 model = line.split(":", 1)[1].strip() or model
                 continue
-            if header and line.startswith("pasta:"):  # english-ok: header key of the queue
+            if header and line.startswith(HEADER_FOLDER):
                 folder = line.split(":", 1)[1].strip()
                 continue
             header = False
@@ -235,9 +303,9 @@ def read_agy_queue(queue_dir: Path) -> list[dict]:
         first = next((ln.strip().lstrip("#").strip() for ln in body if ln.strip()), name)
         answer_json = answers_dir / f"{name}.json"
         answer_md = answers_dir / f"{name}.md"
-        error_txt = answers_dir / f"{name}.erro.txt"  # english-ok: file name the queue writes
+        error_txt = answers_dir / f"{name}{ERROR_SUFFIX}"
         created = _mtime_iso(spec)
-        steps = [{"ts": created, "text": "queued in the Antigravity queue" +
+        steps = [{"ts": created, "text": f"queued on {machine}" +
                   (f" (folder {folder})" if folder else "")}]
         state, summary, updated = "queued", "", created
         usage: dict = {}
@@ -247,10 +315,8 @@ def read_agy_queue(queue_dir: Path) -> list[dict]:
             steps.append({"ts": updated, "text": "failed (error file written by the queue)"})
         elif answer_json.is_file():
             state, updated = "done", _mtime_iso(answer_json)
-            try:
-                doc = json.loads(answer_json.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                doc = {}
+            doc = _read_json(answer_json)
+            updated = _to_utc(doc.get("ponte_fim")) or updated
             usage = doc.get("usage") or {}
             dur = doc.get("duration_seconds")
             steps.append({"ts": updated, "text": "answered" +
@@ -259,8 +325,13 @@ def read_agy_queue(queue_dir: Path) -> list[dict]:
             if not text and answer_md.is_file():
                 text = answer_md.read_text(encoding="utf-8", errors="replace")
             summary = _clip(text or "", 600)
+        elif name in running:
+            state = "running"
+            updated = running[name] or created
+            steps.append({"ts": updated, "text": f"started on {machine}"})
         items.append({
-            "id": f"agy:{name}", "title": _clip(first, 200), "agent": "antigravity",
+            "id": f"agy:{machine}:{name}", "title": _clip(first, 200),
+            "agent": f"antigravity@{machine}", "machine": machine,
             "model": model, "source": "agy-ponte", "task": name, "state": state,
             "summary": summary, "created_at": created, "updated_at": updated,
             "steps": steps, "thinking": [], "run_id": "", "usage": usage,
@@ -283,11 +354,15 @@ def build(logs_dir: Path, agy_queue: Path | None = None) -> dict:
         {"name": "store", "path": str(store), "present": store.is_file()},
         {"name": "dispatch", "path": str(events), "present": events.is_file()},
     ]
-    if agy_queue is not None:
-        present = (Path(agy_queue) / "tarefas").is_dir()  # english-ok: queue directory name
-        sources.append({"name": "agy-ponte", "path": str(agy_queue), "present": present})
-        merged.extend(read_agy_queue(Path(agy_queue)))
-    else:
+    queues = agy_queues(Path(agy_queue)) if agy_queue is not None else []
+    for machine, tasks_dir, answers_dir in queues:
+        sources.append({"name": f"agy-ponte ({machine})", "path": str(tasks_dir),
+                        "present": True, "machine": machine,
+                        "quota": read_agy_quota(answers_dir)})
+        merged.extend(read_agy_queue(Path(agy_queue), machine, tasks_dir, answers_dir))
+    if agy_queue is not None and not queues:
+        sources.append({"name": "agy-ponte", "path": str(agy_queue), "present": False})
+    elif agy_queue is None:
         sources.append({"name": "agy-ponte", "path": None, "present": False,
                         "hint": "start the panel with --agy-queue DIR (or ORACFIT_AGY_QUEUE)"})
     merged.sort(key=lambda it: it.get("updated_at") or "", reverse=True)
