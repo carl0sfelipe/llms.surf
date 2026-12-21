@@ -36,6 +36,7 @@ STATES = ("queued", "running", "done", "failed")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9:._-]{0,80}$")
 AGY_DEFAULT_MODEL = os.environ.get("AGY_MODELO", "gemini-helium-high")  # english-ok: the queue's env var
 MAX_TEXT = 4000
+MAX_BODY = 16000
 MAX_STEPS = 200
 THINKING_TAIL = 40
 
@@ -239,6 +240,8 @@ HEADER_FOLDER = "pasta:"
 ST_RUNNING, ST_QUEUE, ST_NAME, ST_START = "rodando", "fila", "nome", "inicio"
 QUOTA_LEFT, QUOTA_MAX_NOW, QUOTA_PAUSE, QUOTA_RESET_5H, QUOTA_REASON = (
     "restante_pct", "maximo_agora", "pausa_ate", "renova_5h", "motivo")
+QUOTA_WEEKLY, QUOTA_5H, QUOTA_RESET_WEEKLY, QUOTA_TOKENS_7D, QUOTA_UPDATED, QUOTA_SOURCE = (
+    "semanal_pct", "cinco_horas_pct", "renova_semanal", "tokens_7_dias", "atualizado_em", "fonte")
 # english-ok-end
 DEFAULT_MACHINE = os.environ.get("ORACFIT_AGY_DEFAULT_MACHINE", "omarchy")
 
@@ -262,13 +265,24 @@ def read_agy_quota(answers_dir: Path) -> dict | None:
     doc = _read_json(Path(answers_dir) / "_cota.json")
     if not doc:
         return None
-    return {"left_pct": doc.get(QUOTA_LEFT), "max_parallel_now": doc.get(QUOTA_MAX_NOW),
-            "paused_until": _to_utc(doc.get(QUOTA_PAUSE)), "reason": doc.get(QUOTA_REASON),
-            "resets_5h": _to_utc(doc.get(QUOTA_RESET_5H))}
+    return {
+        "left_pct": doc.get(QUOTA_LEFT),
+        "weekly_pct": doc.get(QUOTA_WEEKLY),
+        "five_hour_pct": doc.get(QUOTA_5H),
+        "max_parallel_now": doc.get(QUOTA_MAX_NOW),
+        "paused_until": _to_utc(doc.get(QUOTA_PAUSE)),
+        "reason": doc.get(QUOTA_REASON),
+        "resets_5h": _to_utc(doc.get(QUOTA_RESET_5H)),
+        "resets_weekly": _to_utc(doc.get(QUOTA_RESET_WEEKLY)),
+        "tokens_7d": doc.get(QUOTA_TOKENS_7D),
+        "updated_at": _to_utc(doc.get(QUOTA_UPDATED)),
+        "source": doc.get(QUOTA_SOURCE),
+    }
 
 
 def read_agy_queue(queue_dir: Path, machine: str | None = None,
-                   tasks_dir: Path | None = None, answers_dir: Path | None = None) -> list[dict]:
+                   tasks_dir: Path | None = None, answers_dir: Path | None = None,
+                   include_body: bool = False) -> list[dict]:
     """One Antigravity queue as to-do items. Reads only; the queue itself is never touched."""
     machine = machine or DEFAULT_MACHINE
     tasks_dir = Path(tasks_dir) if tasks_dir else Path(queue_dir) / TASKS
@@ -309,9 +323,13 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
                   (f" (folder {folder})" if folder else "")}]
         state, summary, updated = "queued", "", created
         usage: dict = {}
+        duration_s: float | None = None
+        full_response = ""
         if error_txt.is_file():
             state, updated = "failed", _mtime_iso(error_txt)
-            summary = _clip(error_txt.read_text(encoding="utf-8", errors="replace"), 600)
+            err_body = error_txt.read_text(encoding="utf-8", errors="replace")
+            summary = _clip(err_body, 600)
+            full_response = _clip(err_body, MAX_BODY)
             steps.append({"ts": updated, "text": "failed (error file written by the queue)"})
         elif answer_json.is_file():
             state, updated = "done", _mtime_iso(answer_json)
@@ -319,30 +337,38 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
             updated = _to_utc(doc.get("ponte_fim")) or updated
             usage = doc.get("usage") or {}
             dur = doc.get("duration_seconds")
+            if isinstance(dur, (int, float)):
+                duration_s = round(float(dur), 1)
             steps.append({"ts": updated, "text": "answered" +
-                          (f" in {round(float(dur), 1)}s" if isinstance(dur, (int, float)) else "")})
+                          (f" in {duration_s}s" if duration_s is not None else "")})
             text = doc.get("response")
             if not text and answer_md.is_file():
                 text = answer_md.read_text(encoding="utf-8", errors="replace")
             summary = _clip(text or "", 600)
+            full_response = _clip(text or "", MAX_BODY)
         elif name in running:
             state = "running"
             updated = running[name] or created
             steps.append({"ts": updated, "text": f"started on {machine}"})
-        items.append({
+        item = {
             "id": f"agy:{machine}:{name}", "title": _clip(first, 200),
             "agent": f"antigravity@{machine}", "machine": machine,
             "model": model, "source": "agy-ponte", "task": name, "state": state,
             "summary": summary, "created_at": created, "updated_at": updated,
             "steps": steps, "thinking": [], "run_id": "", "usage": usage,
-        })
+            "folder": folder, "duration_seconds": duration_s,
+        }
+        if include_body:
+            item["request"] = _clip("\n".join(body).strip(), MAX_BODY)
+            item["response"] = full_response
+        items.append(item)
     return items
 
 
 _ORDER = {"running": 0, "queued": 1, "failed": 2, "done": 3}
 
 
-def build(logs_dir: Path, agy_queue: Path | None = None) -> dict:
+def build(logs_dir: Path, agy_queue: Path | None = None, include_body: bool = False) -> dict:
     """The whole list, newest first inside each state, plus the declared sources."""
     logs_dir = Path(logs_dir)
     store = store_path(logs_dir)
@@ -350,6 +376,10 @@ def build(logs_dir: Path, agy_queue: Path | None = None) -> dict:
     items = fold_store(_read_jsonl(store))
     merge_dispatch_events(items, _read_jsonl(events))
     merged = list(items.values())
+    if include_body:
+        for it in merged:
+            it.setdefault("request", it.get("title", ""))
+            it.setdefault("response", it.get("summary", ""))
     sources = [
         {"name": "store", "path": str(store), "present": store.is_file()},
         {"name": "dispatch", "path": str(events), "present": events.is_file()},
@@ -359,7 +389,8 @@ def build(logs_dir: Path, agy_queue: Path | None = None) -> dict:
         sources.append({"name": f"agy-ponte ({machine})", "path": str(tasks_dir),
                         "present": True, "machine": machine,
                         "quota": read_agy_quota(answers_dir)})
-        merged.extend(read_agy_queue(Path(agy_queue), machine, tasks_dir, answers_dir))
+        merged.extend(read_agy_queue(Path(agy_queue), machine, tasks_dir, answers_dir,
+                                     include_body=include_body))
     if agy_queue is not None and not queues:
         sources.append({"name": "agy-ponte", "path": str(agy_queue), "present": False})
     elif agy_queue is None:
@@ -372,7 +403,7 @@ def build(logs_dir: Path, agy_queue: Path | None = None) -> dict:
 
 
 def get(logs_dir: Path, did: str, agy_queue: Path | None = None) -> dict | None:
-    for item in build(logs_dir, agy_queue)["items"]:
+    for item in build(logs_dir, agy_queue, include_body=True)["items"]:
         if item["id"] == did:
             return item
     return None

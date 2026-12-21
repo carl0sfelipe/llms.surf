@@ -273,6 +273,7 @@ acao_lib = _load_acao_lib()
 if str(BIN_DIR) not in sys.path:
     sys.path.insert(0, str(BIN_DIR))
 import lib_delegations  # noqa: E402
+import lib_health  # noqa: E402
 import lib_mcp  # noqa: E402
 
 MCP_PATH = "/mcp"
@@ -2190,6 +2191,22 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/delegations":
             self._json_response(200, lib_delegations.build(self.logs_dir, self.agy_queue))
+            return
+        if parsed.path.startswith("/api/gui/delegations/"):
+            did = unquote(parsed.path[len("/api/gui/delegations/"):])
+            if not lib_delegations.ID_RE.match(did):
+                self._json_response(400, {"ok": False, "error": "invalid delegation id"})
+                return
+            item = lib_delegations.get(self.logs_dir, did, self.agy_queue)
+            if item is None:
+                self._json_response(404, {"ok": False, "error": "delegation not found"})
+                return
+            self._json_response(200, {"ok": True, "item": item})
+            return
+        if parsed.path == "/api/gui/health":
+            qs = parse_qs(parsed.query)
+            force = (qs.get("refresh") or [""])[0] in ("1", "true", "yes")
+            self._json_response(200, lib_health.check(self.oracfit_root, force=force))
             return
         if parsed.path == MCP_PATH or parsed.path.startswith(MCP_PATH + "/"):
             # Streamable HTTP: no server-initiated stream here; clients fall back to POST only.
