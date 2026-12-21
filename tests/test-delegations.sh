@@ -97,6 +97,14 @@ rpc() {  # rpc <url> <json>
   curl -s -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' "$1" -d "$2"
 }
 
+head_code() { curl -s -o /dev/null -I -w "%{http_code}" "$@"; }
+check "HEAD / without token redirects to login"       '[ "$(head_code "$BASE/")" = 303 ]'
+check "HEAD page without token redirects to login"    '[ "$(head_code "$BASE/delegations.html")" = 303 ]'
+check "HEAD logs without token is refused"            '[ "$(head_code "$BASE/logs/delegations.jsonl")" = 401 ]'
+check "HEAD api without token is refused"             '[ "$(head_code "$BASE/api/gui/delegations")" = 401 ]'
+check "HEAD mcp without token is refused"             '[ "$(head_code "$BASE/mcp")" = 401 ]'
+check "HEAD login page stays open"                    '[ "$(head_code "$BASE/login")" != 401 ]'
+check "HEAD page with token works"                    '[ "$(head_code "${AUTH[@]}" "$BASE/delegations.html")" = 200 ]'
 check "list needs the token"            '[ "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/gui/delegations")" = 401 ]'
 LIST=$(curl -s "${AUTH[@]}" "$BASE/api/gui/delegations")
 check "list has the agy items"          'echo "$LIST" | grep -q "agy:omarchy:001-disk" && echo "$LIST" | grep -q "agy:beelink:009-hosting"'

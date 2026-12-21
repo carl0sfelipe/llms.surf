@@ -2110,6 +2110,20 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         super().do_GET()
 
+    def do_HEAD(self) -> None:  # noqa: N802
+        """HEAD goes through the same token check as GET. SimpleHTTPRequestHandler's own do_HEAD
+        serves any file under the panel or /logs without it, which leaks what exists and its size."""
+        parsed = urlparse(self.path)
+        if self.auth_token is not None and parsed.path not in ("/login", "/login/") \
+                and not self._authorized():
+            self.send_response(401 if parsed.path.startswith(("/api/", "/logs", MCP_PATH)) else 303)
+            if not parsed.path.startswith(("/api/", "/logs", MCP_PATH)):
+                self.send_header("Location", "/login")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        super().do_HEAD()
+
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         if parsed.path == MCP_PATH or parsed.path.startswith(MCP_PATH + "/"):
