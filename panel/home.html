@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Oracfit — Agora</title>
+  <title>llms.surf — Home</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13,157 +13,638 @@
 <body class="gui" data-page="home">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content" id="main">
-    <h2 class="page-title">Agora</h2>
-    <p class="page-plain">Esta página mostra o que os robôs estão fazendo neste momento
-      e se alguma coisa precisa de você. Se aparecer um botão azul, essa é a única
-      coisa a fazer — o resto é só para olhar.</p>
-    <p class="page-sub">Atualiza sozinha a cada 15s.</p>
-    <div id="lead"></div>
-    <div class="telemetry-strip" id="tiles"></div>
-    <section class="panel" id="delegations-card">
-      <div class="panel-header"><h3 class="panel-title">Delegations</h3>
-        <a class="btn primary" href="delegations.html">Open Delegations</a></div>
-      <div id="dlg-summary"><div class="empty-note">…</div></div>
+    <div class="mc-header">
+      <div>
+        <h2 class="page-title">Now</h2>
+        <div class="mc-header-meta" id="last-updated">Loading…</div>
+      </div>
+      <button type="button" class="btn mc-refresh-btn" id="refresh-all">↻ Refresh</button>
+    </div>
+
+    <!-- 1. Needs Carlos banner -->
+    <section id="needs-carlos" class="mc-need-banner">
+      <div class="mc-need-title">Checking what needs Carlos…</div>
     </section>
+
+    <!-- 2. Per-machine view (beelink, omarchy, + others) -->
+    <section id="machines-section" class="mc-machines">
+      <div class="panel"><div class="empty-note">Loading agents and quotas…</div></div>
+    </section>
+
+    <!-- 3. Infra health -->
+    <section class="panel" id="infra-panel">
+      <div class="panel-header">
+        <h3 class="panel-title">Infra health</h3>
+        <button type="button" class="btn" id="refresh-health" style="min-height:36px;padding:4px 12px;font-size:12px;">Check now</button>
+      </div>
+      <div id="infra-machines" class="mc-health-machines"><div class="empty-note">Checking machines…</div></div>
+      <div class="mc-group-title" style="margin-top:8px;">Sites</div>
+      <div id="infra-sites" class="mc-sites-grid"><div class="empty-note">Checking sites…</div></div>
+      <div class="mc-header-meta" id="infra-meta" style="margin-top:8px;"></div>
+    </section>
+
+    <!-- 4. Quick access to legacy views (all also inside the collapsible menu) -->
     <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Rodando agora</h3></div>
-      <div id="active"><div class="empty-note">…</div></div>
+      <div class="panel-header">
+        <h3 class="panel-title">Shortcuts</h3>
+        <a class="btn primary" href="delegations.html">Open Delegations</a>
+      </div>
+      <div class="mc-quick-links">
+        <a class="mc-quick-link" href="passos.html">Step by step</a> <!-- english-ok: existing filename -->
+        <a class="mc-quick-link" href="dispatches.html">Dispatches</a>
+        <a class="mc-quick-link" href="index.html">Live run</a>
+        <a class="mc-quick-link" href="rings.html">Rings</a>
+        <a class="mc-quick-link" href="hitl.html">Calibration</a>
+        <a class="mc-quick-link" href="incidents.html">Incidents</a>
+      </div>
     </section>
-    <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Anéis abertos (god mode)</h3></div>
-      <div id="open-rings"><div class="empty-note">…</div></div>
-    </section>
-    <section class="panel">
-      <div class="panel-header"><h3 class="panel-title"><abbr title="ledger = o caderno de registro onde cada acontecimento fica anotado, em ordem">Ledger</abbr> central — últimos acontecimentos</h3>
-        <span class="row-meta mono tech" id="ledger-path"></span></div>
-      <div id="tail"><div class="empty-note">…</div></div>
-    </section>
-    <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Erros que ainda não viraram proteção</h3></div>
-      <div id="audit"><div class="empty-note">…</div></div>
-    </section>
+
     <div id="glossary"></div>
   </main>
+
+  <!-- Task detail sheet (request, progress, answer) -->
+  <div id="task-sheet-backdrop" class="mc-sheet-backdrop" hidden>
+    <div class="mc-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="mc-sheet-head">
+        <h3 class="mc-sheet-title" id="sheet-title">Task</h3>
+        <button type="button" class="mc-sheet-close" id="sheet-close" aria-label="Close">✕</button>
+      </div>
+      <div class="mc-sheet-body" id="sheet-body"></div>
+    </div>
+  </div>
 
   <script src="gui.js"></script>
   <script>
   "use strict";
-  // Delegations at a glance: counts per state, with the link above to the full to-do list.
-  async function loadDelegationsSummary() {
-    const el = document.getElementById("dlg-summary");
+
+  const STATE_LABEL = { running: "running", queued: "queued", failed: "failed", done: "done" };
+  const STATE_BADGE = {
+    running: "badge-nominal",
+    queued: "badge-warning",
+    failed: "badge-critical",
+    done: "badge-neutral",
+  };
+  const DONE_INITIAL_CAP = 4;
+  const MACHINE_ORDER = ["beelink", "omarchy"];
+
+  let stateHome = null;
+  let stateDelegations = null;
+  let stateHealth = null;
+  const expandedDone = new Set();
+  const itemCache = new Map();
+
+  const byId = (id) => document.getElementById(id);
+
+  function fmtShortTs(ts) {
+    if (!ts) return "—";
     try {
-      const d = await getJSON("/api/gui/delegations");
-      const c = d.counts || {};
-      el.innerHTML = `<div class="row"><span class="row-main">` +
-        `${c.running || 0} running · ${c.queued || 0} queued · ${c.failed || 0} failed · ${c.done || 0} done` +
-        `</span></div>`;
+      const d = typeof ts === "number" ? new Date(ts * 1000) : new Date(ts);
+      if (isNaN(d.getTime())) return String(ts);
+      return d.toLocaleString("en-GB", {
+        day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+      });
+    } catch (_) {
+      return String(ts);
+    }
+  }
+
+  function fmtTokens(n) {
+    if (n == null || isNaN(n)) return "";
+    n = Number(n);
+    if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M tok`;
+    if (n >= 1e3) return `${Math.round(n / 1e3)}k tok`;
+    return `${n} tok`;
+  }
+
+  function quotaLevelClass(pct) {
+    if (pct == null || isNaN(pct)) return "unk";
+    if (pct < 25) return "crit";
+    if (pct < 50) return "warn";
+    return "ok";
+  }
+
+  function renderQuotaBlock(quota) {
+    if (!quota) {
+      return `<div class="mc-quota"><div class="mc-quota-top"><span>Quota</span><span class="mc-quota-pct unk">no data</span></div></div>`;
+    }
+    const pct = quota.left_pct;
+    const cls = quotaLevelClass(pct);
+    const barW = pct == null ? 0 : Math.max(0, Math.min(100, Number(pct)));
+    const barCls = cls === "unk" ? "" : cls;
+    const subParts = [];
+    if (quota.weekly_pct != null) subParts.push(`weekly ${quota.weekly_pct}%`);
+    if (quota.five_hour_pct != null) subParts.push(`5h ${quota.five_hour_pct}%`);
+    if (quota.resets_5h) subParts.push(`5h resets ${fmtShortTs(quota.resets_5h)}`);
+    if (quota.max_parallel_now != null) subParts.push(`max ${quota.max_parallel_now}`);
+    if (quota.tokens_7d) subParts.push(fmtTokens(quota.tokens_7d));
+    if (quota.paused_until) subParts.push(`paused until ${fmtShortTs(quota.paused_until)}`);
+    if (quota.reason) subParts.push(quota.reason);
+    if (pct == null && !subParts.length) subParts.push("source unknown");
+
+    return `
+      <div class="mc-quota">
+        <div class="mc-quota-top">
+          <span>Quota left</span>
+          <span class="mc-quota-pct ${cls}">${pct != null ? esc(pct) + "%" : "—"}</span>
+        </div>
+        ${pct != null ? `<div class="mc-bar"><div class="mc-bar-fill ${barCls}" style="width:${barW}%"></div></div>` : ""}
+        <div class="mc-quota-sub">${esc(subParts.join(" · "))}</div>
+      </div>`;
+  }
+
+  function renderTaskCard(it) {
+    itemCache.set(it.id, it);
+    const badgeCls = STATE_BADGE[it.state] || "badge-neutral";
+    const lbl = STATE_LABEL[it.state] || it.state;
+    const meta = [];
+    if (it.model) meta.push(it.model);
+    if (it.duration_seconds != null) meta.push(`${it.duration_seconds}s`);
+    if (it.updated_at) meta.push(fmtShortTs(it.updated_at));
+    return `
+      <button type="button" class="mc-task state-${esc(it.state)}" data-task-id="${esc(it.id)}">
+        <div class="mc-task-top">
+          <span class="${badgeCls}">${esc(lbl)}</span>
+          <span class="row-meta tech">${esc(it.task || it.id)}</span>
+        </div>
+        <div class="mc-task-title">${esc(it.title)}</div>
+        <div class="mc-task-meta">${esc(meta.join(" · "))}</div>
+      </button>`;
+  }
+
+  function renderNeedsCarlos() {
+    const box = byId("needs-carlos");
+    const items = [];
+    let hasCrit = false;
+
+    if (stateHome) {
+      if (stateHome.to_score > 0) {
+        items.push({
+          href: "passos.html", // english-ok: existing filename
+          badge: "badge-warning",
+          tag: "score",
+          text: `${stateHome.to_score} ${stateHome.to_score === 1 ? "ring waits" : "rings wait"} for your score`,
+        });
+      }
+      if (stateHome.disk && stateHome.disk.level !== "ok") {
+        const crit = stateHome.disk.level === "critico"; // english-ok: backend enum value
+        if (crit) hasCrit = true;
+        items.push({
+          href: "#infra-panel",
+          badge: crit ? "badge-critical" : "badge-warning",
+          tag: "disk",
+          text: `beelink down to ${stateHome.disk.free_gb} GB free`,
+        });
+      }
+      if (stateHome.open_rings && stateHome.open_rings.length) {
+        items.push({
+          href: "rings.html",
+          badge: "badge-warning",
+          tag: "rings",
+          text: `${stateHome.open_rings.length} open ${stateHome.open_rings.length === 1 ? "ring" : "rings"}`,
+        });
+      }
+      const debts = (stateHome.audit && stateHome.audit.debts) || [];
+      if (debts.length) {
+        items.push({
+          href: "incidents.html",
+          badge: "badge-warning",
+          tag: "incidents",
+          text: `${debts.length} recurring incident(s) without a guard`,
+        });
+      }
+    }
+
+    if (stateDelegations && stateDelegations.items) {
+      const failed = stateDelegations.items.filter((x) => x.state === "failed");
+      for (const f of failed.slice(0, 4)) {
+        hasCrit = true;
+        items.push({
+          taskId: f.id,
+          badge: "badge-critical",
+          tag: f.machine || "failed",
+          text: `Failed: ${f.title}`,
+        });
+      }
+    }
+
+    if (stateHealth) {
+      const om = (stateHealth.machines || []).find((m) => m.id === "omarchy");
+      if (om && !om.online) {
+        hasCrit = true;
+        items.push({
+          href: "#infra-panel",
+          badge: "badge-critical",
+          tag: "infra",
+          text: `omarchy offline (${om.error || "no reply"})`,
+        });
+      }
+      const downSites = (stateHealth.sites || []).filter((s) => !s.online);
+      if (downSites.length) {
+        hasCrit = true;
+        items.push({
+          href: "#infra-panel",
+          badge: "badge-critical",
+          tag: "sites",
+          text: `${downSites.length} site(s) offline: ${downSites.map((s) => s.label).join(", ")}`,
+        });
+      }
+    }
+
+    if (!items.length) {
+      box.className = "mc-need-banner";
+      box.innerHTML = `<div class="mc-need-title">All calm — nothing needs Carlos right now.</div>`;
+      return;
+    }
+
+    box.className = `mc-need-banner ${hasCrit ? "has-crit" : "has-action"}`;
+    box.innerHTML =
+      `<div class="mc-need-title">Needs Carlos (${items.length})</div>` +
+      `<div class="mc-need-list">` +
+      items.map((it) => {
+        if (it.taskId) {
+          return `<button type="button" class="mc-need-item" style="width:100%;font:inherit;cursor:pointer;text-align:left;" data-task-id="${esc(it.taskId)}">` +
+                 `<span class="mc-need-label">${esc(it.text)}</span>` +
+                 `<span class="${it.badge}">${esc(it.tag)}</span></button>`;
+        }
+        return `<a class="mc-need-item" href="${esc(it.href)}">` +
+               `<span class="mc-need-label">${esc(it.text)}</span>` +
+               `<span class="${it.badge}">${esc(it.tag)}</span></a>`;
+      }).join("") +
+      `</div>`;
+  }
+
+  function renderMachines() {
+    const host = byId("machines-section");
+    if (!stateDelegations) return;
+
+    const sources = stateDelegations.sources || [];
+    const items = stateDelegations.items || [];
+    const activeRuns = (stateHome && stateHome.active_runs) || [];
+    const machineHealth = new Map();
+    if (stateHealth && stateHealth.machines) {
+      for (const m of stateHealth.machines) machineHealth.set(m.id, m);
+    }
+
+    // Build ordered machine map: always show beelink and omarchy first.
+    const groups = new Map();
+    for (const name of MACHINE_ORDER) {
+      groups.set(name, { name, quota: null, present: false, items: [] });
+    }
+    for (const s of sources) {
+      if (s.machine) {
+        if (!groups.has(s.machine)) {
+          groups.set(s.machine, { name: s.machine, quota: null, present: false, items: [] });
+        }
+        const g = groups.get(s.machine);
+        g.quota = s.quota || null;
+        g.present = Boolean(s.present);
+      }
+    }
+
+    const otherItems = [];
+    for (const it of items) {
+      if (it.machine && groups.has(it.machine)) {
+        groups.get(it.machine).items.push(it);
+      } else {
+        otherItems.push(it);
+      }
+    }
+
+    // Include running oracfit runs not already linked via active_delegations.
+    const linkedRunIds = new Set(items.map((x) => x.run_id).filter(Boolean));
+    for (const r of activeRuns) {
+      if (r.run_id && linkedRunIds.has(r.run_id)) continue;
+      const runItem = {
+        id: `run:${r.run_id}`,
+        title: r.task || r.run_id,
+        agent: r.mode || "oracfit",
+        machine: "",
+        model: r.model || "",
+        state: "running",
+        task: r.run_id,
+        updated_at: r.started || "",
+        summary: `Active run (${r.mode || "normal"})`,
+        steps: [{ ts: r.started || "", text: "run started" }],
+        thinking: [],
+        _localOnly: true,
+      };
+      otherItems.unshift(runItem);
+    }
+
+    const homeActiveCount = (stateHome && Array.isArray(stateHome.active_delegations))
+      ? stateHome.active_delegations.length : 0;
+
+    const cards = [];
+    for (const g of groups.values()) {
+      const running = g.items.filter((x) => x.state === "running");
+      const queued = g.items.filter((x) => x.state === "queued");
+      const failed = g.items.filter((x) => x.state === "failed");
+      const done = g.items.filter((x) => x.state === "done");
+      const mh = machineHealth.get(g.name);
+      const dotCls = mh ? (mh.online ? "ok" : "crit") : (g.present ? "ok" : "warn");
+      const statusTxt = mh ? (mh.online ? "online" : "offline") : (g.present ? "queue ok" : "no queue");
+      const statusBadge = mh
+        ? (mh.online ? "badge-nominal" : "badge-critical")
+        : (g.present ? "badge-neutral" : "badge-warning");
+
+      const doneExpanded = expandedDone.has(g.name);
+      const shownDone = doneExpanded ? done : done.slice(0, DONE_INITIAL_CAP);
+      const extraDone = done.length - shownDone.length;
+
+      let tasksHtml = "";
+      if (running.length) {
+        tasksHtml += `<div class="mc-group-title">Running now (${running.length})</div>` +
+                     `<div class="mc-task-list">${running.map(renderTaskCard).join("")}</div>`;
+      } else {
+        tasksHtml += `<div class="mc-group-title">Running now</div>` +
+                     `<div class="empty-note" style="padding:4px 0;">No agent running right now.</div>`;
+      }
+
+      if (queued.length) {
+        tasksHtml += `<div class="mc-group-title">Queued (${queued.length})</div>` +
+                     `<div class="mc-task-list">${queued.map(renderTaskCard).join("")}</div>`;
+      }
+
+      if (failed.length) {
+        tasksHtml += `<div class="mc-group-title">Failed (${failed.length})</div>` +
+                     `<div class="mc-task-list">${failed.map(renderTaskCard).join("")}</div>`;
+      }
+
+      if (done.length) {
+        tasksHtml += `<div class="mc-group-title">Done (${done.length})</div>` +
+                     `<div class="mc-task-list">${shownDone.map(renderTaskCard).join("")}</div>`;
+        if (extraDone > 0) {
+          tasksHtml += `<button type="button" class="mc-toggle-more" data-expand-done="${esc(g.name)}">Show ${extraDone} more done</button>`;
+        } else if (doneExpanded && done.length > DONE_INITIAL_CAP) {
+          tasksHtml += `<button type="button" class="mc-toggle-more" data-collapse-done="${esc(g.name)}">Show less</button>`;
+        }
+      }
+
+      cards.push(`
+        <article class="mc-machine" data-machine="${esc(g.name)}">
+          <div class="mc-machine-head">
+            <h3 class="mc-machine-name"><span class="mc-dot ${dotCls}"></span>${esc(g.name)}</h3>
+            <span class="${statusBadge}">${esc(statusTxt)}</span>
+          </div>
+          ${renderQuotaBlock(g.quota)}
+          <div class="mc-counts">
+            <div class="mc-count-chip"><span class="mc-count-num running">${running.length}</span><span class="mc-count-lbl">running</span></div>
+            <div class="mc-count-chip"><span class="mc-count-num queued">${queued.length}</span><span class="mc-count-lbl">queued</span></div>
+            <div class="mc-count-chip"><span class="mc-count-num failed">${failed.length}</span><span class="mc-count-lbl">failed</span></div>
+            <div class="mc-count-chip"><span class="mc-count-num done">${done.length}</span><span class="mc-count-lbl">done</span></div>
+          </div>
+          ${tasksHtml}
+        </article>`);
+    }
+
+    if (otherItems.length) {
+      const doneExpanded = expandedDone.has("__other__");
+      const activeOther = otherItems.filter((x) => x.state !== "done");
+      const doneOther = otherItems.filter((x) => x.state === "done");
+      const shownDone = doneExpanded ? doneOther : doneOther.slice(0, DONE_INITIAL_CAP);
+      const extraDone = doneOther.length - shownDone.length;
+      cards.push(`
+        <article class="mc-machine" data-machine="other">
+          <div class="mc-machine-head">
+            <h3 class="mc-machine-name"><span class="mc-dot ok"></span>other agents</h3>
+            <span class="badge-neutral">${activeOther.length || homeActiveCount ? "active" : "calm"}</span>
+          </div>
+          ${activeOther.length ? `<div class="mc-group-title">Active (${activeOther.length})</div><div class="mc-task-list">${activeOther.map(renderTaskCard).join("")}</div>` : ""}
+          ${doneOther.length ? `<div class="mc-group-title">Done (${doneOther.length})</div><div class="mc-task-list">${shownDone.map(renderTaskCard).join("")}</div>` : ""}
+          ${extraDone > 0 ? `<button type="button" class="mc-toggle-more" data-expand-done="__other__">Show ${extraDone} more done</button>` : ""}
+        </article>`);
+    }
+
+    host.innerHTML = cards.join("");
+  }
+
+  function renderHealth() {
+    const machEl = byId("infra-machines");
+    const sitesEl = byId("infra-sites");
+    const metaEl = byId("infra-meta");
+    if (!stateHealth) return;
+
+    const machines = stateHealth.machines || [];
+    machEl.innerHTML = machines.map((m) => {
+      let badgeCls = "badge-neutral";
+      let badgeTxt = m.status || "—";
+      let dotCls = "warn";
+      if (m.kind === "gpu") {
+        if (m.present) {
+          badgeCls = "badge-nominal";
+          badgeTxt = "report";
+          dotCls = "ok";
+        } else {
+          badgeCls = "badge-neutral";
+          badgeTxt = "no report";
+          dotCls = "warn";
+        }
+        const details = m.present && m.report
+          ? `<details class="ver-mais mc-gpu-details"><summary>Read RELATORIO.md (${esc(fmtShortTs(m.updated_at))})</summary><pre>${esc(m.report)}</pre></details>` // english-ok: filename
+          : `<div class="mc-health-card-sub">${esc(m.summary || "No watchdog report yet")}</div>`;
+        return `
+          <div class="mc-health-card">
+            <div class="mc-health-card-top">
+              <span style="display:flex;align-items:center;gap:6px;"><span class="mc-dot ${dotCls}"></span>${esc(m.label)}</span>
+              <span class="${badgeCls}">${esc(badgeTxt)}</span>
+            </div>
+            ${m.present ? `<div class="mc-health-card-sub">${esc(m.summary || "")}</div>` : ""}
+            ${details}
+          </div>`;
+      }
+      badgeCls = m.online ? "badge-nominal" : "badge-critical";
+      badgeTxt = m.online ? "online" : "offline";
+      dotCls = m.online ? "ok" : "crit";
+      return `
+        <div class="mc-health-card">
+          <div class="mc-health-card-top">
+            <span style="display:flex;align-items:center;gap:6px;"><span class="mc-dot ${dotCls}"></span>${esc(m.label)}</span>
+            <span class="${badgeCls}">${esc(badgeTxt)}</span>
+          </div>
+          <div class="mc-health-card-sub mono">${esc(m.detail || "")}</div>
+        </div>`;
+    }).join("");
+
+    const sites = stateHealth.sites || [];
+    sitesEl.innerHTML = sites.map((s) => {
+      const dotCls = s.online ? "ok" : "crit";
+      const sub = s.online
+        ? `${s.status_code || "ok"} · ${s.latency_ms}ms`
+        : (s.error || "offline");
+      return `
+        <a class="mc-site" href="${esc(s.url)}" target="_blank" rel="noopener">
+          <div class="mc-site-top">
+            <span class="mc-dot ${dotCls}"></span>
+            <span class="mc-site-name">${esc(s.label)}</span>
+          </div>
+          <div class="mc-site-meta">${esc(sub)}</div>
+        </a>`;
+    }).join("");
+
+    const sum = stateHealth.summary || {};
+    metaEl.textContent = `${sum.sites_online ?? 0}/${sum.sites_total ?? sites.length} sites online · ` +
+      `checked ${fmtShortTs(stateHealth.checked_at)}${stateHealth.cached ? " (cache)" : ""}`;
+  }
+
+  function renderTaskSheetContent(it, loadingBody) {
+    const badgeCls = STATE_BADGE[it.state] || "badge-neutral";
+    const lbl = STATE_LABEL[it.state] || it.state;
+    const meta = [
+      `<span class="${badgeCls}">${esc(lbl)}</span>`,
+      it.machine ? `<span>${esc(it.machine)}</span>` : "",
+      it.model ? `<span>${esc(it.model)}</span>` : "",
+      it.duration_seconds != null ? `<span>${esc(it.duration_seconds)}s</span>` : "",
+      it.updated_at ? `<span>${esc(fmtShortTs(it.updated_at))}</span>` : "",
+      it.folder ? `<span>${esc(it.folder)}</span>` : "",
+    ].filter(Boolean).join("");
+
+    const requestText = it.request != null && it.request !== ""
+      ? it.request
+      : (loadingBody ? "Loading request…" : it.title || "—");
+
+    const steps = it.steps || [];
+    const thinking = it.thinking || [];
+    const stepsHtml = steps.length
+      ? `<ul class="mc-steps">${steps.map((s) =>
+          `<li class="mc-step"><span class="mc-step-ts">${esc(fmtShortTs(s.ts))}</span><span>${esc(s.text)}</span></li>`
+        ).join("")}</ul>`
+      : `<div class="empty-note">No steps recorded yet.</div>`;
+    const thinkHtml = thinking.length
+      ? `<details class="ver-mais" style="margin-top:8px;"><summary>Reasoning (${thinking.length})</summary>` +
+        `<pre>${esc(thinking.map((t) => `${fmtShortTs(t.ts)}  ${t.text}`).join("\n"))}</pre></details>`
+      : "";
+
+    const responseText = it.response != null && it.response !== ""
+      ? it.response
+      : (it.summary || (loadingBody ? "Loading answer…" : ""));
+    const responseHtml = responseText
+      ? `<pre class="mc-pre">${esc(responseText)}</pre>`
+      : `<div class="empty-note">${it.state === "running" ? "Still running — no final answer yet." : (it.state === "queued" ? "Waiting in queue." : "No answer recorded.")}</div>`;
+
+    byId("sheet-title").textContent = it.title || it.id;
+    byId("sheet-body").innerHTML = `
+      <div class="mc-sheet-meta">${meta}</div>
+      <div class="mc-sheet-block">
+        <h4>Request</h4>
+        <pre class="mc-pre">${esc(requestText)}</pre>
+      </div>
+      <div class="mc-sheet-block">
+        <h4>Progress</h4>
+        ${stepsHtml}
+        ${thinkHtml}
+      </div>
+      <div class="mc-sheet-block">
+        <h4>${it.state === "failed" ? "Error / Answer" : "Answer"}</h4>
+        ${responseHtml}
+      </div>`;
+  }
+
+  let activeSheetId = null;
+  async function openTaskSheet(id) {
+    const baseItem = itemCache.get(id);
+    if (!baseItem) return;
+    activeSheetId = id;
+    const backdrop = byId("task-sheet-backdrop");
+    backdrop.hidden = false;
+    document.body.style.overflow = "hidden";
+    renderTaskSheetContent(baseItem, !baseItem._localOnly);
+    if (baseItem._localOnly) return;
+    try {
+      const data = await getJSON("/api/gui/delegations/" + encodeURIComponent(id));
+      if (activeSheetId === id && data && data.item) {
+        itemCache.set(id, data.item);
+        renderTaskSheetContent(data.item, false);
+      }
     } catch (err) {
-      showError(el, err);
+      if (activeSheetId === id) {
+        renderTaskSheetContent(baseItem, false);
+        byId("sheet-body").insertAdjacentHTML("afterbegin",
+          `<div class="alert-banner" style="margin-bottom:0;">Could not load full detail: ${esc(err.message || err)}</div>`);
+      }
     }
   }
-  loadDelegationsSummary();
-  setInterval(loadDelegationsSummary, 15000);
-  </script>
-  <script>
-  "use strict";
-  const $ = (id) => document.getElementById(id);
 
-  function leadHTML(d) {
-    const passo = `<a class="btn primary" href="passos.html">Ver o que fazer agora</a>`;
-    if (d.to_score > 0) {
-      return `<div class="action-lead">
-        <span class="lead-text">${d.to_score} ${d.to_score === 1 ? "anel fechado espera" : "anéis fechados esperam"} sua nota real.</span>
-        <span class="lead-meta">~2 min por anel</span>
-        ${passo}
-      </div>`;
-    }
-    const dl = d.active_delegations || [];
-    const dlRunning = dl.filter((x) => x.state === "running").length;
-    const dlQueued = dl.length - dlRunning;
-    const live = d.active_runs.length + dlRunning;
-    if (live > 0 || dlQueued > 0) {
-      const parts = [];
-      if (live) parts.push(`${live} running`);
-      if (dlQueued) parts.push(`${dlQueued} queued`);
-      return `<div class="action-lead">
-        <span class="lead-text">${parts.join(" · ")} — nothing needs you right now.</span>
-        <a class="btn primary" href="delegations.html">Open Delegations</a>
-        ${d.active_runs.length ? '<a class="btn" href="index.html">Acompanhar ao vivo</a>' : ""}
-      </div>`;
-    }
-    return `<div class="action-lead calm">
-      <span class="lead-text">Nada rodando e nada esperando você.</span>
-      ${passo}
-    </div>`;
+  function closeTaskSheet() {
+    activeSheetId = null;
+    byId("task-sheet-backdrop").hidden = true;
+    document.body.style.overflow = "";
   }
 
-  // live = oracfit runs + agent tasks running on any machine (Delegations)
-  function liveCount(d) {
-    return d.active_runs.length + (d.active_delegations || []).filter((x) => x.state === "running").length;
+  function updateTimestamp() {
+    byId("last-updated").textContent = "Updated " + new Date().toLocaleTimeString("en-GB", {
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
   }
 
-  function diskClass(level) { return level === "critico" ? "crit" : (level === "atencao" ? "warn" : "ok"); }
-
-  async function load() {
-    let d;
-    try { d = await getJSON("/api/gui/home"); }
-    catch (err) { showError($("lead"), err); return; }
-
-    $("lead").innerHTML = leadHTML(d);
-
-    const debts = (d.audit && d.audit.debts) || [];
-    $("tiles").innerHTML = `
-      <div class="data-tile"><div class="data-tile-label">Disco livre</div>
-        <div class="data-tile-value ${diskClass(d.disk.level)}">${d.disk.free_gb ?? "—"}<span class="data-tile-unit">GB</span></div></div>
-      <div class="data-tile"><div class="data-tile-label">Runs vivos</div>
-        <div class="data-tile-value ${liveCount(d) ? "" : "ok"}">${liveCount(d)}</div></div>
-      <div class="data-tile"><div class="data-tile-label">Anéis abertos</div>
-        <div class="data-tile-value ${d.open_rings.length ? "" : "ok"}">${d.open_rings.length}</div></div>
-      <div class="data-tile"><div class="data-tile-label">Incidents sem regra</div>
-        <div class="data-tile-value ${debts.length ? "warn" : "ok"}">${d.audit && d.audit.ok === false ? "—" : debts.length}</div></div>`;
-
-    if (d.disk.level !== "ok") {
-      $("lead").insertAdjacentHTML("beforeend",
-        `<div class="alert-banner">Disco em ${d.disk.free_gb} GB livres — abaixo de ${d.disk.level === "critico" ? "10 GB: pausar trabalho em massa e liberar espaço pelos alvos seguros" : "25 GB: vale liberar espaço em breve"} (regra 51).</div>`);
-    }
-
-    const activeRows = d.active_runs.map((r) => ({ kind: "run", ...r })).concat(
-      (d.active_delegations || []).map((x) => ({ kind: "delegation", ...x })));
-    renderCapped($("active"), activeRows, (r) => r.kind === "run" ? `
-      <div class="row"><span class="badge-nominal">vivo</span>
-        <span class="row-main">${esc(r.task || r.run_id)} <span class="row-meta">${esc(r.mode || "")}</span></span>
-        <span class="row-meta">${r.model ? `<span class="tech">${esc(r.model)}</span> ` : ""}${fmtTs(r.started)}</span></div>` : `
-      <div class="row"><span class="${r.state === "running" ? "badge-nominal" : "badge-neutral"}">${esc(r.state)}</span>
-        <span class="badge-neutral">${esc(r.machine ? "agy · " + r.machine : r.agent || "")}</span>
-        <a class="row-main" href="delegations.html">${esc(r.title)}</a>
-        <span class="row-meta">${r.model ? `<span class="tech">${esc(r.model)}</span> ` : ""}${fmtTs(r.updated_at)}</span></div>`);
-    if (!activeRows.length) $("active").innerHTML = '<div class="empty-note">Nothing running or queued.</div>';
-
-    renderCapped($("open-rings"), d.open_rings, (r) => `
-      <div class="row"><span class="badge-warning">aberto</span>
-        <span class="row-main"><span class="mono tech">${esc(r.ring)}</span> — ${esc(r.hypothesis || "")}</span>
-        <span class="row-meta">${esc(joinMeta(r.mode, fmtTs(r.opened_at)))}</span></div>`);
-    if (!d.open_rings.length) $("open-rings").innerHTML = '<div class="empty-note">Nenhum anel aberto.</div>';
-
-    renderCapped($("tail"), d.central_tail, (e) => `
-      <div class="row"><span class="${e.ok ? "badge-nominal" : "badge-critical"}">${e.kind}</span>
-        <span class="row-main">${esc(e.label)}</span>
-        <span class="row-meta">${fmtTs(e.ts)}</span></div>`);
-    if (!d.central_tail.length) $("tail").innerHTML = '<div class="empty-note">Ledger central vazio.</div>';
-
-    if (d.audit && d.audit.ok === false) {
-      $("audit").innerHTML = `<div class="empty-note">Audit indisponível: ${esc(d.audit.error)}</div>`;
+  async function loadCore() {
+    const [hRes, dRes] = await Promise.allSettled([
+      getJSON("/api/gui/home"),
+      getJSON("/api/gui/delegations"),
+    ]);
+    if (hRes.status === "fulfilled") stateHome = hRes.value;
+    if (dRes.status === "fulfilled") {
+      stateDelegations = dRes.value;
     } else {
-      const debtRows = debts.length ? debts : [];
-      renderCapped($("audit"), debtRows, (ln) => `
-        <div class="row"><span class="badge-warning">recorrível sem regra</span>
-          <span class="row-main">${esc(ln.replace(/^.*DÍVIDA:\s*/, ""))}</span></div>`);
-      if (!debts.length) $("audit").innerHTML = '<div class="empty-note">Nenhum incidente recorrível sem regra — feedback em dia.</div>';
+      showError(byId("machines-section"), dRes.reason || new Error("failed to load tasks"));
+    }
+    renderNeedsCarlos();
+    renderMachines();
+    updateTimestamp();
+  }
+
+  async function loadHealth(force) {
+    try {
+      stateHealth = await getJSON(force ? "/api/gui/health?refresh=1" : "/api/gui/health");
+      renderHealth();
+      renderNeedsCarlos();
+      renderMachines();
+    } catch (err) {
+      showError(byId("infra-sites"), err);
     }
   }
 
-  load();
-  setInterval(load, 15000);
+  document.addEventListener("click", (ev) => {
+    const taskBtn = ev.target.closest("[data-task-id]");
+    if (taskBtn) {
+      openTaskSheet(taskBtn.dataset.taskId);
+      return;
+    }
+    const exp = ev.target.closest("[data-expand-done]");
+    if (exp) {
+      expandedDone.add(exp.dataset.expandDone);
+      renderMachines();
+      return;
+    }
+    const col = ev.target.closest("[data-collapse-done]");
+    if (col) {
+      expandedDone.delete(col.dataset.collapseDone);
+      renderMachines();
+      return;
+    }
+  });
+
+  byId("sheet-close").addEventListener("click", closeTaskSheet);
+  byId("task-sheet-backdrop").addEventListener("click", (ev) => {
+    if (ev.target === byId("task-sheet-backdrop")) closeTaskSheet();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !byId("task-sheet-backdrop").hidden) closeTaskSheet();
+  });
+
+  byId("refresh-all").addEventListener("click", () => { loadCore(); loadHealth(true); });
+  byId("refresh-health").addEventListener("click", () => loadHealth(true));
+  document.addEventListener("DOMContentLoaded", () => {
+    const topRefresh = document.getElementById("topbar-refresh");
+    if (topRefresh) {
+      topRefresh.hidden = false;
+      topRefresh.addEventListener("click", () => { loadCore(); loadHealth(true); });
+    }
+  });
+
+  loadCore();
+  loadHealth(false);
+  setInterval(loadCore, 15000);
+  setInterval(() => loadHealth(false), 30000);
   </script>
 </body>
 </html>
