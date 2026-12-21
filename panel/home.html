@@ -22,6 +22,9 @@
       <button type="button" class="btn mc-refresh-btn" id="refresh-all">↻ Atualizar</button>
     </div>
 
+    <!-- 0. Espera por você: mídia sem revisão e tarefa que pede resposta (mesmo bloco das Frentes) -->
+    <section id="waiting-box" class="wt-box"><div class="wt-title">Espera por você</div><div class="empty-note">Conferindo…</div></section>
+
     <!-- 1. Banner: o que precisa de você -->
     <section id="needs-carlos" class="mc-need-banner">
       <div class="mc-need-title">Verificando se algo precisa de você…</div>
@@ -52,7 +55,9 @@
         <a class="btn primary" href="delegations.html">Abrir Delegações</a>
       </div>
       <div class="mc-quick-links">
-        <a class="mc-quick-link" href="passos.html">Passo a passo</a>
+        <a class="mc-quick-link" href="fronts.html">Frentes</a>
+      <a class="mc-quick-link" href="media.html">Galeria</a>
+      <a class="mc-quick-link" href="passos.html">Passo a passo</a>
         <a class="mc-quick-link" href="dispatches.html">Despachos</a>
         <a class="mc-quick-link" href="index.html">Execução ao vivo</a>
         <a class="mc-quick-link" href="rings.html">Anéis</a>
@@ -665,6 +670,7 @@
       showError(byId("machines-section"), dRes.reason || new Error("falha ao carregar tarefas"));
     }
     renderNeedsCarlos();
+    renderWaiting(byId("waiting-box"), stateHome && stateHome.waiting);
     renderMachines();
     updateTimestamp();
   }
