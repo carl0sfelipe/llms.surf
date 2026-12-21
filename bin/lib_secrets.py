@@ -107,7 +107,8 @@ def status() -> dict:
             "configured": bool(val),
             "last4": ("…" + val[-4:]) if len(val) >= 12 else ("…" if val else ""),
             "saved_at": meta.get(env or "", {}).get("saved_at") if env else None,
-            "testable": bool(p.get("test_url") or p.get("test_cmd")),
+            "testable": bool(p.get("test_url") or p.get("test_cmd") or p.get("login_cmd")),
+            "login_check": bool(p.get("login_cmd")),
         })
     return {"ok": True, "file": str(path), "file_mode": mode, "providers": rows}
 
@@ -151,6 +152,19 @@ def test_key(pid: str) -> dict:
     if p is None:
         raise ValueError("unknown provider")
     started = time.monotonic()
+    has_key = bool(p.get("env") and _read(secrets_path()).get(p["env"]))
+    if p.get("login_cmd") and not has_key:
+        # No key pasted here: check the provider's own CLI login instead (exit code only).
+        cmd = [str(x) for x in p["login_cmd"]]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=TEST_TIMEOUT_S, env=dict(os.environ))
+        except FileNotFoundError:
+            return {"ok": False, "id": pid, "result": "cli_missing", "detail": f"{cmd[0]} not installed"}
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "id": pid, "result": "timeout"}
+        return {"ok": proc.returncode == 0, "id": pid,
+                "result": "login_ok" if proc.returncode == 0 else "login_missing",
+                "exit": proc.returncode, "ms": int((time.monotonic() - started) * 1000)}
     if p.get("test_cmd"):
         cmd = [str(x) for x in p["test_cmd"]]
         env = dict(os.environ)

@@ -49,6 +49,8 @@
     cli_missing: "O programa do provedor não está instalado nesta máquina.",
     cli_exit: "O programa do provedor respondeu.",
     timeout: "O teste demorou demais.",
+    login_ok: "Login do programa encontrado nesta máquina.",
+    login_missing: "Não achei o login do programa nesta máquina.",
   };
 
   async function post(payload) {
@@ -78,7 +80,7 @@
       ${p.note ? `<div class="ky-note">${esc(p.note)}</div>` : ""}
       ${form}
       <div class="ky-btns">
-        ${p.testable ? `<button type="button" data-test="${esc(p.id)}">Testar conexão</button>` : ""}
+        ${p.testable ? `<button type="button" data-test="${esc(p.id)}">${p.configured || !p.login_check ? "Testar conexão" : "Testar login"}</button>` : ""}
         ${p.configured ? `<button type="button" class="danger" data-del="${esc(p.id)}">Remover</button>` : ""}
       </div>
       <div class="ky-result" data-result="${esc(p.id)}" aria-live="polite"></div>

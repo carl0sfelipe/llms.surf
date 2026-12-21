@@ -183,6 +183,22 @@ def agy_subscriptions(repo: Path | None, overrides: dict[str, dict], now: dateti
     return out
 
 
+def unmetered_providers(sub_ids: list[str]) -> list[dict]:
+    """Providers from data/providers.json with no subscription in the cockpit yet."""
+    try:
+        import lib_secrets
+        provs = lib_secrets.providers()
+    except Exception:  # noqa: BLE001 - the cockpit must still render without this list
+        return []
+    out = []
+    for p in provs:
+        pid = str(p.get("id", ""))
+        if any(sid == pid or sid.startswith(pid + "-") for sid in sub_ids):
+            continue
+        out.append({"id": pid, "label": p.get("label", pid), "quota": p.get("quota", "")})
+    return out
+
+
 def build(repo: Path | None, now: datetime | None = None,
           stale_after_s: int = lp.DEFAULT_STALE_AFTER_S) -> dict:
     now = now or datetime.now(timezone.utc)
@@ -210,6 +226,7 @@ def build(repo: Path | None, now: datetime | None = None,
     return {
         "ok": True, "now": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "subscriptions": evaluated,
+        "unmetered": unmetered_providers([s["id"] for s in subs]),
         "sources": [{k: file_src.get(k) for k in ("name", "path", "example", "stale", "stale_reason",
                                                     "errors", "owner_path")}] +
                    [{"name": s["source"], "subscription": s["id"]} for s in real],

@@ -31,6 +31,8 @@ cat > "$TMP/providers.json" <<JSON
 {"providers": [
   {"id": "fakecli", "label": "Fake CLI", "env": "FAKE_KEY", "test_cmd": ["$TMP/fake-cli"]},
   {"id": "nokey", "label": "Login only", "kind": "login"},
+  {"id": "loginok", "label": "Logged CLI", "kind": "login", "login_cmd": ["true"], "quota": "no quota command"},
+  {"id": "loginno", "label": "Missing login", "env": "MISSING_KEY", "login_cmd": ["false"]},
   {"id": "http", "label": "HTTP", "env": "HTTP_KEY", "test_url": "http://not-https.example"}
 ]}
 JSON
@@ -72,6 +74,9 @@ check "login-only provider takes no key"    'keys -H "X-CSRF-Token: $CSRF" -d "{
 check "remove the key"                      'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"delete\",\"provider\":\"fakecli\"}" | grep -q "\"configured\": false" && ! grep -q FAKE_KEY "$TMP/home/.config/llms-surf/secrets.env"'
 check "audit has no key value"              '[ -s "$TMP/work/.dispatch/logs/keys-audit.jsonl" ] && ! grep -q "$SECRET_VALUE" "$TMP/work/.dispatch/logs/keys-audit.jsonl"'
 check "server log has no key value"         '! grep -q "$SECRET_VALUE" "$TMP/server.log"'
+check "CLI login found without a key"      'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"test\",\"provider\":\"loginok\"}" | grep -q "login_ok"'
+check "missing CLI login reported"          'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"test\",\"provider\":\"loginno\"}" | grep -q "login_missing"'
+check "cockpit lists providers with no quota reading" 'curl -s "${AUTH[@]}" "$B/api/gui/subscriptions" | python3 -c "import json,sys; d=json.load(sys.stdin); print([p[\"quota\"] for p in d[\"unmetered\"] if p[\"id\"]==\"loginok\"])" | grep -q "no quota command"'
 check "keys page and menu"                  'curl -s "${AUTH[@]}" "$B/keys.html" | grep -q "autocomplete=\"new-password\"" && curl -s "${AUTH[@]}" "$B/gui.js" | grep -q "keys.html"'
 
 echo

@@ -4,39 +4,49 @@
       "id": "antigravity",
       "label": "Antigravity (agy)",
       "kind": "login",
-      "note": "Usa o login Google do próprio agy; não precisa de chave aqui.",
-      "test_cmd": ["agy", "usage", "--json"]
+      "note": "Já logado no agy do Beelink. Não precisa de chave.",
+      "login_cmd": ["agy", "usage", "--json"],
+      "quota": "Cota real: lida do _cota.json da ponte."
     },
     {
       "id": "deepseek",
-      "label": "DeepSeek",
+      "label": "DeepSeek (Harness)",
       "env": "DEEPSEEK_API_KEY",
       "kind": "api_key",
-      "test_url": "https://api.deepseek.com/models"
+      "note": "O dsh do Beelink já tem a própria chave. Colar aqui é opcional: só serve para o painel consultar a API direto.",
+      "login_cmd": ["sh", "-c", "test -s \"$HOME/.dsh/.credentials.yaml\""],
+      "test_url": "https://api.deepseek.com/models",
+      "quota": "O dsh não mostra cota. É saldo pré-pago, sem janela de reset."
     },
     {
       "id": "glm",
-      "label": "GLM (Z.ai)",
+      "label": "GLM (Z.ai Coding Plan)",
       "env": "ZAI_API_KEY",
       "kind": "api_key",
-      "note": "Endereço de teste a confirmar no Beelink.",
-      "test_url": "https://api.z.ai/api/paas/v4/models"
+      "note": "Já logado no Z Code e no opencode (zhipuai-coding-plan). Colar aqui é opcional.",
+      "login_cmd": ["sh", "-c", "grep -q '\"zhipuai-coding-plan\"' \"$HOME/.local/share/opencode/auth.json\""],
+      "test_url": "https://api.z.ai/api/paas/v4/models",
+      "quota": "Nenhum comando mostra a cota do plano ainda."
     },
     {
       "id": "cursor",
       "label": "Cursor",
       "env": "CURSOR_API_KEY",
       "kind": "api_key",
-      "note": "Testa rodando o cursor-agent com a chave; comando a confirmar no Beelink.",
-      "test_cmd": ["cursor-agent", "status"]
+      "note": "O cursor-agent do Beelink já está logado (plano Pro). Colar aqui é opcional.",
+      "login_cmd": ["cursor-agent", "status"],
+      "test_cmd": ["cursor-agent", "status"],
+      "quota": "O cursor-agent não mostra cota, só o plano."
     },
     {
       "id": "opencode-go",
       "label": "OpenCode Go",
       "env": "OPENCODE_GO_API_KEY",
       "kind": "api_key",
-      "note": "Endereço de teste a confirmar no Beelink.",
-      "test_url": "https://opencode.ai/zen/v1/models"
+      "note": "O opencode do Beelink já tem o login do Go. Colar aqui é opcional.",
+      "login_cmd": ["sh", "-c", "grep -q '\"opencode-go\"' \"$HOME/.local/share/opencode/auth.json\""],
+      "test_url": "https://opencode.ai/zen/v1/models",
+      "quota": "O opencode stats mostra gasto local, não a cota do plano."
     }
   ]
 }
