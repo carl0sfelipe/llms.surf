@@ -245,8 +245,10 @@ source "$1"
 # silence.
 ORACFIT_RATE_LIMIT_MAX_S=2
 # One dispatch happened, so the next wait has something to measure against.
-oracfit_rate_limit_record_call "model:fixture-model"
+# The clock starts before the call is stamped: the gate waits 2s since that stamp, so time spent
+# between the stamp and the gate (a slow runner) is part of the 2s, not extra.
 start=$(date +%s%3N)
+oracfit_rate_limit_record_call "model:fixture-model"
 oracfit_rate_limit_gate 999 "clamped wait" "" "model:fixture-model"
 rc=$?
 echo "CLAMPED=$(( $(date +%s%3N) - start ))"
