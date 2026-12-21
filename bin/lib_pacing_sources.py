@@ -183,6 +183,135 @@ def agy_subscriptions(repo: Path | None, overrides: dict[str, dict], now: dateti
     return out
 
 
+# ── Codex (OpenAI) ──────────────────────────────────────────────────────────
+# The Codex CLI writes every session to ~/.codex/sessions/YYYY/MM/DD/*.jsonl.
+# Its token_count events carry the plan's rate limits as the backend reports
+# them: {"primary"|"secondary": {"used_percent", "window_minutes", "resets_at"}}
+# (codex-rs/protocol RateLimitSnapshot). That is a real reading, but it only
+# moves while Codex runs, so an idle Codex shows its last known state.
+CODEX_SCAN_FILES = 60
+CODEX_SCAN_DAYS = 8
+CODEX_STALE_AFTER_S = 6 * 3600
+_codex_cache: dict[str, tuple[float, list]] = {}
+
+
+def codex_home() -> Path:
+    return Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
+
+
+def _codex_window(raw, t: datetime) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    used = raw.get("used_percent")
+    if not isinstance(used, (int, float)) or isinstance(used, bool):
+        return None
+    reset = raw.get("resets_at")
+    if isinstance(reset, (int, float)) and not isinstance(reset, bool):
+        reset_at = datetime.fromtimestamp(reset, timezone.utc)
+    elif isinstance(raw.get("resets_in_seconds"), (int, float)):  # older CLIs
+        reset_at = t + timedelta(seconds=raw["resets_in_seconds"])
+    else:
+        reset_at = lp.parse_time(reset) if isinstance(reset, str) else None
+    if reset_at is None:
+        return None
+    return {"used": float(used), "minutes": raw.get("window_minutes"), "reset_at": reset_at}
+
+
+def codex_readings(home: Path, now: datetime) -> list[dict]:
+    """Rate-limit readings from the newest Codex session files, oldest first."""
+    root = home / "sessions"
+    if not root.is_dir():
+        return []
+    cutoff = now.timestamp() - CODEX_SCAN_DAYS * 86400
+    files = []
+    for f in root.rglob("*.jsonl"):
+        try:
+            m = f.stat().st_mtime
+        except OSError:
+            continue
+        if m >= cutoff:
+            files.append((m, f))
+    files.sort(reverse=True)
+    files = files[:CODEX_SCAN_FILES]
+    key = "|".join(f"{f}:{m}" for m, f in files)
+    if key in _codex_cache:
+        return _codex_cache[key][1]
+    out = []
+    for _m, f in files:
+        try:
+            lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            if '"rate_limits"' not in line:
+                continue
+            try:
+                doc = json.loads(line)
+            except ValueError:
+                continue
+            payload = doc.get("payload") if isinstance(doc.get("payload"), dict) else doc
+            rl = payload.get("rate_limits") if isinstance(payload, dict) else None
+            t = lp.parse_time(doc.get("timestamp"))
+            if not isinstance(rl, dict) or t is None:
+                continue
+            if rl.get("limit_id") not in (None, "codex"):
+                continue  # a per-model alias, not the plan's own limit
+            out.append({"t": t, "primary": _codex_window(rl.get("primary"), t),
+                        "secondary": _codex_window(rl.get("secondary"), t)})
+    out.sort(key=lambda r: r["t"])
+    _codex_cache.clear()
+    _codex_cache[key] = (now.timestamp(), out)
+    return out
+
+
+def _codex_rate(readings: list[dict], slot: str, lookback_h: float) -> float | None:
+    last = readings[-1]
+    cur = last[slot]
+    for r in readings:
+        w = r[slot]
+        if w is None or (last["t"] - r["t"]).total_seconds() > lookback_h * 3600:
+            continue
+        if abs((w["reset_at"] - cur["reset_at"]).total_seconds()) > 300:
+            continue  # another cycle
+        hours = (last["t"] - r["t"]).total_seconds() / 3600
+        if hours < 5 / 60:
+            return None
+        return max(0.0, (cur["used"] - w["used"]) / hours)
+    return None
+
+
+def codex_subscriptions(overrides: dict[str, dict], now: datetime) -> list[dict]:
+    readings = codex_readings(codex_home(), now)
+    if not readings:
+        return []
+    last = readings[-1]
+    windows = []
+    for slot in ("primary", "secondary"):
+        w = last[slot]
+        if w is None:
+            continue
+        minutes = w["minutes"]
+        short = (slot == "primary") if not isinstance(minutes, int) else minutes <= 6 * 60
+        wid, label, lookback, rate_key = (("short_5h", "Janela 5h", 1.0, "burn_rate_1h") if short  # english-ok: UI label
+                                          else ("weekly", "Semanal", 24.0, "burn_rate_24h"))  # english-ok: UI label
+        rate = _codex_rate(readings, slot, lookback)
+        win = {"window_id": wid, "label": label, "limit": 100, "used": round(min(w["used"], 100.0), 2),
+               "reset_at": w["reset_at"].strftime("%Y-%m-%dT%H:%M:%SZ"), "rate_estimated": True}
+        if rate is not None:
+            win[rate_key] = round(rate * (24 if rate_key == "burn_rate_24h" else 1), 4)
+        windows.append(win)
+    if not windows:
+        return []
+    sub = {"id": "codex", "label": "Codex (OpenAI)", "provider": "openai", "tier": "TIER_2_WORK",
+           "policy": "PACE_TO_RESET", "unit": "pct", "reserve_pct": 0.05, "agent_cutoff_pct": 0.95,
+           "windows": windows, "source": "codex-sessions",
+           "updated_at": last["t"].strftime("%Y-%m-%dT%H:%M:%SZ")}
+    for k in OVERRIDABLE:
+        if k in overrides.get("codex", {}):
+            sub[k] = overrides["codex"][k]
+    return [sub]
+
+
 def unmetered_providers(sub_ids: list[str]) -> list[dict]:
     """Providers from data/providers.json with no subscription in the cockpit yet."""
     try:
@@ -204,8 +333,9 @@ def build(repo: Path | None, now: datetime | None = None,
     now = now or datetime.now(timezone.utc)
     file_src = read_file_source(now)
     file_subs = file_src["subscriptions"]
-    overrides = {s["id"]: s for s in file_subs if str(s.get("id", "")).startswith("antigravity-")}
-    real = agy_subscriptions(repo, overrides, now)
+    overrides = {s["id"]: s for s in file_subs
+                 if str(s.get("id", "")).startswith("antigravity-") or s.get("id") == "codex"}
+    real = agy_subscriptions(repo, overrides, now) + codex_subscriptions(overrides, now)
     real_ids = {s["id"] for s in real}
     subs = real + [s for s in file_subs if s["id"] not in real_ids]
     evaluated = lp.evaluate(subs, now)
@@ -216,8 +346,14 @@ def build(repo: Path | None, now: datetime | None = None,
             ev["updated_at"] = raw.get("updated_at")
             ev["stale"] = age is None or age > stale_after_s
             ev["stale_reason"] = None if not ev["stale"] else (
-                "no update time in _cota.json" if age is None else
-                f"last quota reading {int(age // 60)} min ago")
+                "sem hora de atualização no _cota.json" if age is None else  # english-ok: UI text
+                f"última leitura da cota há {int(age // 60)} min")  # english-ok: UI text
+        elif raw.get("source") == "codex-sessions":
+            age = (now - upd).total_seconds() if upd else None
+            ev["updated_at"] = raw.get("updated_at")
+            ev["stale"] = age is None or age > CODEX_STALE_AFTER_S
+            ev["stale_reason"] = None if not ev["stale"] else (
+                f"última leitura do Codex há {int((age or 0) // 3600)} h (só muda quando o Codex roda)")  # english-ok: UI text
         else:
             ev["stale"] = bool(file_src.get("stale"))
             ev["stale_reason"] = file_src.get("stale_reason")

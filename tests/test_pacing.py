@@ -248,8 +248,54 @@ class AntigravitySource(unittest.TestCase):
         d = ps.build(self.repo, now=NOW)
         ag = [s for s in d["subscriptions"] if s["id"] == "antigravity-beelink"][0]
         self.assertTrue(ag["stale"])
-        self.assertIn("min ago", ag["stale_reason"])
+        self.assertIn("60 min", ag["stale_reason"])
         self.assertEqual(ag["zone"], "unknown")
+
+
+class CodexSource(unittest.TestCase):
+    """Rate limits read from the Codex CLI's own session files."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name)
+        os.environ["CODEX_HOME"] = str(self.home)
+        ps._codex_cache.clear()
+
+    def tearDown(self):
+        os.environ.pop("CODEX_HOME", None)
+        self.tmp.cleanup()
+
+    def _write(self, lines):
+        d = self.home / "sessions" / "2026" / "12" / "21"
+        d.mkdir(parents=True, exist_ok=True)
+        with open(d / "rollout-test.jsonl", "w", encoding="utf-8") as fh:
+            fh.write('{"timestamp": "2026-12-21T10:00:00Z", "type": "session_meta", "payload": {}}\n')
+            for t, p_used, s_used, limit_id in lines:
+                rl = {"limit_id": limit_id,
+                      "primary": {"used_percent": p_used, "window_minutes": 300, "resets_at": 1766340000},
+                      "secondary": {"used_percent": s_used, "window_minutes": 10080, "resets_at": 1766700000}}
+                fh.write(json.dumps({"timestamp": t, "type": "event_msg",
+                                     "payload": {"type": "token_count", "info": None, "rate_limits": rl}}) + "\n")
+
+    def test_no_sessions_means_no_card(self):
+        self.assertEqual(ps.codex_subscriptions({}, datetime(2026, 12, 21, 12, tzinfo=timezone.utc)), [])
+
+    def test_windows_and_rates(self):
+        self._write([("2026-12-21T11:00:00Z", 10.0, 5.0, "codex"),
+                     ("2026-12-21T11:30:00Z", 90.0, 50.0, "gpt-other"),  # another limit: ignored
+                     ("2026-12-21T12:00:00Z", 20.0, 6.0, "codex")])
+        now = datetime(2026, 12, 21, 12, 5, tzinfo=timezone.utc)
+        subs = ps.codex_subscriptions({}, now)
+        self.assertEqual(len(subs), 1)
+        w = {x["window_id"]: x for x in subs[0]["windows"]}
+        self.assertEqual(w["short_5h"]["used"], 20.0)
+        self.assertAlmostEqual(w["short_5h"]["burn_rate_1h"], 10.0, places=3)
+        self.assertAlmostEqual(w["weekly"]["burn_rate_24h"], 24.0, places=3)
+        self.assertEqual(w["short_5h"]["reset_at"],
+                         datetime.fromtimestamp(1766340000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        self.assertTrue(w["weekly"]["rate_estimated"])
+        self.assertNotIn("codex", [p["id"] for p in ps.unmetered_providers(["codex"])])
 
 
 if __name__ == "__main__":

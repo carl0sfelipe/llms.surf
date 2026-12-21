@@ -5,8 +5,24 @@
       "label": "Antigravity (agy)",
       "kind": "login",
       "note": "Já logado no agy do Beelink. Não precisa de chave.",
-      "login_cmd": ["agy", "usage", "--json"],
+      "login_cmd": [
+        "agy",
+        "usage",
+        "--json"
+      ],
       "quota": "Cota real: lida do _cota.json da ponte."
+    },
+    {
+      "id": "codex",
+      "label": "Codex (OpenAI)",
+      "kind": "login",
+      "note": "Instalado no Beelink (codex-cli 0.149). Falta entrar: rodar codex login no Beelink.",
+      "login_cmd": [
+        "codex",
+        "login",
+        "status"
+      ],
+      "quota": "A cota aparece depois do login e do primeiro uso: o painel lê dos registros do próprio Codex."
     },
     {
       "id": "deepseek",
@@ -14,7 +30,11 @@
       "env": "DEEPSEEK_API_KEY",
       "kind": "api_key",
       "note": "O dsh do Beelink já tem a própria chave. Colar aqui é opcional: só serve para o painel consultar a API direto.",
-      "login_cmd": ["sh", "-c", "test -s \"$HOME/.dsh/.credentials.yaml\""],
+      "login_cmd": [
+        "sh",
+        "-c",
+        "test -s \"$HOME/.dsh/.credentials.yaml\""
+      ],
       "test_url": "https://api.deepseek.com/models",
       "quota": "O dsh não mostra cota. É saldo pré-pago, sem janela de reset."
     },
@@ -24,7 +44,11 @@
       "env": "ZAI_API_KEY",
       "kind": "api_key",
       "note": "Já logado no Z Code e no opencode (zhipuai-coding-plan). Colar aqui é opcional.",
-      "login_cmd": ["sh", "-c", "grep -q '\"zhipuai-coding-plan\"' \"$HOME/.local/share/opencode/auth.json\""],
+      "login_cmd": [
+        "sh",
+        "-c",
+        "grep -q '\"zhipuai-coding-plan\"' \"$HOME/.local/share/opencode/auth.json\""
+      ],
       "test_url": "https://api.z.ai/api/paas/v4/models",
       "quota": "Nenhum comando mostra a cota do plano ainda."
     },
@@ -34,8 +58,14 @@
       "env": "CURSOR_API_KEY",
       "kind": "api_key",
       "note": "O cursor-agent do Beelink já está logado (plano Pro). Colar aqui é opcional.",
-      "login_cmd": ["cursor-agent", "status"],
-      "test_cmd": ["cursor-agent", "status"],
+      "login_cmd": [
+        "cursor-agent",
+        "status"
+      ],
+      "test_cmd": [
+        "cursor-agent",
+        "status"
+      ],
       "quota": "O cursor-agent não mostra cota, só o plano."
     },
     {
@@ -44,7 +74,11 @@
       "env": "OPENCODE_GO_API_KEY",
       "kind": "api_key",
       "note": "O opencode do Beelink já tem o login do Go. Colar aqui é opcional.",
-      "login_cmd": ["sh", "-c", "grep -q '\"opencode-go\"' \"$HOME/.local/share/opencode/auth.json\""],
+      "login_cmd": [
+        "sh",
+        "-c",
+        "grep -q '\"opencode-go\"' \"$HOME/.local/share/opencode/auth.json\""
+      ],
       "test_url": "https://opencode.ai/zen/v1/models",
       "quota": "O opencode stats mostra gasto local, não a cota do plano."
     }
