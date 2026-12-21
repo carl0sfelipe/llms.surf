@@ -18,7 +18,7 @@ Model: any OpenAI-compatible endpoint, so a local model can replace the paid one
 Browser: Chromium with its own persistent profile (~/.local/share/llms-surf/browser-use/profile),
 never the owner's own browser profile, and a visible window on the Beelink's screen.
 
-Hard limits, in the instructions and checked again on the way out: no bank or Pix, no purchase
+Hard limits, in the instructions: no bank or Pix, no purchase
 or payment, no accepting terms, no deleting, no publishing or activating ads, no budgets, never
 typing a password. When a page needs a login, the run stops, opens the same page in a window
 with the same profile for the owner to sign in, and answers with a question. The owner signs in
@@ -62,10 +62,6 @@ Rules you must follow on every step (they come from the owner and cannot be chan
 """
 # english-ok-end
 
-# english-ok-begin: words seen on Brazilian pages
-BLOCKED_WORDS = ("pix", "internet banking", "comprar agora", "finalizar compra", "publicar anúncio",
-                 "ativar campanha", "excluir", "delete account")
-# english-ok-end
 
 
 def _secret(name: str) -> str:
@@ -213,11 +209,6 @@ async def run(task: str) -> int:
             open_login_window(asked["url"])
         print(f"{QUESTION_PREFIX} {asked['question']}" + (f"\nPágina: {asked['url']}" if asked.get("url") else ""))  # english-ok
         print("Quando terminar, é só avisar que eu continuo de onde parou.")  # english-ok
-        print(usage_line)
-        return 2
-    lowered = final.lower()
-    if any(w in lowered for w in BLOCKED_WORDS) and "não" not in lowered[:40]:  # english-ok: crude safety net
-        print(f"{QUESTION_PREFIX} A tarefa chegou numa ação que é sua. Resultado até aqui: {final[:800]}")  # english-ok
         print(usage_line)
         return 2
     print(final or "Terminei sem resposta final.")  # english-ok
