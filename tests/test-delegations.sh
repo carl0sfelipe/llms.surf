@@ -159,7 +159,7 @@ python3 "$ROOT/bin/oracfit-panel-server.py" --panel-dir "$ROOT/panel" --logs-dir
 SERVER_PID=$!
 for _ in $(seq 1 50); do curl -s -o /dev/null "$BASE/login" && break; sleep 0.1; done
 check "session survives a server restart"            '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Cookie: oracfit_auth=$COOKIE" "$BASE/delegations.html")" = 200 ]'
-check "home links to Delegations"            'curl -s "${AUTH[@]}" "$BASE/home.html" | grep -q "href=\"delegations.html\">Open Delegations"'
+check "home links to Delegations"            'curl -s "${AUTH[@]}" "$BASE/home.html" | grep -q "href=\"delegations.html\">Abrir Delegações"'  # english-ok: pt-BR UI label
 check "list needs the token"            '[ "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/gui/delegations")" = 401 ]'
 LIST=$(curl -s "${AUTH[@]}" "$BASE/api/gui/delegations")
 check "list has the agy items"          'echo "$LIST" | grep -q "agy:omarchy:001-disk" && echo "$LIST" | grep -q "agy:beelink:009-hosting"'
@@ -220,8 +220,80 @@ check "health marks 200 and 303 online, 502 offline" 'echo "$HEALTH_OUT" | pytho
 check "health probes omarchy and caches result"     'echo "$HEALTH_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"omarchy\"] and d[\"cached2\"]"'
 check "health handles missing and present 4090 report" 'echo "$HEALTH_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert (not d[\"gpu_absent\"]) and d[\"gpu_present\"] and d[\"gpu_has_text\"]"'
 check "mobile menu drawer present in gui.js"       'curl -s "${AUTH[@]}" "$BASE/gui.js" | grep -q "menu-toggle" && curl -s "${AUTH[@]}" "$BASE/gui.js" | grep -q "nav-backdrop"'
-check "new home has machine cards, infra and task sheet" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); echo "$H" | grep -q "machines-section" && echo "$H" | grep -q "infra-panel" && echo "$H" | grep -q "task-sheet-backdrop"'
-check "page is served"                  'curl -s "${AUTH[@]}" "$BASE/delegations.html" | grep -q "Delegations"'
+check "new home has machine cards, infra and task sheet" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "machines-section" <<<"$H" && grep -q "infra-panel" <<<"$H" && grep -q "task-sheet-backdrop" <<<"$H"'
+check "page is served"                  'curl -s "${AUTH[@]}" "$BASE/delegations.html" | grep -q "Delegações"'  # english-ok: pt-BR UI label
+# english-ok-begin: asserting literal pt-BR UI strings in panel pages
+check "home uses pt-BR labels"          'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "Precisa de você" <<<"$H" && grep -q "Mostrar mais" <<<"$H" && grep -q "<h4>Pedido</h4>" <<<"$H" && grep -q "<h4>Progresso" <<<"$H" && grep -q "Resposta" <<<"$H" && grep -q "rodando" <<<"$H" && grep -q "na fila" <<<"$H" && grep -q "falhou" <<<"$H" && grep -q "concluída" <<<"$H"'
+check "delegations uses pt-BR labels"   'D=$(curl -s "${AUTH[@]}" "$BASE/delegations.html"); grep -q "todas" <<<"$D" && grep -q "rodando" <<<"$D" && grep -q "na fila" <<<"$D" && grep -q "falhou" <<<"$D" && grep -q "concluídas" <<<"$D" && grep -q "sem dados desta fonte ainda" <<<"$D"'
+check "delegations fixes plural and hides absent sources" 'D=$(curl -s "${AUTH[@]}" "$BASE/delegations.html"); grep -q "pluralPt(" <<<"$D" && ! grep -q "} steps" <<<"$D" && grep -q "id=\"absent-sources\"" <<<"$D" && ! grep -q "badge-warning.*absent" <<<"$D"'
+check "compact counts precede task list on mobile" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "mc-counts-line" <<<"$H" && curl -s "${AUTH[@]}" "$BASE/delegations.html" | grep -q "mc-counts-line"'
+# english-ok-end
+if [ -x /usr/bin/chromium ] && [ -d /home/beelink/.hermes/hermes-agent/node_modules/playwright ]; then
+  # Separate server with no store/events files so missing sources are exercised end-to-end.
+  UI_LOGS="$TMP/ui-empty-logs"; mkdir -p "$UI_LOGS"
+  UI_Q="$TMP/ui-queue"; mkdir -p "$UI_Q/tarefas" "$UI_Q/respostas"  # english-ok: queue dir names
+  printf 'pasta: /home/carlos/very/deep/project/path/exceeding/mobile/viewport/sub\n# Single step task\n' > "$UI_Q/tarefas/001-one-step.md"  # english-ok: queue header
+  printf '# Two step task\n' > "$UI_Q/tarefas/002-two-steps.md"  # english-ok: queue dir name
+  printf '{"status":"SUCCESS","response":"ok"}\n' > "$UI_Q/respostas/002-two-steps.json"  # english-ok: queue dir name
+  UI_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+  python3 "$ROOT/bin/oracfit-panel-server.py" --panel-dir "$ROOT/panel" --logs-dir "$UI_LOGS" \
+    --port "$UI_PORT" --bind 127.0.0.1 --auth-token "$TOKEN" --agy-queue "$UI_Q" >>"$TMP/ui-server.log" 2>&1 &
+  UI_PID=$!
+  for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$UI_PORT/login" && break; sleep 0.1; done
+  UI_OUT=$(TOKEN="$TOKEN" UI_PORT="$UI_PORT" node -e '
+const { chromium } = require("/home/beelink/.hermes/hermes-agent/node_modules/playwright");
+(async () => {
+  const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
+  const base = "http://127.0.0.1:" + process.env.UI_PORT;
+  const results = {};
+  for (const vp of [{ width: 360, height: 800 }, { width: 400, height: 800 }]) {
+    const ctx = await browser.newContext({ viewport: vp, extraHTTPHeaders: { Authorization: "Bearer " + process.env.TOKEN } });
+    const page = await ctx.newPage();
+    for (const pg of ["/home.html", "/delegations.html"]) {
+      await page.goto(base + pg, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(pg === "/home.html" ? ".mc-machine" : ".dl-title-line", { timeout: 8000 });
+      await page.waitForTimeout(300);
+      const r = await page.evaluate(() => {
+        const vw = window.innerWidth;
+        const docSw = document.documentElement.scrollWidth;
+        let clipped = 0;
+        for (const el of document.querySelectorAll("body *")) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          const st = getComputedStyle(el);
+          if (st.display === "none" || st.visibility === "hidden") continue;
+          if (rect.right > vw + 1) clipped++;
+        }
+        const txt = document.body.innerText;
+        const absentEl = document.getElementById("absent-sources");
+        return {
+          overflow: docSw > vw,
+          clipped,
+          hasOneStep: /\b1 passo\b/.test(txt), // english-ok: pt-BR UI assertion
+          hasTwoSteps: /\b2 passos\b/.test(txt), // english-ok: pt-BR UI assertion
+          hasWrongPlural: /\b1 steps\b/i.test(txt),
+          hasShortFolder: txt.includes("sub"),
+          hasFullFolderVisible: txt.includes("/home/carlos/very/deep/project/path/exceeding/mobile/viewport/sub"),
+          hasCutDate: /\b\d{2}:\s*$/.test(txt),
+          hasCompleteDate: /\d{2}\/\d{2} \d{2}:\d{2}/.test(txt),
+          absentCollapsed: absentEl ? !absentEl.open : null,
+          absentBadBadge: absentEl ? Boolean(absentEl.querySelector(".badge-warning, .badge-critical")) : false,
+        };
+      });
+      results[vp.width + pg] = r;
+    }
+    await ctx.close();
+  }
+  await browser.close();
+  console.log(JSON.stringify(results));
+})();
+')
+  kill "$UI_PID" 2>/dev/null; wait "$UI_PID" 2>/dev/null
+  check "no horizontal overflow or clipping at 360/400px" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert all((not v[\"overflow\"]) and v[\"clipped\"]==0 for v in d.values()), d"'
+  check "rendered plural is 1 passo / 2 passos, never 1 steps" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/delegations.html\"]; assert v[\"hasOneStep\"] and v[\"hasTwoSteps\"] and not v[\"hasWrongPlural\"], v"'  # english-ok: pt-BR test description
+  check "rendered absent sources stay collapsed without warning/red" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/delegations.html\"]; assert v[\"absentCollapsed\"] is True and not v[\"absentBadBadge\"], v"'
+  check "rendered long paths shorten and dates stay complete" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/delegations.html\"]; assert v[\"hasShortFolder\"] and not v[\"hasFullFolderVisible\"] and v[\"hasCompleteDate\"] and not v[\"hasCutDate\"], v"'
+fi
 check "mcp without token is refused"    '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/mcp" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")" = 401 ]'
 check "mcp with a wrong path token"     '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/mcp/wrong-token-1234567" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")" = 401 ]'
 MCP="$BASE/mcp/$TOKEN"
