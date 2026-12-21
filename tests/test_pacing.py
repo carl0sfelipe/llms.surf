@@ -298,5 +298,54 @@ class CodexSource(unittest.TestCase):
         self.assertNotIn("codex", [p["id"] for p in ps.unmetered_providers(["codex"])])
 
 
+class DeepSeekBalance(unittest.TestCase):
+    """The prepaid balance card reads DeepSeek's /user/balance with the panel's key."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.secrets = Path(self.tmp.name) / "secrets.env"
+        os.environ["ORACFIT_SECRETS_FILE"] = str(self.secrets)
+        ps._balance_cache.clear()
+
+    def tearDown(self):
+        os.environ.pop("ORACFIT_SECRETS_FILE", None)
+        self.tmp.cleanup()
+
+    def test_no_key_no_card(self):
+        self.assertEqual(ps.balances(NOW), [])
+
+    def test_balance_read_and_key_sent_only_as_header(self):
+        import io
+        import urllib.request
+        self.secrets.write_text("DEEPSEEK_API_KEY=sk-test-123456789012\n", encoding="utf-8")
+        seen = {}
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake(req, timeout=0):
+            seen["url"] = req.full_url
+            seen["auth"] = req.get_header("Authorization")
+            return Resp(json.dumps({"is_available": True, "balance_infos": [
+                {"currency": "USD", "total_balance": "10.00", "granted_balance": "0.00",
+                 "topped_up_balance": "10.00"}]}).encode())
+
+        orig = urllib.request.urlopen
+        urllib.request.urlopen = fake
+        try:
+            b = ps.balances(NOW)[0]
+        finally:
+            urllib.request.urlopen = orig
+        self.assertEqual(seen["url"], "https://api.deepseek.com/user/balance")
+        self.assertEqual(seen["auth"], "Bearer sk-test-123456789012")
+        self.assertEqual((b["ok"], b["total"], b["currency"], b["available"]), (True, "10.00", "USD", True))
+        self.assertNotIn("sk-test", json.dumps(b))
+        self.assertNotIn("deepseek", [p["id"] for p in ps.unmetered_providers([], ("deepseek",))])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

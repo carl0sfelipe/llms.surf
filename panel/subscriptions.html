@@ -46,6 +46,8 @@
   .ck-unmetered { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
   .ck-um { border: 1px solid var(--border, #333); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
   .ck-um span { color: var(--text-secondary, #999); font-size: .85rem; }
+  .ck-um .ck-money { font-size: 1.6rem; font-weight: 700; color: var(--fg-primary, #E8F0FE); }
+  .ck-um .ck-nogauge { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-tertiary, #4A6080); }
 </style>
 </head>
 <body class="gui" data-page="subscriptions">
@@ -81,12 +83,25 @@
     document.getElementById("subs").innerHTML = subs.length
       ? subs.map(Cockpit.subscriptionHtml).join("")
       : '<div class="empty-note">Nenhuma assinatura ainda.</div>';
-    const un = d.unmetered || [];
-    document.getElementById("unmetered").innerHTML = un.length
-      ? '<h2 class="ck-sub">Sem leitura de cota ainda</h2><div class="ck-unmetered">' +
-        un.map((p) => `<div class="ck-um"><b>${esc(p.label)}</b><span>${esc(p.quota || "")}</span></div>`).join("") +
-        '</div><p class="page-sub">Se souber o limite e o reset de um plano, ponha no arquivo de assinaturas e ele ganha medidor (marcado como estimado).</p>'
+    const bal = d.balances || [];
+    const money = (v, cur) => {
+      const n = Number(v);
+      if (v == null || isNaN(n)) return "—";
+      return (cur === "USD" ? "US$ " : cur === "CNY" ? "¥ " : (cur ? cur + " " : "")) + n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    };
+    const balHtml = bal.length
+      ? '<h2 class="ck-sub">Saldo pré-pago</h2><div class="ck-unmetered">' + bal.map((b) => b.ok
+          ? `<div class="ck-um ck-bal"><b>${esc(b.label)}</b><span class="ck-money">${esc(money(b.total, b.currency))}</span>` +
+            `<span>${b.available ? "Disponível para uso" : "Sem saldo disponível"} · lido ${esc(fmtTs(b.checked_at))}</span></div>`
+          : `<div class="ck-um"><b>${esc(b.label)}</b><span>Não consegui ler o saldo (${esc(b.error || "erro")}).</span></div>`).join("") + "</div>"
       : "";
+    const un = d.unmetered || [];
+    const unHtml = un.length
+      ? '<h2 class="ck-sub">Sem medidor</h2><div class="ck-unmetered">' +
+        un.map((p) => `<div class="ck-um"><b>${esc(p.label)}</b><span class="ck-nogauge">sem medidor</span><span>${esc(p.quota || "")}</span></div>`).join("") +
+        '</div><p class="page-sub">Sem medidor quer dizer que o plano não informa quanto sobra. Não é cota vazia. Se souber o limite e quando renova, ponha em Planos e chaves.</p>'
+      : "";
+    document.getElementById("unmetered").innerHTML = balHtml + unHtml;
     const file = (d.sources || [])[0] || {};
     const banner = [];
     if (file.example) {

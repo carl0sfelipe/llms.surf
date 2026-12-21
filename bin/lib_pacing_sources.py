@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -312,7 +313,51 @@ def codex_subscriptions(overrides: dict[str, dict], now: datetime) -> list[dict]
     return [sub]
 
 
-def unmetered_providers(sub_ids: list[str]) -> list[dict]:
+# ── prepaid balances (no reset window, so no pace gauge) ────────────────────
+# DeepSeek's API reports the account balance at /user/balance. The key comes from the panel's
+# secrets file and is sent only to DeepSeek's own HTTPS address; only the amounts are kept.
+BALANCE_CACHE_S = 300
+_balance_cache: dict[str, tuple[float, dict]] = {}
+
+
+def _deepseek_balance(now: datetime) -> dict | None:
+    try:
+        import lib_secrets
+        key = lib_secrets._read(lib_secrets.secrets_path()).get("DEEPSEEK_API_KEY", "")
+    except Exception:  # noqa: BLE001 - no secrets module or file: no balance card
+        return None
+    if not key:
+        return None
+    hit = _balance_cache.get("deepseek")
+    if hit and time.monotonic() - hit[0] < BALANCE_CACHE_S:
+        return hit[1]
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request("https://api.deepseek.com/user/balance",
+                                 headers={"Authorization": f"Bearer {key}", "Accept": "application/json",
+                                          "User-Agent": "llms-surf-panel"})
+    out = {"id": "deepseek", "label": "DeepSeek API", "checked_at": now.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            doc = json.loads(resp.read().decode("utf-8"))
+        infos = doc.get("balance_infos") or []
+        info = next((i for i in infos if i.get("currency") == "USD"), infos[0] if infos else {})
+        out.update({"ok": True, "available": bool(doc.get("is_available")),
+                    "currency": info.get("currency"), "total": info.get("total_balance"),
+                    "topped_up": info.get("topped_up_balance"), "granted": info.get("granted_balance")})
+    except urllib.error.HTTPError as exc:
+        out.update({"ok": False, "error": f"HTTP {exc.code}"})
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        out.update({"ok": False, "error": type(exc).__name__})
+    _balance_cache["deepseek"] = (time.monotonic(), out)
+    return out
+
+
+def balances(now: datetime) -> list[dict]:
+    return [b for b in (_deepseek_balance(now),) if b]
+
+
+def unmetered_providers(sub_ids: list[str], skip: tuple[str, ...] = ()) -> list[dict]:
     """Providers from data/providers.json with no subscription in the cockpit yet."""
     try:
         import lib_secrets
@@ -322,7 +367,7 @@ def unmetered_providers(sub_ids: list[str]) -> list[dict]:
     out = []
     for p in provs:
         pid = str(p.get("id", ""))
-        if any(sid == pid or sid.startswith(pid + "-") for sid in sub_ids):
+        if pid in skip or any(sid == pid or sid.startswith(pid + "-") for sid in sub_ids):
             continue
         quota = p.get("quota", "")
         if not quota and (p.get("limit") or p.get("renews")):
@@ -342,6 +387,7 @@ def build(repo: Path | None, now: datetime | None = None,
     real_ids = {s["id"] for s in real}
     subs = real + [s for s in file_subs if s["id"] not in real_ids]
     evaluated = lp.evaluate(subs, now)
+    bal = balances(now)
     for ev, raw in zip(evaluated, subs):
         upd = lp.parse_time(raw.get("updated_at"))
         if raw.get("source", "").startswith("agy-ponte"):
@@ -365,7 +411,8 @@ def build(repo: Path | None, now: datetime | None = None,
     return {
         "ok": True, "now": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "subscriptions": evaluated,
-        "unmetered": unmetered_providers([s["id"] for s in subs]),
+        "balances": bal,
+        "unmetered": unmetered_providers([s["id"] for s in subs], tuple(b["id"] for b in bal if b.get("ok"))),
         "sources": [{k: file_src.get(k) for k in ("name", "path", "example", "stale", "stale_reason",
                                                     "errors", "owner_path")}] +
                    [{"name": s["source"], "subscription": s["id"]} for s in real],
