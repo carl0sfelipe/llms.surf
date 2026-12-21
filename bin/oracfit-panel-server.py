@@ -65,6 +65,15 @@ GUI (2026-08-13) — endpoints READ-ONLY, exceto /api/ring-score:
   /api/gui/incidents   -> incidents/ + saida do incident.sh audit
   /api/gui/registry    -> model-registry.json + core/usage-limits.json
   /api/gui/corte       -> payload do corte-review.py (revisão do corte público)
+  /api/gui/fronts      -> one card per plan of objetivos.yml: running queue tasks (last live event),
+                          latest answers and media, how many items wait for the owner (bin/lib_fronts.py)
+  /api/gui/media       -> every media file of <queue>/respostas*/midia/ and ORACFIT_MEDIA_DIRS, with
+                          its task (number at the start of the name) and review state (bin/lib_media.py)
+  /api/gui/media/file  -> a media file, only from those folders (real path checked; a link that
+                          leaves them is refused), single `Range` supported (206), type by extension
+  /api/gui/media/review (POST) -> {path, decision: approve|reject, note} appends one line to
+                          <logs-dir>/media-reviews.jsonl; the state of a file is the last decision
+                          for its sha256, so a new or changed file is pending again
 
 ARENA (Milestone 4, docs/arena.md) — tournaments from bin/arena_orchestrator.py:
   /api/gui/arena            (GET)  list; local viewers only
@@ -173,6 +182,15 @@ def active_delegations(logs_dir: Path, agy_queue: Path | None, active_runs: list
     return out
 
 
+def waiting_payload(logs_dir: Path, agy_queue: Path | None) -> dict:
+    """What waits for the owner, for the home page. Never raises: when the check fails it says so
+    instead of counting zero (a wrong 'nothing waits' is worse than a visible failure)."""
+    try:
+        return lib_fronts.waiting(logs_dir, agy_queue)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
+
+
 def login_location(path: str, query: str = "") -> str:
     """/login?next=<the page that was asked for>, only when that page is a safe local path."""
     target = path + (f"?{query}" if query else "")
@@ -277,6 +295,8 @@ if str(BIN_DIR) not in sys.path:
     sys.path.insert(0, str(BIN_DIR))
 import lib_agy_actions  # noqa: E402
 import lib_delegations  # noqa: E402
+import lib_fronts  # noqa: E402
+import lib_media  # noqa: E402
 import lib_objectives  # noqa: E402
 import lib_pacing_sources  # noqa: E402
 import lib_secrets  # noqa: E402
@@ -1569,6 +1589,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             "central_tail": summarize_central_tail(root),
             "disk": {"free_gb": free_gb, "level": disk_level},
             "audit": incident_audit(root),
+            "waiting": waiting_payload(self.logs_dir, self.agy_queue),
         })
 
     def _owner_actions_path(self) -> Path:
@@ -2165,6 +2186,128 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         self._json_response(200, payload)
 
+    # ── fronts + media gallery: list, file (Range), review ─────────────────
+
+    def _csrf_ok(self) -> bool:
+        """X-CSRF-Token must match this session's token and the request must be same-origin."""
+        supplied = self.headers.get("X-CSRF-Token", "")
+        return bool(supplied) and secrets.compare_digest(supplied, self._csrf_token()) and self._same_origin()
+
+    def _handle_gui_fronts(self) -> None:
+        try:
+            payload = lib_fronts.build(self.logs_dir, self.agy_queue)
+        except Exception as exc:  # noqa: BLE001 — the page shows the error instead of an empty list
+            self._json_response(500, {"ok": False, "error": str(exc)})
+            return
+        self._json_response(200, payload)
+
+    def _media_listing(self) -> dict:
+        """Every media file with its task, its fronts and its review state."""
+        return lib_media.build(self.logs_dir, self.agy_queue, plans=self._media_plans())
+
+    def _media_plans(self) -> list[dict]:
+        """The plans of objetivos.yml, to say which front each file belongs to."""
+        try:
+            return lib_objectives.build(self.agy_queue, self.logs_dir).get("plans") or []
+        except Exception:  # noqa: BLE001 — no readable plans: files show without a front
+            return []
+
+    def _handle_gui_media(self) -> None:
+        try:
+            payload = self._media_listing()
+        except Exception as exc:  # noqa: BLE001
+            self._json_response(500, {"ok": False, "error": str(exc)})
+            return
+        self._json_response(200, payload)
+
+    def _handle_gui_media_file(self, qs: dict[str, list[str]], head_only: bool = False) -> None:
+        """A media file from the allowed folders only. One `bytes=` range answers 206; a player that
+        gives up on a range midway is not an error."""
+        raw = (qs.get("path") or [""])[0]
+        if not raw:
+            self.send_error(400, "path is required")
+            return
+        verdict, target = lib_media.locate(raw, lib_media.media_roots(self.agy_queue))
+        if verdict == "outside":
+            self.send_error(403, "path is outside the media folders")
+            return
+        if verdict != "ok" or target is None:
+            self.send_error(404, "no such media file")
+            return
+        try:
+            # the real path was checked above; O_NOFOLLOW keeps the last step of the open from
+            # becoming a link to somewhere else between the check and the open
+            fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        except OSError:
+            self.send_error(404, "no such media file")
+            return
+        with os.fdopen(fd, "rb") as source:
+            size = os.fstat(source.fileno()).st_size
+            rng = None if head_only else lib_media.parse_range(self.headers.get("Range"), size)
+            if rng == "unsatisfiable":
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            start, end = 0, size - 1
+            partial = rng is not None
+            if partial:
+                start, end = rng
+            self.send_response(206 if partial else 200)
+            self.send_header("Content-Type", lib_media.MEDIA_TYPES[target.suffix.lower()][1])
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if partial:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            if head_only:
+                return
+            try:
+                source.seek(start)
+                remaining = end - start + 1
+                while remaining > 0:
+                    chunk = source.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+
+    def _handle_media_review(self) -> None:
+        """approve | reject of one media file: one line in <logs>/media-reviews.jsonl, never a write
+        in the queue. The sha256 is taken from the file at this moment, so the decision is bound to
+        exactly the content the owner saw."""
+        if not self._csrf_ok():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        decision = body.get("decision")
+        note = body.get("note") if body.get("note") is not None else ""
+        if decision not in lib_media.DECISIONS or not isinstance(note, str):
+            self._json_response(400, {"ok": False,
+                                      "error": "decision must be approve or reject; note must be text"})
+            return
+        verdict, target = lib_media.locate(body.get("path"), lib_media.media_roots(self.agy_queue))
+        if verdict != "ok" or target is None:
+            self._json_response(400, {"ok": False,
+                                      "error": "path must be a media file inside the media folders"})
+            return
+        try:
+            digest = lib_media.sha256_of(target)
+            record = lib_media.append_review(self.logs_dir, target, digest, decision, note)
+            listing = self._media_listing()
+        except OSError as exc:
+            self._json_response(500, {"ok": False,
+                                      "error": f"could not record the decision ({type(exc).__name__})"})
+            return
+        item = next((m for m in listing["items"] if m["path"] == str(target)), None)
+        self._json_response(200, {"ok": True, "record": record, "item": item, "counts": listing["counts"]})
+
     def _handle_ring_score(self, body: dict) -> None:
         if self.ring_target is None:
             self._json_response(404, {"ok": False, "error": "GUI subiu sem --ring-target"})
@@ -2337,6 +2480,15 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/gui/objectives":
             self._json_response(200, lib_objectives.build(self.agy_queue, self.logs_dir))
             return
+        if parsed.path == "/api/gui/fronts":
+            self._handle_gui_fronts()
+            return
+        if parsed.path == "/api/gui/media":
+            self._handle_gui_media()
+            return
+        if parsed.path == "/api/gui/media/file":
+            self._handle_gui_media_file(parse_qs(parsed.query))
+            return
         if parsed.path == "/api/gui/live":
             self._handle_live(parse_qs(parsed.query))
             return
@@ -2396,6 +2548,10 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/gui/media/file":  # headers only: same token check, same path check
+            self._handle_gui_media_file(parse_qs(parsed.query), head_only=True)
+            return
         super().do_HEAD()
 
     def do_POST(self) -> None:  # noqa: N802
@@ -2429,6 +2585,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/keys":
             self._handle_keys()
+            return
+        if parsed.path == "/api/gui/media/review":
+            self._handle_media_review()
             return
         if parsed.path not in ("/api/message", "/api/ring-score", "/api/dispatch",
                                "/api/gui/decide", "/api/gui/acao",
