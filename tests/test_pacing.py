@@ -347,5 +347,64 @@ class DeepSeekBalance(unittest.TestCase):
         self.assertNotIn("deepseek", [p["id"] for p in ps.unmetered_providers([], ("deepseek",))])
 
 
+class GlmQuota(unittest.TestCase):
+    """Z.ai Coding Plan limits become gauges; the rate comes from local samples."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["ORACFIT_SECRETS_FILE"] = str(Path(self.tmp.name) / "secrets.env")
+        os.environ["XDG_CACHE_HOME"] = str(Path(self.tmp.name) / "cache")
+        Path(os.environ["ORACFIT_SECRETS_FILE"]).write_text("ZAI_API_KEY=zai-test-123456789\n", encoding="utf-8")
+        ps._quota_cache.clear()
+
+    def tearDown(self):
+        os.environ.pop("ORACFIT_SECRETS_FILE", None)
+        os.environ.pop("XDG_CACHE_HOME", None)
+        self.tmp.cleanup()
+
+    def _read(self, now, short_pct, weekly_pct):
+        import io
+        import urllib.request
+        reset5 = int((NOW + timedelta(hours=3)).timestamp() * 1000)
+        resetw = int((NOW + timedelta(days=5)).timestamp() * 1000)
+        body = {"code": 200, "data": {"limits": [
+            {"type": "TOKENS_LIMIT", "unit": 3, "number": 5, "percentage": short_pct, "nextResetTime": reset5},
+            {"type": "TOKENS_LIMIT", "unit": 6, "number": 1, "percentage": weekly_pct, "nextResetTime": resetw},
+            {"type": "TIME_LIMIT", "unit": 5, "number": 1, "percentage": 1, "nextResetTime": resetw}]}}
+        seen = {}
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake(req, timeout=0):
+            seen["auth"] = req.get_header("Authorization")
+            return Resp(json.dumps(body).encode())
+
+        orig = urllib.request.urlopen
+        urllib.request.urlopen = fake
+        ps._quota_cache.clear()
+        try:
+            return ps.glm_subscriptions(now), seen
+        finally:
+            urllib.request.urlopen = orig
+
+    def test_windows_and_sampled_rate(self):
+        subs, seen = self._read(NOW, 3, 19)
+        self.assertEqual(seen["auth"], "zai-test-123456789")
+        w = {x["window_id"]: x for x in subs[0]["windows"]}
+        self.assertEqual(sorted(w), ["short_5h", "weekly"])
+        self.assertEqual(w["short_5h"]["label"], "Janela 5h")
+        self.assertNotIn("burn_rate_1h", w["short_5h"])
+        subs, _ = self._read(NOW + timedelta(minutes=30), 13, 20)
+        w = {x["window_id"]: x for x in subs[0]["windows"]}
+        self.assertAlmostEqual(w["short_5h"]["burn_rate_1h"], 20.0, places=3)
+        self.assertAlmostEqual(w["weekly"]["burn_rate_24h"], 48.0, places=3)
+        self.assertNotIn("zai-test", ps.samples_path().read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

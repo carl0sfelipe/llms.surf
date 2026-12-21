@@ -357,6 +357,138 @@ def balances(now: datetime) -> list[dict]:
     return [b for b in (_deepseek_balance(now),) if b]
 
 
+# ── GLM Coding Plan (Z.ai) ──────────────────────────────────────────────────
+# Z.ai reports the plan's limits at /api/monitor/usage/quota/limit (raw key in Authorization):
+# TOKENS_LIMIT entries with `number` × `unit` as the window, `percentage` used and
+# `nextResetTime`. There is no rate in the answer, so readings are sampled to a small local file
+# and the burn rate is measured between samples of the same reset cycle (marked estimated).
+GLM_QUOTA_URL = "https://api.z.ai/api/monitor/usage/quota/limit"
+UNIT_HOURS = {3: 1, 4: 24, 6: 168, 5: 720}  # 3 hours, 4 days, 6 weeks, 5 months (as Z.ai numbers them)
+QUOTA_CACHE_S = 120
+_quota_cache: dict[str, tuple[float, list]] = {}
+
+
+def samples_path() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "llms-surf" / "quota-samples.jsonl"
+
+
+def _record_sample(source: str, wid: str, used: float, reset_at: str, now: datetime) -> list[tuple[datetime, float]]:
+    path = samples_path()
+    rows: list[dict] = []
+    try:
+        rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    except (OSError, ValueError):
+        rows = []
+    cutoff = now - timedelta(hours=HISTORY_HOURS)
+    rows = [r for r in rows if (lp.parse_time(r.get("t")) or cutoff) > cutoff]
+    mine = [r for r in rows if r.get("src") == source and r.get("w") == wid and r.get("reset") == reset_at]
+    if not mine or (now - lp.parse_time(mine[-1]["t"])).total_seconds() >= 240 or mine[-1].get("used") != used:
+        rows.append({"src": source, "w": wid, "reset": reset_at, "used": used,
+                     "t": now.strftime("%Y-%m-%dT%H:%M:%SZ")})
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows[-2000:]), encoding="utf-8")
+        except OSError:
+            pass
+        mine = [r for r in rows if r.get("src") == source and r.get("w") == wid and r.get("reset") == reset_at]
+    return [(lp.parse_time(r["t"]), float(r["used"])) for r in mine]
+
+
+def _sampled_rate(points: list[tuple[datetime, float]], lookback_h: float) -> float | None:
+    if len(points) < 2:
+        return None
+    t_now, u_now = points[-1]
+    for t, u in points:
+        if (t_now - t).total_seconds() <= lookback_h * 3600:
+            hours = (t_now - t).total_seconds() / 3600
+            return None if hours < 5 / 60 else max(0.0, (u_now - u) / hours)
+    return None
+
+
+def _to_reset(value) -> datetime | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        secs = value / 1000 if value > 1e11 else value
+        return datetime.fromtimestamp(secs, timezone.utc)
+    if isinstance(value, str):
+        t = lp.parse_time(value)
+        if t is None:
+            try:
+                t = datetime.strptime(value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone(timedelta(hours=8)))
+            except ValueError:
+                return None
+        return t
+    return None
+
+
+def _find_limits(doc) -> list[dict]:
+    if isinstance(doc, list):
+        if doc and all(isinstance(x, dict) and "percentage" in x for x in doc):
+            return doc
+        for x in doc:
+            found = _find_limits(x)
+            if found:
+                return found
+    elif isinstance(doc, dict):
+        for v in doc.values():
+            found = _find_limits(v)
+            if found:
+                return found
+    return []
+
+
+def glm_subscriptions(now: datetime) -> list[dict]:
+    try:
+        import lib_secrets
+        key = lib_secrets._read(lib_secrets.secrets_path()).get("ZAI_API_KEY", "")
+    except Exception:  # noqa: BLE001
+        return []
+    if not key:
+        return []
+    hit = _quota_cache.get("glm")
+    if hit and time.monotonic() - hit[0] < QUOTA_CACHE_S:
+        limits = hit[1]
+    else:
+        import urllib.error
+        import urllib.request
+        req = urllib.request.Request(GLM_QUOTA_URL, headers={"Authorization": key, "Accept": "application/json",
+                                                             "User-Agent": "llms-surf-panel"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                limits = _find_limits(json.loads(resp.read().decode("utf-8")))
+        except (urllib.error.URLError, OSError, ValueError):
+            limits = []
+        _quota_cache["glm"] = (time.monotonic(), limits)
+    windows = []
+    for lim in limits:
+        if str(lim.get("type")) != "TOKENS_LIMIT":
+            continue
+        pct = lim.get("percentage")
+        reset = _to_reset(lim.get("nextResetTime"))
+        hours = UNIT_HOURS.get(lim.get("unit"), 0) * (lim.get("number") or 0)
+        if not isinstance(pct, (int, float)) or reset is None or not hours:
+            continue
+        short = hours <= 6
+        wid = "short_5h" if short else ("weekly" if hours <= 168 else "monthly")
+        label = f"Janela {hours}h" if short else ("Semanal" if hours <= 168 else "Mensal")  # english-ok: UI label
+        reset_iso = reset.strftime("%Y-%m-%dT%H:%M:%SZ")
+        points = _record_sample("glm", wid, float(pct), reset_iso, now)
+        rate = _sampled_rate(points, 1.0 if short else 24.0)
+        w = {"window_id": wid, "label": label, "limit": 100, "used": round(float(pct), 2),
+             "reset_at": reset_iso, "rate_estimated": True}
+        if rate is not None:
+            if short:
+                w["burn_rate_1h"] = round(rate, 4)
+            else:
+                w["burn_rate_24h"] = round(rate * 24, 4)
+        windows.append(w)
+    if not windows:
+        return []
+    return [{"id": "glm", "label": "GLM Coding Plan (Z.ai)", "provider": "zai", "tier": "TIER_2_WORK",
+             "policy": "PACE_TO_RESET", "unit": "pct", "reserve_pct": 0.05, "agent_cutoff_pct": 0.95,
+             "windows": windows, "source": "zai-quota", "updated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ")}]
+
+
 def unmetered_providers(sub_ids: list[str], skip: tuple[str, ...] = ()) -> list[dict]:
     """Providers from data/providers.json with no subscription in the cockpit yet."""
     try:
@@ -383,7 +515,7 @@ def build(repo: Path | None, now: datetime | None = None,
     file_subs = file_src["subscriptions"]
     overrides = {s["id"]: s for s in file_subs
                  if str(s.get("id", "")).startswith("antigravity-") or s.get("id") == "codex"}
-    real = agy_subscriptions(repo, overrides, now) + codex_subscriptions(overrides, now)
+    real = agy_subscriptions(repo, overrides, now) + codex_subscriptions(overrides, now) + glm_subscriptions(now)
     real_ids = {s["id"] for s in real}
     subs = real + [s for s in file_subs if s["id"] not in real_ids]
     evaluated = lp.evaluate(subs, now)
@@ -397,6 +529,10 @@ def build(repo: Path | None, now: datetime | None = None,
             ev["stale_reason"] = None if not ev["stale"] else (
                 "sem hora de atualização no _cota.json" if age is None else  # english-ok: UI text
                 f"última leitura da cota há {int(age // 60)} min")  # english-ok: UI text
+        elif raw.get("source") == "zai-quota":
+            ev["updated_at"] = raw.get("updated_at")
+            ev["stale"] = False
+            ev["stale_reason"] = None
         elif raw.get("source") == "codex-sessions":
             age = (now - upd).total_seconds() if upd else None
             ev["updated_at"] = raw.get("updated_at")
