@@ -25,6 +25,7 @@ from urllib.parse import quote
 import lib_delegations as dl
 import lib_media
 import lib_objectives as lo
+import lib_votes
 
 NO_FRONT_ID = "__nofront__"
 LATEST_CAP = 8
@@ -222,13 +223,26 @@ def build(logs_dir: Path, agy_queue: Path | None) -> dict:
     }
 
 
+def _votes_waiting() -> dict:
+    """The rounds of the votes folder that still wait for the owner's vote. A read error here must
+    never break the page that shows the count: it reports votes_ok=false instead of lying."""
+    try:
+        return {"ok": True, "count": lib_votes.waiting_count()}
+    except Exception:  # noqa: BLE001 — an unreadable votes folder is reported, not fatal
+        return {"ok": False, "count": 0}
+
+
 def waiting_from(logs_dir: Path, items: list[dict], media_items: list[dict]) -> dict:
-    """What waits for the owner, everywhere: media without a decision + tasks that asked a question."""
+    """What waits for the owner, everywhere: media without a decision + tasks that asked a question
+    + vote rounds without a vote."""
     replies = reply_rows(logs_dir, items)
     pending = sum(1 for m in media_items if m["state"] == "pending")
+    votes = _votes_waiting()
     return {
-        "ok": True, "media": pending, "reply": len(replies), "total": pending + len(replies),
-        "media_href": "media.html?filter=pending", "replies": replies[:REPLY_CAP],
+        "ok": True, "media": pending, "reply": len(replies), "votes": votes["count"],
+        "votes_ok": votes["ok"], "total": pending + len(replies) + votes["count"],
+        "media_href": "media.html?filter=pending", "votes_href": "vote.html",
+        "replies": replies[:REPLY_CAP],
     }
 
 

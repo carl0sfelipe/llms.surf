@@ -77,6 +77,21 @@ GUI (2026-08-13) — endpoints READ-ONLY, exceto /api/ring-score:
                           <logs-dir>/media-reviews.jsonl; the state of a file is the last decision
                           for its sha256, so a new or changed file is pending again
 
+VOTES (2026-12 — the "Votar" screen, bin/lib_votes.py) — the owner scores the videos, the voices and
+  the images, one round at a time, blind (no path, no origin before the vote; the origin comes after):
+  /api/gui/votes       (GET)  {ok, configured, pending, rounds:[{id, question, kind, voted,
+                               last_vote, options:[{id, label, media_url, kind}]}], skipped};
+                               reads ORACFIT_VOTES_DIR (rodadas.json), skipped counts invalid rounds
+  /api/gui/votes/file  (GET/HEAD) the media of one option, by round+option id only (never a browser
+                               path), only inside ORACFIT_VOTES_DIR/media or the gallery folders,
+                               same `Range` handling as the gallery (shared _send_media_file)
+  /api/gui/votes       (POST) {round, choice, scores:{option: 0..10}, comment<=1000} with
+                               X-CSRF-Token appends one line to votos.jsonl (file lock, mode 600,
+                               same file and format the quiz.christmas site writes) and regenerates
+                               votos-export.jsonl; ORACFIT_VOTES_HOOK, when set, runs afterwards in
+                               the background (parsed with shlex, no shell, 60s cap; a hook failure
+                               is logged and never drops the vote)
+
 ARENA (Milestone 4, docs/arena.md) — tournaments from bin/arena_orchestrator.py:
   /api/gui/arena            (GET)  list; local viewers only
   /api/gui/arena/token      (GET)  per-process random token; local viewers only
@@ -98,9 +113,11 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from functools import partial
@@ -305,6 +322,7 @@ import lib_pacing_sources  # noqa: E402
 import lib_secrets  # noqa: E402
 import lib_health  # noqa: E402
 import lib_mcp  # noqa: E402
+import lib_votes  # noqa: E402
 
 MCP_PATH = "/mcp"
 MCP_BODY_MAX = 256 * 1024
@@ -2326,6 +2344,11 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if verdict != "ok" or target is None:
             self.send_error(404, "no such media file")
             return
+        self._send_media_file(target, head_only)
+
+    def _send_media_file(self, target: Path, head_only: bool = False) -> None:
+        """The file sender the gallery and the votes screen share: the caller already checked that
+        the real path is inside an allowed folder. One `bytes=` range answers 206."""
         try:
             # the real path was checked above; O_NOFOLLOW keeps the last step of the open from
             # becoming a link to somewhere else between the check and the open
@@ -2367,6 +2390,83 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
                     remaining -= len(chunk)
             except (BrokenPipeError, ConnectionResetError):
                 self.close_connection = True
+
+    # ── votes ("Votar" screen, lib_votes.py) ─────────────────────────────────
+    def _handle_gui_votes(self) -> None:
+        try:
+            payload = lib_votes.payload(self.agy_queue)
+        except Exception as exc:  # noqa: BLE001 — the page shows the error instead of a blank screen
+            self._json_response(500, {"ok": False, "error": str(exc)})
+            return
+        self._json_response(200, payload)
+
+    def _handle_gui_votes_file(self, qs: dict[str, list[str]], head_only: bool = False) -> None:
+        """The media of one option, reached by round+option id only — never a path the browser sent.
+        The round file was checked when it loaded; the real path is checked again here, so a
+        rodadas.json changed between the two moments still cannot leave the allowed folders."""
+        round_id = (qs.get("round") or [""])[0]
+        option_id = (qs.get("option") or [""])[0]
+        verdict, target = lib_votes.locate_media(round_id, option_id, self.agy_queue)
+        if verdict == "outside":
+            self.send_error(403, "no media for this option inside the allowed folders")
+            return
+        if verdict != "ok" or target is None:
+            self.send_error(404, "no media file for this option")
+            return
+        self._send_media_file(target, head_only)
+
+    def _run_votes_hook(self) -> None:
+        """ORACFIT_VOTES_HOOK, when set, runs in the background after every recorded vote: parsed
+        with shlex, executed without a shell, capped at 60s. A failure never drops the vote — it
+        only shows in the server log."""
+        raw = os.environ.get(lib_votes.HOOK_ENV, "").strip()
+        if not raw:
+            return
+        try:
+            args = shlex.split(raw)
+        except ValueError as exc:
+            print(f"votes hook: could not parse {lib_votes.HOOK_ENV} ({exc})", flush=True)
+            return
+        if not args:
+            return
+
+        def run() -> None:
+            try:
+                proc = subprocess.run(args, timeout=60, capture_output=True, text=True)
+                if proc.returncode != 0:
+                    detail = " · ".join((proc.stderr.strip() or proc.stdout.strip())
+                                        .splitlines()[-3:])
+                    print(f"votes hook exited {proc.returncode}: {detail or 'no output'}", flush=True)
+            except subprocess.TimeoutExpired:
+                print("votes hook passed 60s and was stopped", flush=True)
+            except OSError as exc:
+                print(f"votes hook could not run ({exc})", flush=True)
+
+        threading.Thread(target=run, name="votes-hook", daemon=True).start()
+
+    def _handle_votes_save(self) -> None:
+        """Record one vote: append-only line in votos.jsonl, then the export is regenerated."""
+        if not self._csrf_ok():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        try:
+            record = lib_votes.record_vote(self.agy_queue, body.get("round"), body.get("choice"),
+                                           body.get("scores"), body.get("comment"))
+        except lib_votes.VoteError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        except OSError as exc:
+            self._json_response(500, {"ok": False,
+                                      "error": f"could not record the vote ({type(exc).__name__})"})
+            return
+        self._run_votes_hook()
+        # the round again, now with the origin of each option: the blind part is over for it
+        payload = lib_votes.payload(self.agy_queue)
+        round_data = next((r for r in payload["rounds"] if r["id"] == record["rodada"]), None)
+        self._json_response(200, {"ok": True, "ts": record["ts"], "round": round_data})
 
     def _handle_media_review(self) -> None:
         """approve | reject of one media file: one line in <logs>/media-reviews.jsonl, never a write
@@ -2587,6 +2687,12 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/gui/media/file":
             self._handle_gui_media_file(parse_qs(parsed.query))
             return
+        if parsed.path == "/api/gui/votes":
+            self._handle_gui_votes()
+            return
+        if parsed.path == "/api/gui/votes/file":
+            self._handle_gui_votes_file(parse_qs(parsed.query))
+            return
         if parsed.path == "/api/gui/live":
             self._handle_live(parse_qs(parsed.query))
             return
@@ -2650,6 +2756,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/gui/media/file":  # headers only: same token check, same path check
             self._handle_gui_media_file(parse_qs(parsed.query), head_only=True)
             return
+        if parsed.path == "/api/gui/votes/file":
+            self._handle_gui_votes_file(parse_qs(parsed.query), head_only=True)
+            return
         super().do_HEAD()
 
     def do_POST(self) -> None:  # noqa: N802
@@ -2686,6 +2795,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/media/review":
             self._handle_media_review()
+            return
+        if parsed.path == "/api/gui/votes":
+            self._handle_votes_save()
             return
         if parsed.path not in ("/api/message", "/api/ring-score", "/api/dispatch",
                                "/api/gui/decide", "/api/gui/acao",
