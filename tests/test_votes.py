@@ -188,6 +188,15 @@ class VotesLibrary(unittest.TestCase):
         self.vote_audio(round="video-1", choice="B", scores={"A": 1, "B": 10}, comment="")
         self.assertEqual(lib_votes.waiting_count(), 0)
 
+    def test_waiting_count_sees_rounds_whose_media_is_in_the_queue(self):
+        queue = Path(self.tmp.name) / "queue"
+        answers = queue / "respostas-beelink" / "midia"  # english-ok: queue dir name
+        (queue / "tarefas-beelink").mkdir(parents=True)  # english-ok: queue dir name
+        for name in ("a1.mp3", "a2.mp3", "v1.mp4", "v2.mp4"):
+            make_media(answers / name)
+        self.write_rounds(sample_rounds(answers))
+        self.assertEqual(lib_votes.waiting_count(queue), 2)
+
     # ── vote validation ──────────────────────────────────────────────────
     def test_valid_vote_shape(self):
         rec = self.vote_audio()

@@ -402,6 +402,7 @@ def main() -> int:
         OracfitTodoHandler.owner_actions = base.acao_lib.resolve_path()
 
     httpd = ThreadingHTTPServer((args.bind, args.port), OracfitTodoHandler)
+    base.lib_cockpit.start_sampler(logs, OracfitTodoHandler.agy_queue)
     real_port = httpd.server_address[1]  # --port 0 = porta efêmera real aqui
     print(f"Oracfit panel http://{args.bind}:{real_port}/", flush=True)
     print(f"logs -> {logs} via /logs/")

@@ -20,6 +20,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+# executors() records readings: never in the owner's real cache
+os.environ["XDG_CACHE_HOME"] = tempfile.mkdtemp(prefix="cockpit-test-")
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bin"))
 
@@ -646,6 +649,33 @@ class ExecutorRows(unittest.TestCase):
                           "state": "running", "duration_seconds": 60}],
             "gpu": {"state": "idle", "checked_at": iso(NOW)},
         }
+
+    def use(self, used, minutes, tasks=0, zone="blue", reset=None):
+        snap = self.snap()
+        sub = snap["quotas"][0]
+        sub["zone"], sub["windows"] = zone, [{"window_id": "weekly", "label": "W", "limit": 100, "used_pct": used,
+                                              "v_now": 0.0, "reset_at": reset or iso(NOW + timedelta(days=4))}]
+        snap["activity"] = [{"executor": "glm@beelink", "title": "t", "state": "running",
+                             "duration_seconds": tasks * 60}] if tasks else []
+        return self.rows(snap, NOW + timedelta(minutes=minutes))["glm:glm"]
+
+    def test_last_use_moves_only_when_the_meter_moves(self):
+        self.assertIsNone(self.use(0.30, 0)["last_use_at"])
+        self.assertEqual(self.use(0.31, 10)["last_use_at"], iso(NOW + timedelta(minutes=10)))
+        self.assertEqual(self.use(0.31, 20)["last_use_at"], iso(NOW + timedelta(minutes=10)))
+
+    def test_running_without_consumption_is_stuck_and_idle_with_slack_warns(self):
+        self.use(0.30, 0); self.use(0.31, 10)
+        self.assertIsNone(self.use(0.31, 39, tasks=60)["use_alert"])
+        self.assertEqual(self.use(0.31, 41, tasks=60)["use_alert"], {"kind": "stuck", "quiet_seconds": 1860})
+        self.assertIsNone(self.use(0.31, 42, tasks=5)["use_alert"])  # the task just started
+        self.assertEqual(self.use(0.31, 43)["use_alert"]["kind"], "idle")
+        self.assertIsNone(self.use(0.31, 44, zone="red")["use_alert"])  # stopped on purpose: braking
+        self.assertIsNone(self.use(0.32, 45, tasks=60)["use_alert"])
+
+    def test_reset_is_not_consumption(self):
+        self.use(0.30, 0)
+        self.assertIsNone(self.use(0.40, 5, reset=iso(NOW + timedelta(days=11)))["last_use_at"])
 
     def rows(self, snap, now=NOW):
         return {r["id"] + ":" + str(r.get("source_id") or ""): r for r in cc.executors(snap, now, self.SPECS)}

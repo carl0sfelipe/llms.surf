@@ -277,8 +277,8 @@ check "fronts page is served and reads the fronts route" \
   'P=$(curl -s "${AUTH[@]}" "$B/fronts.html"); grep -q "api/gui/fronts" <<<"$P" && grep -q "Sem frente" <<<"$P" && grep -q "id=\"waiting-box\"" <<<"$P"'
 check "the home page has the waiting block on top, before the other alerts" \
   'in_order "$(curl -s "${AUTH[@]}" "$B/home.html")" "<main" "id=\"waiting-box\"" "id=\"needs-carlos\""'
-check "menu: Frentes and Galeria right after Objetivos, and the waiting block is shared" \
-  'J=$(curl -s "${AUTH[@]}" "$B/gui.js"); in_order "$J" "id: \"objectives\"" "id: \"fronts\"" "id: \"media\"" && grep -q "\"Frentes\"" <<<"$J" && grep -q "\"Galeria\"" <<<"$J" && grep -q "function renderWaiting" <<<"$J"'
+check "menu: Votar, Galeria and Frentes come before Objetivos, and the waiting block is shared" \
+  'J=$(curl -s "${AUTH[@]}" "$B/gui.js"); in_order "$J" "id: \"vote\"" "id: \"media\"" "id: \"fronts\"" "id: \"objectives\"" && grep -q "\"Frentes\"" <<<"$J" && grep -q "\"Galeria\"" <<<"$J" && grep -q "function renderWaiting" <<<"$J"'
 check "the english gate knows the two new interface files" \
   'grep -q "\"panel/fronts.html\"" "$ROOT/bin/check-english.py" && grep -q "\"panel/media.html\"" "$ROOT/bin/check-english.py"'
 

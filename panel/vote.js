@@ -128,11 +128,6 @@ function optionHtml(opt) {
     <div class="vt-media">${mediaHtml(opt)}</div>
     <button type="button" class="vt-best" data-best="${esc(opt.id)}" aria-pressed="${isBest ? "true" : "false"}">${esc(VT.best)}</button>
     <div class="vt-scores" role="group" aria-label="${esc(VT.scoreGroup(opt.label))}">${buttons.join("")}</div>
-    <details class="vt-comment">
-      <summary>${esc(VT.comment)}</summary>
-      <textarea id="vt-comment" maxlength="1000"
-        placeholder="${esc(VT.commentPlaceholder)}">${esc(draft.comment || "")}</textarea>
-    </details>
   </article>`;
 }
 
@@ -186,6 +181,11 @@ function renderRound(round) {
       <span class="vt-kind">${esc(VT.kind[round.kind] || VT.kind.media)}</span></div>
     <h3 class="vt-question">${esc(round.question)}</h3>
     <div class="vt-options${twoUp}">${round.options.map(optionHtml).join("")}</div>
+    <details class="vt-comment">
+      <summary>${esc(VT.comment)}</summary>
+      <textarea id="vt-comment" maxlength="1000"
+        placeholder="${esc(VT.commentPlaceholder)}">${esc(draftOf(round.id).comment || "")}</textarea>
+    </details>
     <div class="vt-savebar" id="vt-savebar">
       <p class="vt-hint" id="vt-hint"></p>
       <button type="button" class="vt-btn primary" id="vt-save">${esc(VT.save)}</button>

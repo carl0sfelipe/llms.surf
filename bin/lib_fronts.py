@@ -218,26 +218,27 @@ def build(logs_dir: Path, agy_queue: Path | None) -> dict:
         "fronts": fronts,
         "no_front": bool(loose),
         "unlinked_tasks": len(loose),
-        "waiting": waiting_from(logs_dir, delegations["items"], media_items),
+        "waiting": waiting_from(logs_dir, delegations["items"], media_items, agy_queue),
         "sources": [s for s in delegations.get("sources") or [] if s.get("machine") or not s.get("present")],
     }
 
 
-def _votes_waiting() -> dict:
+def _votes_waiting(agy_queue: Path | None) -> dict:
     """The rounds of the votes folder that still wait for the owner's vote. A read error here must
     never break the page that shows the count: it reports votes_ok=false instead of lying."""
     try:
-        return {"ok": True, "count": lib_votes.waiting_count()}
+        return {"ok": True, "count": lib_votes.waiting_count(agy_queue)}
     except Exception:  # noqa: BLE001 — an unreadable votes folder is reported, not fatal
         return {"ok": False, "count": 0}
 
 
-def waiting_from(logs_dir: Path, items: list[dict], media_items: list[dict]) -> dict:
+def waiting_from(logs_dir: Path, items: list[dict], media_items: list[dict],
+                 agy_queue: Path | None = None) -> dict:
     """What waits for the owner, everywhere: media without a decision + tasks that asked a question
     + vote rounds without a vote."""
     replies = reply_rows(logs_dir, items)
     pending = sum(1 for m in media_items if m["state"] == "pending")
-    votes = _votes_waiting()
+    votes = _votes_waiting(agy_queue)
     return {
         "ok": True, "media": pending, "reply": len(replies), "votes": votes["count"],
         "votes_ok": votes["ok"], "total": pending + len(replies) + votes["count"],
@@ -249,4 +250,4 @@ def waiting_from(logs_dir: Path, items: list[dict], media_items: list[dict]) -> 
 def waiting(logs_dir: Path, agy_queue: Path | None) -> dict:
     items = dl.build(logs_dir, agy_queue, include_body=True)["items"]
     media_items = lib_media.build(logs_dir, agy_queue, items=items)["items"]
-    return waiting_from(logs_dir, items, media_items)
+    return waiting_from(logs_dir, items, media_items, agy_queue)

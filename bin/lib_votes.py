@@ -251,12 +251,12 @@ def payload(agy_queue: Path | None) -> dict:
             "rounds": out, "skipped": skipped}
 
 
-def waiting_count() -> int:
+def waiting_count(agy_queue: Path | None = None) -> int:
     """How many rounds still wait for a vote; 0 when the folder is not configured."""
     base = votes_dir()
     if base is None:
         return 0
-    rounds, _skipped = load_rounds(None)
+    rounds, _skipped = load_rounds(agy_queue)
     voted = set(_last_vote_by_round(read_votes(base)))
     return sum(1 for r in rounds if r["id"] not in voted)
 

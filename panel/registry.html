@@ -21,7 +21,10 @@
               font-size: 13px; color: var(--fg-secondary); }
   .rg-src { font-size: 13px; color: var(--fg-secondary); }
   .rg-src .mono, .tech { font-family: var(--font-mono); overflow-wrap: anywhere; }
-  </style>
+    #usage .row { flex-wrap: wrap; }
+  #usage .row-main .row-meta { display: block; overflow-wrap: anywhere; }
+  #usage .row-main { flex: 1 1 60%; }
+</style>
 </head>
 <body class="gui" data-page="registry">
   <nav class="sidebar" id="sidebar"></nav>
@@ -35,7 +38,7 @@
     </details>
     <div class="telemetry-strip" id="tiles"></div>
     <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Quota por provider (usage-hub)</h3></div>
+      <div class="panel-header"><h3 class="panel-title">Uso por provedor</h3></div>
       <div id="usage"><div class="empty-note">Carregando…</div></div>
     </section>
     <section class="panel">
@@ -120,13 +123,13 @@
     const active = d.models.filter((m) => !m.retired);
     const gone = d.models.filter((m) => m.retired);
     document.getElementById("tiles").innerHTML = `
-      <div class="data-tile"><div class="data-tile-label">Modelos no registry</div>
+      <div class="data-tile"><div class="data-tile-label">Modelos na lista</div>
         <div class="data-tile-value">${d.models.length}</div></div>
       <div class="data-tile"><div class="data-tile-label">Em serviço</div>
         <div class="data-tile-value ok">${active.length}</div></div>
       <div class="data-tile"><div class="data-tile-label">Aposentados</div>
         <div class="data-tile-value">${gone.length}</div></div>
-      <div class="data-tile"><div class="data-tile-label">Providers com plano</div>
+      <div class="data-tile"><div class="data-tile-label">Provedores com plano</div>
         <div class="data-tile-value">${Object.keys(d.limits).length}</div></div>`;
     active.sort((a, b) => (b.accuracy || 0) - (a.accuracy || 0));
     renderCapped(models, active, modelRow);

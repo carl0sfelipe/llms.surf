@@ -19,6 +19,9 @@ is reported explicitly instead of being silently bridged.
 """
 from __future__ import annotations
 
+import json
+import os
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -549,6 +552,76 @@ def _quota_row(base: dict, sub: dict, now: datetime) -> dict:
     return row
 
 
+# Consumption: when did this executor last use quota or money, and is that a problem now.
+IDLE_ALERT_S = 30 * 60  # GLM's weekly window moves in whole percents: shorter limits would cry wolf
+
+
+def last_use_path() -> Path:
+    return ps.samples_path().with_name("last-use.json")
+
+
+def track_use(rows: list[dict], now: datetime) -> None:
+    """Set `last_use_at` / `watched_since` on each metered row, comparing with the previous reading.
+
+    A window whose reset changed starts over, so a reset is never read as consumption nor as a stop.
+    """
+    path = last_use_path()
+    try:
+        seen = json.loads(path.read_text(encoding="utf-8"))
+        seen = seen if isinstance(seen, dict) else {}
+    except (OSError, ValueError):
+        seen = {}
+    for row in rows:
+        if row.get("no_reading") or row.get("stale"):
+            readings = {}
+        elif row.get("kind") == "quota":
+            readings = {str(w.get("label")): [w.get("reset_at"), w["used_pct"]]
+                        for w in row.get("windows") or [] if w.get("used_pct") is not None}
+        elif row.get("kind") == "balance" and row.get("balance") is not None:
+            readings = {"balance": [None, -float(row["balance"])]}
+        else:
+            continue
+        key = str(row.get("source_id") or row["id"])
+        old = seen.get(key) if isinstance(seen.get(key), dict) else {}
+        before = old.get("readings") or {}
+        used = any(name in before and value > before[name][1]
+                   and _same_cycle(before[name][0], reset) for name, (reset, value) in readings.items())
+        entry = {"readings": {**before, **readings}, "since": old.get("since") or _iso(now),
+                 "last_use_at": _iso(now) if used else old.get("last_use_at")}
+        seen[key] = entry
+        row["last_use_at"], row["watched_since"] = entry["last_use_at"], entry["since"]
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}")
+        tmp.write_text(json.dumps(seen), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+def _same_cycle(a, b) -> bool:
+    """Some sources recompute the reset on each reading: a few minutes apart is the same cycle."""
+    ta, tb = _parse(a), _parse(b)
+    return a == b or (ta is not None and tb is not None and abs((ta - tb).total_seconds()) < 600)
+
+
+def use_alert(row: dict, now: datetime) -> dict | None:
+    """`stuck`: a task runs but nothing is consumed. `idle`: nothing runs and quota will be lost at reset."""
+    since = _parse(row.get("last_use_at")) or _parse(row.get("watched_since"))
+    if since is None or row.get("stale") or row.get("exhausted"):
+        return None
+    quiet = (now - since).total_seconds()
+    if quiet < IDLE_ALERT_S:
+        return None
+    if row.get("running_count"):
+        # a task that just started has not had time to move the meter
+        oldest = max((r.get("duration_seconds") or 0) for r in row["running"])
+        return {"kind": "stuck", "quiet_seconds": int(quiet)} if oldest >= IDLE_ALERT_S else None
+    if row.get("kind") == "quota" and row.get("advice") == "accelerate":
+        return {"kind": "idle", "quiet_seconds": int(quiet)}
+    return None
+
+
 def executors(snap: dict, now: datetime | None = None, specs: list[dict] | None = None) -> list[dict]:
     """One row per configured executor, joining quotas, balances, no-meter plans, the GPU and tasks."""
     now = now or datetime.now(timezone.utc)
@@ -602,7 +675,34 @@ def executors(snap: dict, now: datetime | None = None, specs: list[dict] | None 
                          "processes": g.get("processes"), "updated_at": g.get("checked_at"),
                          "stale": bool(g.get("stale")), "stale_reason": g.get("stale_reason")})
         rows.append(base)
+    track_use(rows, now)
+    for row in rows:
+        row["use_alert"] = use_alert(row, now)
     return rows
+
+
+def start_sampler(logs_dir: Path, agy_queue: Path | None) -> threading.Thread | None:
+    """Read the quotas every ORACFIT_QUOTA_SAMPLE_S seconds even with no page open, so "last used at"
+    is a measurement and not the time somebody looked. Off unless the variable is set (60 or more)."""
+    try:
+        every = float(os.environ.get("ORACFIT_QUOTA_SAMPLE_S") or 0)
+    except ValueError:
+        every = 0
+    if every < 60:
+        return None
+
+    def loop() -> None:
+        pause = threading.Event()
+        while True:
+            try:
+                snapshot(logs_dir, agy_queue)
+            except Exception as exc:  # noqa: BLE001 — a failed reading must not end the sampling
+                print(f"quota sampler: {type(exc).__name__}: {exc}", flush=True)
+            pause.wait(every)
+
+    thread = threading.Thread(target=loop, name="quota-sampler", daemon=True)
+    thread.start()
+    return thread
 
 
 def snapshot(logs_dir: Path, agy_queue: Path | None = None, now: datetime | None = None,
