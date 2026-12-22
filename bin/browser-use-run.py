@@ -9,7 +9,7 @@ only argument, the answer goes to stdout as text, the exit code says how it went
 
 Model: any OpenAI-compatible endpoint, so a local model can replace the paid one later.
     BU_BASE_URL   default https://api.deepseek.com
-    BU_MODEL      default deepseek-v4-pro
+    BU_MODEL      default deepseek-flash (v4-pro only when the owner asks)
     BU_KEY_ENV    name of the key in the panel's secrets file (default DEEPSEEK_API_KEY;
                   empty for a local endpoint that takes no key)
     BU_HEADERS    JSON of extra HTTP headers (OpenCode Go wants {"x-opencode-session": "<id>"})
@@ -128,7 +128,7 @@ async def run(task: str) -> int:
         print("browser-use is not installed in this Python (see ~/.local/bin/bu-run)")
         return 3
     base_url = os.environ.get("BU_BASE_URL", "https://api.deepseek.com")
-    model = os.environ.get("BU_MODEL", "deepseek-v4-pro")
+    model = os.environ.get("BU_MODEL", "deepseek-flash")
     key = _secret(os.environ.get("BU_KEY_ENV", "DEEPSEEK_API_KEY"))
     vision = os.environ.get("BU_VISION") == "1"
     max_steps = int(os.environ.get("BU_MAX_STEPS", "40"))
