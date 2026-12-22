@@ -56,6 +56,7 @@ MAX_COMMENT_RAW = MAX_COMMENT * 4
 EXPORT_SOURCE = "llms.surf/votar"
 
 _write_lock = threading.Lock()
+_export_lock = threading.Lock()
 
 
 class VoteError(ValueError):
@@ -287,21 +288,30 @@ def _export_line(vote: dict, rounds: list[dict]) -> dict:
 
 
 def export_votes(base: Path, agy_queue: Path | None = None) -> int:
-    """Rewrite votos-export.jsonl from votos.jsonl: temp file + rename, mode 600."""
-    rounds, _skipped = load_rounds(agy_queue)
-    lines = [json.dumps(_export_line(v, rounds), ensure_ascii=False) for v in read_votes(base)]
-    dest = base / EXPORT_FILE
-    tmp = base / (EXPORT_FILE + ".tmp")
-    data = ("\n".join(lines) + "\n").encode("utf-8") if lines else b""
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, data)
-    finally:
-        os.close(fd)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, dest)
-    os.chmod(dest, 0o600)
-    return len(lines)
+    """Rewrite votos-export.jsonl from votos.jsonl: temp file + rename, mode 600. The lock and the
+    unique temp name keep two votes landing together from racing on the same temp file."""
+    with _export_lock:
+        rounds, _skipped = load_rounds(agy_queue)
+        lines = [json.dumps(_export_line(v, rounds), ensure_ascii=False) for v in read_votes(base)]
+        dest = base / EXPORT_FILE
+        tmp = base / f"{EXPORT_FILE}.tmp-{os.getpid()}-{threading.get_ident()}"
+        data = ("\n".join(lines) + "\n").encode("utf-8") if lines else b""
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                os.write(fd, data)
+            finally:
+                os.close(fd)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, dest)
+        except BaseException:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+        os.chmod(dest, 0o600)
+        return len(lines)
 
 
 def record_vote(agy_queue: Path | None, round_id, choice, scores, comment) -> dict:
