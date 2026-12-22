@@ -54,9 +54,26 @@ EOF
 }
 
 # Record the end of a dispatch for every given key.
+# Milliseconds since the epoch. Whole seconds lost up to 1s of every wait: a
+# call stamped at 10.95s and a gate at 11.05s read as 1s apart, so a 2s
+# throttle waited 1s. GNU date gives %3N; where it does not (BSD/macOS), fall
+# back to seconds and let the gate add the second it cannot see.
+ORACFIT_RATE_LIMIT_COARSE_CLOCK=false
+oracfit_rate_limit_now_ms() {
+  local ms
+  ms="$(date +%s%3N 2>/dev/null)"
+  case "$ms" in
+    ''|*[!0-9]*)
+      ORACFIT_RATE_LIMIT_COARSE_CLOCK=true
+      ms="$(date +%s)000"
+      ;;
+  esac
+  printf '%s' "$ms"
+}
+
 oracfit_rate_limit_record_call() {
   local epoch line out="" key drop
-  epoch="$(date +%s)"
+  epoch="$(oracfit_rate_limit_now_ms)"
   # Drop the lines of the keys being recorded, so a key is stamped once.
   while IFS= read -r line; do
     drop=false
@@ -111,33 +128,40 @@ oracfit_rate_limit_gate() {
     seconds="$ORACFIT_RATE_LIMIT_MAX_S"
   fi
 
-  local now last elapsed gap remaining=0 key
-  now="$(date +%s)"
+  local now last elapsed gap remaining_ms=0 key
+  now="$(oracfit_rate_limit_now_ms)"
   for key in "$@"; do
     if [ -z "$key" ]; then
       continue
     fi
     last="$(oracfit_rate_limit_last_call "$key")"
-    if [ -z "$last" ]; then
-      continue
-    fi
+    case "$last" in
+      ''|*[!0-9]*) continue ;;
+    esac
     elapsed=$((now - last))
     if [ "$elapsed" -lt 0 ]; then
       elapsed=0
     fi
-    gap=$((seconds - elapsed))
-    if [ "$gap" -gt "$remaining" ]; then
-      remaining="$gap"
+    gap=$((seconds * 1000 - elapsed))
+    if [ "$gap" -gt 0 ] && [ "$ORACFIT_RATE_LIMIT_COARSE_CLOCK" = true ]; then
+      gap=$((gap + 999))
+    fi
+    if [ "$gap" -gt "$((seconds * 1000))" ]; then
+      gap=$((seconds * 1000))
+    fi
+    if [ "$gap" -gt "$remaining_ms" ]; then
+      remaining_ms="$gap"
     fi
   done
 
-  if [ "$remaining" -gt 0 ]; then
+  if [ "$remaining_ms" -gt 0 ]; then
+    local remaining=$(((remaining_ms + 999) / 1000))
     echo "RATE LIMIT: waiting ${remaining}s before $label" >&2
     if command -v oracfit_emit_event >/dev/null 2>&1 && [ -n "${ORACFIT_RUN_ID:-}" ]; then
       oracfit_emit_event rate_limit_wait seconds="$remaining" label="$label" || true
     fi
     local chunk
-    while [ "$remaining" -gt 0 ]; do
+    while [ "$remaining_ms" -gt 0 ]; do
       if [ -n "$interrupt_file" ] && [ -f "$interrupt_file" ]; then
         echo "RATE LIMIT: wait interrupted before $label" >&2
         if command -v oracfit_emit_event >/dev/null 2>&1 && [ -n "${ORACFIT_RUN_ID:-}" ]; then
@@ -145,12 +169,12 @@ oracfit_rate_limit_gate() {
         fi
         return 1
       fi
-      chunk="$remaining"
-      if [ "$chunk" -gt 1 ]; then
-        chunk=1
+      chunk="$remaining_ms"
+      if [ "$chunk" -gt 1000 ]; then
+        chunk=1000
       fi
-      sleep "$chunk"
-      remaining=$((remaining - chunk))
+      sleep "$((chunk / 1000)).$(printf '%03d' $((chunk % 1000)))"
+      remaining_ms=$((remaining_ms - chunk))
     done
   fi
   return 0

@@ -1,0 +1,92 @@
+{
+  "providers": [
+    {
+      "id": "deepseek",
+      "label": "DeepSeek API",
+      "env": "DEEPSEEK_API_KEY",
+      "kind": "api_key",
+      "note": "Chave da plataforma da DeepSeek (platform.deepseek.com, em API keys), para usar a API direto deles. O DeepSeek Harness é outro item, em Por login.",
+      "test_url": "https://api.deepseek.com/models",
+      "quota": "Saldo pré-pago, sem janela de reset."
+    },
+    {
+      "id": "glm",
+      "label": "GLM (Z.ai Coding Plan)",
+      "env": "ZAI_API_KEY",
+      "kind": "api_key",
+      "note": "Personal Coding Plan da Z.ai. Chave criada em z.ai, em API Keys. O teste faz uma chamada mínima ao endereço do Coding Plan. O opencode e o DeepSeek Harness usam esta mesma chave, com o GLM 5.4.",
+      "quota": "Nenhum comando mostra a cota do plano ainda.",
+      "test_cmd": [
+        "sh",
+        "-c",
+        "printf 'Authorization: Bearer %s\\n' \"$ZAI_API_KEY\" | curl -sS -m 60 -o /dev/null -w '%{http_code}' -H @- -H 'Content-Type: application/json' -d '{\"model\":\"glm-4.7\",\"messages\":[{\"role\":\"user\",\"content\":\"OK\"}],\"max_tokens\":5}' https://api.z.ai/api/coding/paas/v4/chat/completions | grep -qx 200"
+      ]
+    },
+    {
+      "id": "cursor",
+      "label": "Cursor",
+      "env": "CURSOR_API_KEY",
+      "kind": "api_key",
+      "note": "Chave de API criada no painel da sua conta Cursor. O teste roda o cursor-agent só com esta chave, sem o login salvo.",
+      "test_cmd": [
+        "sh",
+        "-c",
+        "d=$(mktemp -d) && HOME=\"$d\" cursor-agent status >/dev/null 2>&1; r=$?; rm -rf \"$d\"; exit $r"
+      ],
+      "status_cmd": [
+        "cursor-agent",
+        "status"
+      ],
+      "login_steps": "Já logado no cursor-agent do Beelink (plano Pro). Se cair: cursor-agent login",
+      "quota": "O cursor-agent não mostra cota, só o plano."
+    },
+    {
+      "id": "opencode-go",
+      "label": "OpenCode Go",
+      "env": "OPENCODE_GO_API_KEY",
+      "kind": "api_key",
+      "note": "Chave do OpenCode Go (opencode.ai). A chave antiga do opencode do Beelink venceu.",
+      "test_url": "https://opencode.ai/zen/v1/models",
+      "quota": "O opencode stats mostra gasto local, não a cota do plano."
+    },
+    {
+      "id": "antigravity",
+      "label": "Antigravity (agy)",
+      "kind": "login",
+      "note": "Conta Google do agy no Beelink. A cota aparece no Cockpit.",
+      "status_cmd": [
+        "agy",
+        "usage",
+        "--json"
+      ],
+      "login_steps": "Se cair: no terminal do Beelink rode agy e entre com a conta Google.",
+      "quota": "Cota real: lida do _cota.json da ponte."
+    },
+    {
+      "id": "codex",
+      "label": "Codex (OpenAI)",
+      "kind": "login",
+      "note": "Instalado no Beelink (codex-cli 0.149). A cota aparece no Cockpit depois do primeiro uso.",
+      "status_cmd": [
+        "codex",
+        "login",
+        "status"
+      ],
+      "login_steps": "No terminal do Beelink rode codex login e entre com a conta do ChatGPT.",
+      "quota": "A cota aparece depois do login e do primeiro uso: o painel lê dos registros do próprio Codex."
+    },
+    {
+      "id": "dsh",
+      "label": "DeepSeek Harness (dsh)",
+      "kind": "login",
+      "note": "Programa do Beelink, aberto pelo atalho do menu. Hoje usa o GLM 5.4 com a chave do GLM acima.",
+      "status_cmd": [
+        "sh",
+        "-c",
+        "command -v dsh >/dev/null || test -x \"$HOME/.local/share/mise/shims/dsh\""
+      ],
+      "login_steps": "Não precisa entrar: usa as chaves desta página.",
+      "quota": "Usa a cota do plano escolhido nele (hoje o GLM)."
+    }
+  ]
+}

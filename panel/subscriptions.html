@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llms.surf — Cockpit de assinaturas</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="gui.css" />
+  <style>
+  .ck-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  @media (min-width: 900px) { .ck-grid { grid-template-columns: 1fr 1fr; } }
+  .ck-info { border: 1px solid var(--border, #1E3A5F); border-left: 4px solid var(--data-primary, #00D4FF); border-radius: 8px; padding: 10px 12px; color: var(--text-secondary, #8BA3C7); font-size: .9rem; margin: 10px 0; overflow-wrap: anywhere; }
+  .ck-sub { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 10px;
+            padding: 14px; border-top: 4px solid var(--fg-tertiary); }
+  .ck-sub.zone-blue { border-top-color: var(--data-secondary); }
+  .ck-sub.zone-green, .ck-sub.zone-nitro { border-top-color: var(--data-success); }
+  .ck-sub.zone-yellow { border-top-color: var(--data-primary); }
+  .ck-sub.zone-red { border-top-color: var(--data-alert-critical); }
+  .ck-sub-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .ck-sub-head h3 { margin: 0; font-size: 16px; }
+  .ck-zone { font-family: var(--font-mono); font-size: 12px; color: var(--fg-secondary); }
+  .ck-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .ck-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-default);
+             color: var(--fg-secondary); }
+  .ck-example { border-color: var(--data-primary); color: var(--data-primary); }
+  .ck-block { border-color: var(--data-alert-critical); color: var(--data-alert-critical); }
+  .ck-stale { font-size: 12px; color: var(--data-alert-warning); margin: 4px 0 8px; }
+  .ck-windows { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .ck-window { border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px; color: var(--fg-primary); }
+  .ck-window.governing { border-color: var(--fg-secondary); }
+  .ck-window-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--fg-secondary); }
+  .ck-gov { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-primary);
+            background: var(--bg-surface-active); padding: 1px 6px; border-radius: 4px; }
+  .gauge { width: 100%; height: auto; display: block; max-width: 260px; margin: 4px auto 0; }
+  .ck-eta { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; text-align: center; margin-top: 2px; }
+  .ck-eta .ck-k { display: block; font-size: 10px; color: var(--fg-tertiary); text-transform: uppercase; }
+  .ck-eta .ck-v { display: block; font-family: var(--font-mono); font-size: 15px; font-weight: 600; }
+  .ck-eta.alarm div:first-child .ck-v { color: var(--data-alert-critical); }
+  .ck-used { text-align: center; font-size: 11px; color: var(--fg-tertiary); margin-top: 4px; }
+  .ck-base { font-size: 13px; color: var(--fg-secondary); padding: 10px 0; }
+  .ck-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--fg-secondary); margin: 6px 0 14px; }
+  .ck-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .ck-feed { font-size: 12px; color: var(--fg-tertiary); margin-top: 16px; }
+    .ck-info { border: 1px solid var(--border, #1E3A5F); border-left: 4px solid var(--data-primary, #00D4FF); border-radius: 8px; padding: 10px 12px; color: var(--text-secondary, #8BA3C7); font-size: .9rem; margin: 10px 0; overflow-wrap: anywhere; }
+  .ck-sub { font-size: 1rem; margin: 18px 0 8px; }
+  .ck-unmetered { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .ck-um { border: 1px solid var(--border, #333); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .ck-um span { color: var(--text-secondary, #999); font-size: .85rem; }
+  .ck-um .ck-money { font-size: 1.6rem; font-weight: 700; color: var(--fg-primary, #E8F0FE); }
+  .ck-um .ck-nogauge { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-tertiary, #4A6080); }
+</style>
+</head>
+<body class="gui" data-page="subscriptions">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <h2 class="page-title">Cockpit de assinaturas</h2>
+    <p class="page-plain">O ponteiro é o ritmo de gasto comparado ao ritmo que chega no reset sem estourar a
+      reserva (PI). No topo fica o sweet spot. Em contas com duas janelas, a mais apertada governa.
+      Atualiza a cada 10 segundos.</p>
+    <div class="ck-legend">
+      <span><i style="background:var(--data-secondary)"></i>frio &lt; 0.75</span>
+      <span><i style="background:var(--data-success)"></i>sweet spot 0.75–1.05</span>
+      <span><i style="background:var(--data-primary)"></i>alerta até 1.25</span>
+      <span><i style="background:var(--data-alert-critical)"></i>redline</span>
+    </div>
+    <div id="banner"></div>
+    <div class="ck-grid" id="subs"><div class="empty-note">Carregando…</div></div>
+    <div id="unmetered"></div>
+    <div class="ck-feed">Feed de trocas de marcha e botão de Overdrive chegam nas fases 3 e 4.</div>
+    <p class="page-sub" id="sources"></p>
+  </main>
+  <script src="gui.js"></script>
+  <script src="cockpit.js"></script>
+  <script>
+  "use strict";
+  async function load() {
+    let d;
+    try { d = await getJSON("/api/gui/subscriptions"); }
+    catch (err) { showError(document.getElementById("subs"), err); return; }
+    const subs = d.subscriptions || [];
+    // contas com dados reais primeiro, depois as do arquivo, por fim os exemplos
+    subs.sort((a, b) => (a.example - b.example));
+    document.getElementById("subs").innerHTML = subs.length
+      ? subs.map(Cockpit.subscriptionHtml).join("")
+      : '<div class="empty-note">Nenhuma assinatura ainda.</div>';
+    const bal = d.balances || [];
+    const money = (v, cur) => {
+      const n = Number(v);
+      if (v == null || isNaN(n)) return "—";
+      return (cur === "USD" ? "US$ " : cur === "CNY" ? "¥ " : (cur ? cur + " " : "")) + n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    };
+    const balHtml = bal.length
+      ? '<h2 class="ck-sub">Saldo pré-pago</h2><div class="ck-unmetered">' + bal.map((b) => b.ok
+          ? `<div class="ck-um ck-bal"><b>${esc(b.label)}</b><span class="ck-money">${esc(money(b.total, b.currency))}</span>` +
+            `<span>${b.available ? "Disponível para uso" : "Sem saldo disponível"} · lido ${esc(fmtTs(b.checked_at))}</span></div>`
+          : `<div class="ck-um"><b>${esc(b.label)}</b><span>Não consegui ler o saldo (${esc(b.error || "erro")}).</span></div>`).join("") + "</div>"
+      : "";
+    const un = d.unmetered || [];
+    const unHtml = un.length
+      ? '<h2 class="ck-sub">Sem medidor</h2><div class="ck-unmetered">' +
+        un.map((p) => `<div class="ck-um"><b>${esc(p.label)}</b><span class="ck-nogauge">sem medidor</span><span>${esc(p.quota || "")}</span></div>`).join("") +
+        '</div><p class="page-sub">Sem medidor quer dizer que o plano não informa quanto sobra. Não é cota vazia. Se souber o limite e quando renova, ponha em Planos e chaves.</p>'
+      : "";
+    document.getElementById("unmetered").innerHTML = balHtml + unHtml;
+    const file = (d.sources || [])[0] || {};
+    const banner = [];
+    if (file.example) {
+      banner.push(`<div class="ck-info">As contas marcadas "exemplo" vêm de ${esc(file.path)}. ` +
+        `Para usar as suas, crie ${esc(file.owner_path || "~/.config/llms-surf/subscriptions.json")} no mesmo formato.</div>`);
+    }
+    if (file.errors && file.errors.length) {
+      banner.push(`<div class="alert-banner">Problemas no arquivo: ${file.errors.map(esc).join(" · ")}</div>`);
+    }
+    document.getElementById("banner").innerHTML = banner.join("");
+    document.getElementById("sources").textContent = "Fontes: " + (d.sources || []).map((s) => s.name).join(", ") +
+      " · lido " + fmtTs(d.now);
+  }
+  load();
+  setInterval(load, 10000);
+  </script>
+</body>
+</html>

@@ -113,7 +113,9 @@ BASE="http://127.0.0.1:$PORT"
 echo "--- T1: páginas respondem 200 com marcador ---"
 check_page() { # $1=página $2=marcador
   body=$(gui_get "$BASE/$1" || true)
-  if echo "$body" | grep -q -- "$2"; then ok "$1 (marcador '$2')"; else not "$1 sem marcador '$2'"; fi
+  # here-string, not a pipe: grep -q exits on the first match, echo of a big page gets SIGPIPE
+  # and pipefail turned that into a false FAIL (gui.css, ~40 KB)
+  if grep -q -- "$2" <<<"$body"; then ok "$1 (marcador '$2')"; else not "$1 sem marcador '$2'"; fi
 }
 check_page home.html "Now\|Agora"  # english-ok: the page title in either language
 check_page hitl.html "Que nota\|Calibração"

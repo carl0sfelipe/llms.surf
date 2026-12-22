@@ -45,6 +45,11 @@ PANEL_UI_FILES = frozenset({
     "panel/objectives.html",
     "panel/task.html",
     "panel/task-tools.js",
+    "panel/subscriptions.html",
+    "panel/keys.html",
+    "panel/cockpit.js",
+    "data/providers.json",
+    "data/subscriptions.example.json",
 })
 
 LATIN_ACCENTED = "\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff"
