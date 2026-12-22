@@ -129,6 +129,7 @@ def _entry(item: dict, now: datetime) -> dict:
         "id": str(item.get("id") or ""),
         "executor": str(item.get("agent") or item.get("model") or "dispatch"),
         "model": str(item.get("model") or ""),
+        "provider": str(item.get("provider") or ""), "silence": item.get("silence"),
         "title": str(item.get("title") or item.get("task") or item.get("id") or ""),
         "doing": doing_text, "doing_kind": doing_kind,
         "started_at": started, "last_activity_at": last_activity,

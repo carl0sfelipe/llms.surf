@@ -39,6 +39,10 @@ AGY_DEFAULT_EXECUTOR = "antigravity"
 # The model each queue executor runs when the task names none (the Beelink wrappers' defaults).
 QUEUE_EXECUTOR_MODELS = {"glm": "glm-5.3-flash", "deepseek": "deepseek-flash", "go": "deepseek-v4.1-flash",
                          "dsh": "deepseek-flash", "browser-use": "deepseek-flash"}
+# Who bills and serves the call, by model prefix, then by executor.
+PROVIDER_LABELS = {"zai-coding": "Z.ai (plano Coding)", "opencode-go-key": "OpenCode Go", "deepseek": "DeepSeek API"}
+EXECUTOR_PROVIDERS = {"glm": "Z.ai (plano Coding)", "go": "OpenCode Go", "antigravity": "Google (Antigravity)",
+                      "copilot": "GitHub Copilot"}
 MAX_TEXT = 4000
 MAX_BODY = 16000
 MAX_STEPS = 200
@@ -305,6 +309,7 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
     items: list[dict] = []
     if not tasks_dir.is_dir():
         return items
+    silence = _read_json(answers_dir / "_silence.json").get("tasks") or {}
     status = _read_json(answers_dir / "_status.json")
     running = {}
     for entry in status.get(ST_RUNNING) or []:
@@ -382,6 +387,12 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
             "steps": steps, "thinking": [], "run_id": "", "usage": usage,
             "folder": folder, "duration_seconds": duration_s,
         }
+        item["provider"] = PROVIDER_LABELS.get(model.split("/", 1)[0]) or EXECUTOR_PROVIDERS.get(executor, "")
+        sample = silence.get(name)
+        if state == "running" and isinstance(sample, dict):
+            # one sample per minute from bin/silence-watch.py, run by the queue
+            item["silence"] = {k: sample.get(k) for k in
+                               ("state", "silent_seconds", "waiting_on", "limit", "retries")}
         live = live_path(answers_dir, name)
         item["live"] = live.is_file()
         if state == "running" and item["live"]:
