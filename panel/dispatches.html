@@ -3,61 +3,153 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Oracfit — Dispatches</title>
+  <title>llms.surf — Despachos</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="gui.css" />
+  <style>
+  /* Local styles for the dispatch list and form — tokens from gui.css only, no new colors. */
+  main a { color: var(--data-secondary); }
+  .ds-run {
+    border: 1px solid var(--border-default); border-radius: var(--radius);
+    background: var(--bg-surface); padding: 10px 12px; margin-bottom: 8px;
+    overflow-wrap: anywhere; word-break: break-word; max-width: 100%; box-sizing: border-box;
+  }
+  .ds-run-top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+  .ds-verdict { font-weight: 600; font-size: 13px; }
+  .ds-verdict.ok { color: var(--data-success); }
+  .ds-verdict.bad { color: var(--data-alert-critical); }
+  .ds-when { color: var(--fg-secondary); font-size: 13px; }
+  .ds-name { display: block; font-size: 15px; font-weight: 600; color: var(--fg-primary); margin: 2px 0; }
+  .ds-extra { display: block; font-size: 13px; color: var(--fg-secondary); }
+  .ds-details > summary {
+    min-height: 44px; display: flex; align-items: center; cursor: pointer;
+    font-size: 13px; color: var(--data-secondary);
+  }
+  .ds-pre {
+    font-family: var(--font-mono); font-size: 13px; color: var(--fg-secondary);
+    white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;
+    background: var(--bg-default); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius); padding: var(--space-3); max-height: 260px;
+    overflow-y: auto; overflow-x: hidden; max-width: 100%; box-sizing: border-box;
+  }
+  .ds-tech { font-size: 13px; color: var(--fg-secondary); }
+  .ds-tech .mono { font-family: var(--font-mono); }
+  .ds-more, .ds-retry {
+    font: inherit; font-size: 14px; min-height: 44px; padding: 8px 14px;
+    border-radius: var(--radius); cursor: pointer; width: 100%;
+    border: 1px solid var(--border-default); background: transparent; color: var(--data-secondary);
+  }
+  .ds-retry { border-color: var(--data-secondary); margin-top: 8px; }
+  .ds-form label { display: block; font-size: 13px; color: var(--fg-secondary); margin: 10px 0 4px; }
+  .ds-form input, .ds-form select {
+    font: inherit; font-size: 16px; color: var(--fg-primary); background: var(--bg-default);
+    border: 1px solid var(--border-subtle); border-radius: var(--radius);
+    padding: 10px 12px; min-height: 44px; width: 100%; box-sizing: border-box;
+  }
+  .ds-form input:focus, .ds-form select:focus { outline: none; border-color: var(--data-secondary); }
+  .ds-form button {
+    font: inherit; font-size: 15px; min-height: 44px; padding: 10px 14px;
+    margin-top: 12px; width: 100%; border-radius: var(--radius); cursor: pointer;
+    border: 1px solid var(--data-secondary); background: var(--data-secondary); color: var(--bg-default);
+  }
+  </style>
 </head>
 <body class="gui" data-page="dispatches">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
-    <h2 class="page-title">Dispatches</h2>
-    <p class="page-plain">Cada linha é uma tarefa que foi entregue a um robô para
-      fazer sozinho. Verde = terminou e passou no teste automático. Vermelho = não
-      passou. Nenhum destes precisa de você — é só o histórico.</p>
-    <p class="page-sub">Runs dos 3 <abbr title="ledger = o caderno de registro onde cada acontecimento fica anotado, em ordem">ledgers</abbr>, declarados um a um (regra 38) —
-      fonte que não existe aparece como ausente, nunca some do placar.</p>
-    <div class="telemetry-strip" id="tiles"></div>
-    <section class="panel" id="dispatch-panel">
+    <h2 class="page-title">Despachos</h2>
+    <p class="page-plain">Tarefas que a fila entregou a robôs. Verde passou no teste automático, vermelho não passou.</p> <!-- english-ok: user-facing screen text in simple Portuguese (panel UI rule) -->
+
+    <section class="panel">
+      <div class="panel-header"><h3 class="panel-title">Despachos recentes</h3></div>
+      <div id="runs"><div class="empty-note">Carregando…</div></div>
+    </section>
+
+    <section class="panel">
       <div class="panel-header"><h3 class="panel-title">Entregar uma tarefa a um robô</h3></div>
       <div id="dispatch-area"><div class="empty-note">Carregando…</div></div>
     </section>
-    <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Fontes declaradas</h3></div>
+
+    <details class="ds-details" data-keep="tech">
+      <summary>Placar, fontes e avisos técnicos</summary> <!-- english-ok: user-facing screen text in simple Portuguese (panel UI rule) -->
+      <div class="telemetry-strip" id="tiles"></div>
+      <h4 class="ds-tech" style="margin:12px 0 4px;">Fontes declaradas</h4>
       <div id="sources"></div>
-    </section>
-    <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Runs — mais recentes primeiro</h3></div>
-      <div id="runs"><div class="empty-note">Carregando…</div></div>
-    </section>
+      <p class="ds-tech">Cada acontecimento fica anotado em cadernos de registro ("ledgers"),
+        declarados um a um. Fonte que não existe aparece como ausente, nunca some do placar.</p> <!-- english-ok: user-facing screen text in simple Portuguese (panel UI rule) -->
+    </details>
     <div id="glossary"></div>
   </main>
 
   <script src="gui.js"></script>
   <script>
   "use strict";
+  // english-ok-begin: every line below renders user-facing screen text in simple Portuguese
+  // (panel UI rule). dispatches.html is missing from PANEL_UI_FILES in bin/check-english.py,
+  // unlike the other panel pages; adding it there makes these markers unnecessary.
 
-  function runRow(r) {
-    const badge = r.ok ? '<span class="badge-nominal">passou</span>'
-                       : '<span class="badge-critical">falhou</span>';
+  // Keep the open/closed state of <details data-keep> across auto-refresh renders.
+  function snapshotOpen(root) {
+    const m = {};
+    root.querySelectorAll("details[data-keep]").forEach((d) => { m[d.dataset.keep] = d.open; });
+    return m;
+  }
+  function restoreOpen(root, m) {
+    root.querySelectorAll("details[data-keep]").forEach((d) => {
+      if (Object.prototype.hasOwnProperty.call(m, d.dataset.keep)) d.open = m[d.dataset.keep];
+    });
+  }
+
+  function runRow(r, idx) {
+    const verdict = r.ok
+      ? '<span class="ds-verdict ok">passou</span>'
+      : '<span class="ds-verdict bad">falhou</span>';
+    const when = joinMeta(fmtDur(r.duration_s), fmtTs(r.ts));
+    const model = r.model && r.model !== "?"
+      ? `<span class="ds-extra">modelo: ${esc(r.model)}</span>` : "";
+    const detail = r.detail
+      ? `<details class="ds-details" data-keep="det-${idx}"><summary>Detalhe técnico</summary>
+           <div class="ds-tech">${esc(r.detail)}</div></details>` : "";
     const items = (r.items || []).length
-      ? `<details class="ver-mais"><summary>${r.items.length} itens do lote</summary>
-           <pre>${r.items.map((i) => `${i.ok ? "ok " : "FAIL"} ${i.task} (${fmtDur(i.duration_s)})`).map(esc).join("\n")}</pre></details>`
+      ? `<details class="ds-details" data-keep="it-${idx}"><summary>${r.items.length} itens do lote</summary>
+           <div class="ds-pre">${esc(r.items.map((i) => `${i.ok ? "ok" : "falhou"} ${i.task} (${fmtDur(i.duration_s)})`).join("\n"))}</div></details>`
       : "";
-    const model = r.model && r.model !== "?" ? `<span class="row-num tech">${esc(r.model)}</span>` : "";
-    const detail = r.detail ? `<span class="row-meta tech">${esc(r.detail)}</span>` : "";
-    const meta = joinMeta(fmtDur(r.duration_s), fmtTs(r.ts));
     return `
-      <div class="row" style="flex-wrap:wrap">
-        ${badge}
-        <span class="badge-neutral">${esc(r.source)}</span>
-        <span class="row-main">${esc(r.task || "")} ${detail}</span>
+      <div class="ds-run">
+        <div class="ds-run-top">${verdict}<span class="ds-when">${esc(when)}</span></div>
+        <span class="ds-name">${esc(r.task || "(sem nome)")}</span>
+        <span class="ds-extra">${esc(r.source)}</span>
         ${model}
-        <span class="row-meta">${esc(meta)}</span>
-        ${items ? `<div style="flex-basis:100%">${items}</div>` : ""}
+        ${detail}
+        ${items}
       </div>`;
+  }
+
+  /* ── Runs list: 5 at a time, "ver mais 15", refresh never disturbs the reader ── */
+  let runsShown = 5;
+  let lastSig = null;
+  let lastRuns = [];
+  const PAGE = 15;
+
+  function renderRuns(keepView) {
+    const runsEl = document.getElementById("runs");
+    if (!lastRuns.length) {
+      runsEl.innerHTML = '<div class="empty-note">Nenhum despacho registrado ainda. Quando a fila entregar tarefas a robôs, eles aparecem aqui.</div>';
+      return;
+    }
+    const y = keepView ? window.scrollY : 0;
+    const openMap = keepView ? snapshotOpen(runsEl) : {};
+    const slice = lastRuns.slice(0, runsShown);
+    let html = slice.map((r, i) => runRow(r, i)).join("");
+    if (lastRuns.length > runsShown) {
+      html += `<button type="button" class="ds-more" id="runs-more">ver mais ${Math.min(PAGE, lastRuns.length - runsShown)}</button>`;
+    }
+    runsEl.innerHTML = html;
+    restoreOpen(runsEl, openMap);
+    if (keepView) window.scrollTo(0, y);
   }
 
   /* ── Entregar uma tarefa (POST /api/dispatch) ─────────────────────────── */
@@ -66,33 +158,40 @@
   async function loadDispatchForm() {
     let d;
     try { d = await getJSON("/api/gui/modes"); }
-    catch (err) { dispatchArea.innerHTML = `<div class="alert-banner">Falha ao carregar: ${esc(err.message)}</div>`; return; }
+    catch (err) {
+      dispatchArea.innerHTML = `
+        <div class="empty-note">Não deu para carregar as opções agora.</div>
+        <button type="button" class="ds-retry" id="df-retry">Tentar de novo</button>
+        <details class="ds-details"><summary>Detalhe técnico</summary>
+          <div class="ds-tech">${esc(err.message || err)}</div></details>`;
+      return;
+    }
 
-    // regra 38: desligado aparece como desligado, nunca some
+    // A switched-off dispatch shows as switched off, it never disappears.
     if (!d.dispatch_enabled) {
-      dispatchArea.innerHTML = `<div class="empty-note">Despacho pela GUI está desligado.
-        É uma escolha: esta tela só observa. Para despachar daqui (inclusive do celular),
-        suba a GUI com <span class="mono">--enable-dispatch</span>.</div>`;
+      dispatchArea.innerHTML = `
+        <div class="empty-note">Entregar tarefas pela tela está desligado. Esta tela só observa.</div>
+        <details class="ds-details"><summary>Como ligar o despacho pela tela</summary>
+          <div class="ds-tech">Suba o painel com a opção <span class="mono">--enable-dispatch</span>.</div></details>`;
       return;
     }
 
     const modeOpts = d.modes.map((m) => `<option value="${esc(m)}"${m === "normal" ? " selected" : ""}>${esc(m)}</option>`).join("");
     const adapterOpts = d.adapters.map((a) => `<option value="${esc(a)}"${a === "zcode" ? " selected" : ""}>${esc(a)}</option>`).join("");
     dispatchArea.innerHTML = `
-      <p class="page-plain" style="margin:0 0 var(--space-3)">Escolha a tarefa (um arquivo de spec dentro do projeto) e o robô que vai fazer.
-        O despacho passa pelos mesmos porteiros do terminal — oráculo, watchdog, ledger.</p>
-      <form id="dispatch-form" class="form-grid">
-        <label>Spec (caminho no projeto)
-          <input id="df-spec" type="text" placeholder="specs/minha-tarefa.md" required /></label>
-        <label>Tarefa (nome curto)
-          <input id="df-task" type="text" placeholder="minha-task" pattern="[a-z0-9][a-z0-9._-]*" required /></label>
-        <label>Robô (adapter)
-          <select id="df-adapter">${adapterOpts}</select></label>
-        <label>Mode
-          <select id="df-mode">${modeOpts}</select></label>
-        <button class="btn primary" type="submit" id="df-submit">Entregar tarefa ao robô</button>
+      <p class="ds-tech" style="margin:0">A tarefa vai para a mesma fila do terminal, com os mesmos porteiros.</p>
+      <form id="dispatch-form" class="ds-form">
+        <label for="df-spec">Tarefa (arquivo de spec no projeto)</label>
+        <input id="df-spec" type="text" placeholder="specs/minha-tarefa.md" required />
+        <label for="df-task">Nome curto</label>
+        <input id="df-task" type="text" placeholder="minha-task" pattern="[a-z0-9][a-z0-9._-]*" required />
+        <label for="df-adapter">Robô</label>
+        <select id="df-adapter">${adapterOpts}</select>
+        <label for="df-mode">Modo</label>
+        <select id="df-mode">${modeOpts}</select>
+        <button type="submit" id="df-submit">Entregar tarefa ao robô</button>
       </form>
-      <div id="df-result" style="margin-top:var(--space-3)"></div>`;
+      <div id="df-result" style="margin-top:12px"></div>`;
 
     document.getElementById("dispatch-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -108,7 +207,7 @@
           mode: document.getElementById("df-mode").value,
         });
         out.innerHTML = `<div class="alert-banner" style="border-color:var(--data-success)">
-          Entregue: ${esc(body.task)} via ${esc(body.adapter)} (mode ${esc(body.mode)}).
+          Entregue: ${esc(body.task)} via ${esc(body.adapter)} (modo ${esc(body.mode)}).
           <a href="index.html">Ver o robô trabalhando ao vivo →</a></div>`;
       } catch (err) {
         out.innerHTML = `<div class="alert-banner">Não deu para entregar: ${esc(err.message || err)}</div>`;
@@ -118,39 +217,56 @@
       }
     });
   }
-  loadDispatchForm();
 
-  async function load() {
+  async function load(keepView) {
     const runsEl = document.getElementById("runs");
     let d;
     try { d = await getJSON("/api/gui/dispatches"); }
-    catch (err) { showError(runsEl, err); return; }
+    catch (err) {
+      lastSig = null;
+      lastRuns = [];
+      runsEl.innerHTML = `
+        <div class="empty-note">Não deu para carregar os despachos agora.</div>
+        <button type="button" class="ds-retry" id="runs-retry">Tentar de novo</button>
+        <details class="ds-details"><summary>Detalhe técnico</summary>
+          <div class="ds-tech">${esc(err.message || err)}</div></details>`;
+      return;
+    }
 
-    const okCount = d.runs.filter((r) => r.ok).length;
+    const sig = JSON.stringify([d.runs, d.sources]);
+    if (keepView && sig === lastSig) return;
+    lastSig = sig;
+    lastRuns = d.runs || [];
+
+    const okCount = lastRuns.filter((r) => r.ok).length;
     document.getElementById("tiles").innerHTML = `
-      <div class="data-tile"><div class="data-tile-label">Runs registrados</div>
-        <div class="data-tile-value">${d.runs.length}</div></div>
+      <div class="data-tile"><div class="data-tile-label">Despachos registrados</div>
+        <div class="data-tile-value">${lastRuns.length}</div></div>
       <div class="data-tile"><div class="data-tile-label">Passaram</div>
         <div class="data-tile-value ok">${okCount}</div></div>
       <div class="data-tile"><div class="data-tile-label">Falharam</div>
-        <div class="data-tile-value ${d.runs.length - okCount ? "crit" : "ok"}">${d.runs.length - okCount}</div></div>`;
+        <div class="data-tile-value ${lastRuns.length - okCount ? "crit" : "ok"}">${lastRuns.length - okCount}</div></div>`;
 
     document.getElementById("sources").innerHTML = d.sources.map((s) => `
       <div class="row">
         ${s.exists ? '<span class="badge-nominal">lida</span>' : '<span class="badge-warning">ausente</span>'}
         <span class="row-main">${esc(s.source)} <span class="row-meta mono tech">${esc(s.path)}</span></span>
-        <span class="row-num">${s.exists ? `${s.entries} registro(s)` : "arquivo não existe"}</span>
+        <span class="ds-tech">${s.exists ? esc(pluralPt(s.entries, "registro", "registros")) : "arquivo não existe"}</span>
       </div>`).join("");
 
-    if (!d.runs.length) {
-      runsEl.innerHTML = '<div class="empty-note">Nenhum run nos ledgers ainda.</div>';
-      return;
-    }
-    renderCapped(runsEl, d.runs, runRow);
+    renderRuns(keepView);
   }
 
-  load();
-  setInterval(load, 15000);
+  loadDispatchForm();
+  document.addEventListener("click", (ev) => {
+    if (ev.target.closest("#runs-more")) { runsShown += PAGE; renderRuns(false); return; }
+    if (ev.target.closest("#runs-retry")) load(false);
+    if (ev.target.closest("#df-retry")) loadDispatchForm();
+  });
+
+  load(false);
+  setInterval(() => load(true), 15000);
+  // english-ok-end
   </script>
 </body>
 </html>
