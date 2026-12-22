@@ -37,7 +37,7 @@ const DATA = {
   },
 
   stats: {
-    incidents: 127,
+    incidents: 128,
     models: 31,
     modes: 21,
     adapters: 9,

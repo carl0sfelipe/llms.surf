@@ -17,12 +17,12 @@ Orchestrate work across AI models from the CLIs you already have. Code — not t
 - Your expensive plan does the part that needs a brain; free models do the rest for cents. (1%/99% is the pitch, not a measurement.)
 - Every task carries an **oracle**: a real command that only passes when the work exists.
 - Every run shows where the money went — per-provider token accounting, local, yours.
-- Every failure becomes an incident; every recurring incident becomes code that refuses. **127 postmortems in this cut.**
+- Every failure becomes an incident; every recurring incident becomes code that refuses. **128 postmortems in this cut.**
 - Even the AI judge is watched: one write, and code kills it.
 
 [![License](https://img.shields.io/badge/license-AGPL--3.0%20%2B%20MIT-blue.svg)](NOTICE)
 [![Version](https://img.shields.io/badge/version-0.6.0-brightgreen.svg)](VERSION)
-[![Incidents](https://img.shields.io/badge/incidents%E2%86%92mechanisms-127-orange.svg)](incidents/)
+[![Incidents](https://img.shields.io/badge/incidents%E2%86%92mechanisms-128-orange.svg)](incidents/)
 
 ---
 
@@ -117,7 +117,7 @@ resets. Only real silence dies.
   ledger.
 - **Usage hub** — token/quota tracking from local sources only, so the
   orchestrator picks the cheapest viable model per task.
-- **The memory** — 127 incident postmortems in this cut, 31 models in the registry,
+- **The memory** — 128 incident postmortems in this cut, 31 models in the registry,
   21 modes, 9 adapters + stub, 88 test suites guarding the guards.
 
 ---
@@ -147,7 +147,7 @@ bin/llms-surf gui                        # watch it live, score it after
 ```
 
 Adding your own pipeline is one YAML file (`llms-surf mode init <id>`). `llms-surf mode show <id>` prints the shape of a mode, `mode share` gives you the YAML to post and `mode add` installs someone else's.
-Every failure you hit: `bin/incident.sh new` — that's how the 127 in this cut happened.
+Every failure you hit: `bin/incident.sh new` — that's how the 128 in this cut happened.
 
 ---
 
