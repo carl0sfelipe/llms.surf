@@ -295,7 +295,9 @@ if str(BIN_DIR) not in sys.path:
     sys.path.insert(0, str(BIN_DIR))
 import lib_agy_actions  # noqa: E402
 import lib_delegations  # noqa: E402
+import lib_engine_usage  # noqa: E402
 import lib_fronts  # noqa: E402
+import lib_gpu  # noqa: E402
 import lib_media  # noqa: E402
 import lib_objectives  # noqa: E402
 import lib_pacing_sources  # noqa: E402
@@ -2470,6 +2472,18 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/subscriptions":
             self._json_response(200, lib_pacing_sources.build(self.agy_queue))
+            return
+        if parsed.path == "/api/gui/engine-usage":
+            qs = parse_qs(parsed.query)
+            raw = (qs.get("days") or ["7"])[0]
+            try:
+                days = max(1, min(int(raw), 365))
+            except ValueError:
+                days = 7
+            self._json_response(200, lib_engine_usage.build(self.agy_queue, days=days))
+            return
+        if parsed.path == "/api/gui/gpu":
+            self._json_response(200, lib_gpu.sample())
             return
         if parsed.path == "/api/gui/keys":
             self._json_response(200, lib_secrets.status())

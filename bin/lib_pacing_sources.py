@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import time
 from datetime import datetime, timedelta, timezone
@@ -489,6 +490,116 @@ def glm_subscriptions(now: datetime) -> list[dict]:
              "windows": windows, "source": "zai-quota", "updated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ")}]
 
 
+# ── GitHub Copilot ───────────────────────────────────────────────────────────
+# `gh api copilot_internal/user` reports the plan quota:
+# quota_snapshots.premium_interactions {percent_remaining, remaining, entitlement} and
+# quota_reset_date. There is no rate in the answer, so the burn rate is estimated from local samples
+# (like GLM). When `gh` is missing or fails, the cockpit shows "sem medidor" instead.
+COPILOT_CACHE_S = 5 * 60
+_copilot_cache: dict[str, tuple[float, dict | None]] = {}
+
+
+def _copilot_reset(value) -> datetime | None:
+    t = _to_reset(value)
+    if t is not None:
+        return t
+    if isinstance(value, str):
+        try:
+            return datetime.strptime(value.strip()[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+    return None
+
+
+def copilot_quota(now: datetime) -> dict | None:
+    """The raw quota_snapshots.premium_interactions document, or None when gh has no reading."""
+    hit = _copilot_cache.get("copilot")
+    if hit and time.monotonic() - hit[0] < COPILOT_CACHE_S:
+        return hit[1]
+    cmd = os.environ.get("ORACFIT_COPILOT_CMD")
+    argv = shlex.split(cmd) if cmd else ["gh", "api", "copilot_internal/user"]
+    doc: dict | None = None
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=10)
+        if proc.returncode == 0:
+            parsed = json.loads(proc.stdout)
+            if isinstance(parsed, dict):
+                snap = parsed.get("quota_snapshots", {})
+                if isinstance(snap, dict) and isinstance(snap.get("premium_interactions"), dict):
+                    doc = parsed
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError, ValueError):
+        doc = None
+    _copilot_cache["copilot"] = (time.monotonic(), doc)
+    return doc
+
+
+def copilot_subscriptions(now: datetime) -> list[dict]:
+    doc = copilot_quota(now)
+    if doc is None:
+        return []
+    snap = doc["quota_snapshots"]["premium_interactions"]
+    pct = snap.get("percent_remaining")
+    reset = _copilot_reset(doc.get("quota_reset_date") or snap.get("quota_reset_date"))
+    if not isinstance(pct, (int, float)) or isinstance(pct, bool) or reset is None:
+        return []
+    used = round(max(0.0, min(100.0, 100.0 - float(pct))), 2)
+    reset_iso = reset.strftime("%Y-%m-%dT%H:%M:%SZ")
+    points = _record_sample("copilot", "interactions", used, reset_iso, now)
+    rate = _sampled_rate(points, 24.0)
+    w = {"window_id": "interactions", "label": "Interações", "limit": 100, "used": used,  # english-ok: UI label
+         "reset_at": reset_iso, "rate_estimated": True}
+    if rate is not None:
+        w["burn_rate_24h"] = round(rate * 24, 4)
+    remaining = snap.get("remaining")
+    entitlement = snap.get("entitlement")
+    sub = {"id": "copilot", "label": "GitHub Copilot", "provider": "github", "tier": "TIER_2_WORK",
+           "policy": "PACE_TO_RESET", "unit": "pct", "reserve_pct": 0.05, "agent_cutoff_pct": 0.95,
+           "windows": [w], "source": "copilot", "updated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    if isinstance(remaining, (int, float)) and not isinstance(remaining, bool):
+        sub["remaining"] = remaining
+    if isinstance(entitlement, (int, float)) and not isinstance(entitlement, bool):
+        sub["entitlement"] = entitlement
+    return [sub]
+
+
+# ── quota alerts (yellow > 80%, red 100% or balance exhausted) ───────────────
+BRT = timezone(timedelta(hours=-3))
+
+
+def reset_hhmm(reset_at) -> str | None:
+    """The reset time in Brasilia (UTC-3), e.g. '10:37', for the alert banner."""
+    t = lp.parse_time(reset_at)
+    return t.astimezone(BRT).strftime("%H:%M") if t is not None else None
+
+
+def alerts(evaluated: list[dict], bal: list[dict]) -> list[dict]:
+    out: list[dict] = []
+    for s in evaluated:
+        for w in s.get("windows") or []:
+            used_pct = w.get("used_pct")
+            if used_pct is None:
+                continue
+            if used_pct >= 1.0:
+                level = "red"
+            elif used_pct > 0.8:
+                level = "yellow"
+            else:
+                continue
+            out.append({"level": level, "executor": s.get("label", s.get("id", "")),
+                        "window": w.get("label", w.get("window_id", "")),
+                        "used_pct": round(used_pct * 100, 1), "reset_at": w.get("reset_at"),
+                        "reset_hhmm": reset_hhmm(w.get("reset_at"))})
+    for b in bal:
+        if not b.get("ok"):
+            continue
+        total = lp._num(b.get("total"))
+        if not b.get("available") or (total is not None and total <= 0):
+            out.append({"level": "red", "executor": b.get("label", "DeepSeek"), "window": "saldo",  # english-ok: UI label
+                        "used_pct": 100, "reset_at": None, "reset_hhmm": None,
+                        "balance_exhausted": True})
+    return out
+
+
 def unmetered_providers(sub_ids: list[str], skip: tuple[str, ...] = ()) -> list[dict]:
     """Providers from data/providers.json with no subscription in the cockpit yet."""
     try:
@@ -515,7 +626,8 @@ def build(repo: Path | None, now: datetime | None = None,
     file_subs = file_src["subscriptions"]
     overrides = {s["id"]: s for s in file_subs
                  if str(s.get("id", "")).startswith("antigravity-") or s.get("id") == "codex"}
-    real = agy_subscriptions(repo, overrides, now) + codex_subscriptions(overrides, now) + glm_subscriptions(now)
+    real = agy_subscriptions(repo, overrides, now) + codex_subscriptions(overrides, now) \
+        + glm_subscriptions(now) + copilot_subscriptions(now)
     real_ids = {s["id"] for s in real}
     subs = real + [s for s in file_subs if s["id"] not in real_ids]
     evaluated = lp.evaluate(subs, now)
@@ -529,7 +641,7 @@ def build(repo: Path | None, now: datetime | None = None,
             ev["stale_reason"] = None if not ev["stale"] else (
                 "sem hora de atualização no _cota.json" if age is None else  # english-ok: UI text
                 f"última leitura da cota há {int(age // 60)} min")  # english-ok: UI text
-        elif raw.get("source") == "zai-quota":
+        elif raw.get("source") in ("zai-quota", "copilot"):
             ev["updated_at"] = raw.get("updated_at")
             ev["stale"] = False
             ev["stale_reason"] = None
@@ -544,11 +656,18 @@ def build(repo: Path | None, now: datetime | None = None,
             ev["stale_reason"] = file_src.get("stale_reason")
             ev["updated_at"] = file_src.get("updated_at") if not file_src.get("example") else None
         ev["example"] = raw.get("source") == "example"
+        for extra in ("remaining", "entitlement"):
+            if raw.get(extra) is not None:
+                ev[extra] = raw[extra]
+    unmetered = unmetered_providers([s["id"] for s in subs], tuple(b["id"] for b in bal if b.get("ok")))
+    if "copilot" not in real_ids and not any(u["id"] == "copilot" for u in unmetered):
+        unmetered.append({"id": "copilot", "label": "GitHub Copilot", "quota": "sem medidor"})  # english-ok: UI text
     return {
         "ok": True, "now": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "subscriptions": evaluated,
         "balances": bal,
-        "unmetered": unmetered_providers([s["id"] for s in subs], tuple(b["id"] for b in bal if b.get("ok"))),
+        "unmetered": unmetered,
+        "alerts": alerts(evaluated, bal),
         "sources": [{k: file_src.get(k) for k in ("name", "path", "example", "stale", "stale_reason",
                                                     "errors", "owner_path")}] +
                    [{"name": s["source"], "subscription": s["id"]} for s in real],
