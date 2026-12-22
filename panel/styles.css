@@ -1,156 +1,17 @@
-/* Oracfit panel — Mission Control design system */
+/* Oracfit panel — live-run screen (index.html) on top of the gui.css shell.
+ * gui.css owns tokens, the sidebar shell, .panel/.btn/.row primitives; this
+ * file keeps only the live-run widgets (feed, pipeline, stage log, quota,
+ * batch) and the session strip. */
 
 :root {
-  /* Mission Control tokens */
-  --bg-default: #0B1120;
-  --bg-surface: #111827;
-  --bg-surface-hover: #1A2535;
-  --bg-surface-active: #1E3A5F;
-  --border-default: #1E3A5F;
-  --border-subtle: #162035;
-  --data-primary: #FFB800;
-  --data-secondary: #00D4FF;
-  --data-alert-critical: #FF4757;
-  --data-alert-warning: #FF9F43;
-  --data-success: #26DE81;
-  --fg-primary: #E8F0FE;
-  --fg-secondary: #8BA3C7;
-  --fg-tertiary: #4A6080;
-
-  /* Legacy aliases (smoke test + internal refs) */
-  --bg: var(--bg-default);
-  --surface: var(--bg-surface);
-  --raised: var(--bg-surface-hover);
-  --text: var(--fg-primary);
-  --muted: var(--fg-secondary);
-  --outline: var(--border-default);
-  --ok: var(--data-success);
-  --err: var(--data-alert-critical);
-  --warn: var(--data-alert-warning);
-  --metric: var(--data-primary);
-  --live: var(--data-secondary);
-  --think: var(--fg-secondary);
+  /* Legacy aliases still referenced by this file */
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-  --radius: 4px;
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --transition-fast: 100ms ease-in;
-  --transition-base: 150ms ease-out;
-  --transition-slow: 300ms ease-out;
 }
 
 * { box-sizing: border-box; }
 
-/* nav para as páginas da GUI (oracfit gui) — mesmo design system */
-.guinav {
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-  margin-left: var(--space-4);
-  font-size: 12px;
-}
-
-.guinav a {
-  color: var(--fg-secondary);
-  text-decoration: none;
-  transition: color var(--transition-fast);
-}
-
-.guinav a:hover { color: var(--data-secondary); }
-
-.guinav-here {
-  color: var(--fg-primary);
-  border-bottom: 1px solid var(--data-secondary);
-}
-
-body {
-  margin: 0;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-default);
-  color: var(--fg-primary);
-  font-family: var(--ui);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-/* ── panel primitives ── */
-.panel {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
-}
-
-.panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.panel-title,
-.toolbar-label {
-  font-size: 13px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--fg-secondary);
-}
-
-/* ── topbar / session-bar ── */
-.topbar {
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border-default);
-  padding: var(--space-2) var(--space-4);
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-
-.topbar-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-.topbar-row.meta-row {
-  margin-top: var(--space-2);
-  font-size: 13px;
-}
-
-.brand {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  color: var(--fg-primary);
-}
-
-.badge.observe-only {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--fg-secondary);
-  background: rgba(139, 163, 199, 0.1);
-  border: 1px solid rgba(139, 163, 199, 0.25);
-  padding: 2px 8px;
-  border-radius: 2px;
-}
-
-.credit {
-  margin-left: auto;
-  color: var(--fg-tertiary);
-  font-size: 12px;
-}
+/* ── panel primitives (margins only; gui.css draws the box) ── */
 
 .field { display: flex; flex-direction: column; gap: 2px; }
 
@@ -250,17 +111,6 @@ body {
 }
 
 /* ── hint + HITL ── */
-.observe-hint {
-  margin: 0;
-  padding: var(--space-2) var(--space-4);
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border-subtle);
-  color: var(--fg-tertiary);
-  font-size: 12px;
-}
-
-.observe-hint em { color: var(--fg-secondary); font-style: normal; }
-
 .hitl {
   display: flex;
   flex-direction: column;
@@ -312,7 +162,7 @@ body {
   color: var(--fg-primary);
   padding: 6px 14px;
   border-radius: var(--radius);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
   font-family: var(--ui);
   transition: border-color var(--transition-fast), background var(--transition-fast);

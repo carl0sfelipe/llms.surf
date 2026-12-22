@@ -26,19 +26,29 @@
   .row.todo-feito .row-main { color: var(--fg-tertiary); text-decoration: line-through; }
   .row.todo-andamento { border-color: var(--border-default); background: var(--bg-surface-hover); }
   .todo-sources { font-family: var(--font-mono); font-size: 11px; color: var(--fg-tertiary); }
+  /* Touch-friendly collapsibles for notes and how-to-setup (local, not gui.css). */
+  details.ver-mais.setup-note > summary {
+    font-size: 14px; color: var(--data-secondary); cursor: pointer;
+    min-height: 44px; display: flex; align-items: center;
+  }
+  details.ver-mais.setup-note pre { font-size: 13px; }
+  .setup-note .ctx-value, .setup-note .ctx-value.mono { font-size: 13px; }
+  .retry-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
   </style>
 </head>
 <body class="gui" data-page="todo">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
     <h2 class="page-title">TODO — backlog de anéis</h2>
-    <p class="page-plain">A lista de trabalho de um projeto, como um checklist:
-      o que os robôs já entregaram (verde), o que está sendo feito agora e o que
-      ainda está na fila do
-      <abbr title="backlog = a lista versionada de itens planejados (docs/BACKLOG.md do projeto)">backlog</abbr>.
-      Atualiza sozinha a cada 5 segundos.</p>
-    <p class="page-sub" id="target-line">Carregando…</p>
-    <div id="lead"></div>
+    <p class="page-plain">A lista de trabalho do projeto como um checklist: o que já foi entregue, o que está sendo feito e o que ainda espera.</p> <!-- english-ok: panel UI, pt-BR -->
+    <details class="ver-mais setup-note" style="margin-bottom:var(--space-4)">
+      <summary>Detalhes desta tela</summary> <!-- english-ok: panel UI, pt-BR -->
+      <div class="ctx-value">Atualiza sozinha a cada 5 segundos. A ordem vem do
+        <abbr title="backlog = a lista versionada de itens planejados (docs/BACKLOG.md do projeto)">backlog</abbr>
+        do projeto, casada com os anéis que os robôs já fecharam.</div> <!-- english-ok: panel UI, pt-BR -->
+    </details>
+    <p class="page-sub" id="target-line"></p>
+    <div id="lead"><div class="empty-note">Carregando…</div></div>
     <div id="tiles" class="telemetry-strip"></div>
     <div class="hitl-progress" id="progress" hidden>
       <span class="label" id="progress-label"></span>
@@ -59,7 +69,8 @@
   <script>
   "use strict";
 
-  const MARKS = { feito: "✓", andamento: "▶", fila: "○", abortado: "✕" };
+  const MARKS = { feito: "✓", andamento: "▶", fila: "○", abortado: "✕" };  // english-ok: status marks
+  let mode = "loading";
   const BADGES = {
     feito: '<span class="badge-nominal">feito</span>',
     andamento: '<span class="badge-warning">em andamento</span>',
@@ -131,12 +142,65 @@
       <div class="data-tile-value${cls ? " " + cls : ""}">${value}</div></div>`;
   }
 
+  function emptyNote(text) {
+    return `<div class="empty-note">${text}</div>`;
+  }
+
+  function friendlyError(err) {
+    // One sentence in plain Portuguese + the technical reason tucked away.
+    return `<div class="alert-banner">Não deu para carregar a lista agora.</div> <!-- english-ok: panel UI, pt-BR -->
+      <div class="retry-row">
+        <button class="btn primary" id="todo-retry" type="button">Tentar de novo</button>
+        <details class="ver-mais setup-note"><summary>ver o motivo técnico</summary> <!-- english-ok: panel UI, pt-BR -->
+          <pre>${esc(String(err && err.message || err))}</pre></details>
+      </div>`;
+  }
+
+  function notConfiguredHTML(reason) {
+    return `<div class="action-lead calm">
+        <span class="lead-text">Este painel não está ligado a nenhum projeto neste computador. A lista de trabalho aparece aqui quando um projeto é ligado.</span> <!-- english-ok: panel UI, pt-BR -->
+      </div>
+      <details class="ver-mais setup-note"><summary>Como ligar um projeto</summary>
+        <pre>oracfit gui --target /caminho/do/projeto</pre> <!-- english-ok: panel UI, pt-BR -->
+        ${reason ? `<div class="ctx-value mono">${esc(reason)}</div>` : ""}
+      </details>`;
+  }
+
   async function load() {
     const itemsEl = document.getElementById("items");
     let d;
     try { d = await getJSON(API); }
-    catch (err) { showError(itemsEl, err); return; }
+    catch (err) {
+      if (mode !== "error") {
+        mode = "error";
+        document.getElementById("target-line").textContent = "";
+        document.getElementById("lead").innerHTML = friendlyError(err);
+        document.getElementById("tiles").innerHTML = "";
+        document.getElementById("progress").hidden = true;
+        document.getElementById("run-line").textContent = "";
+        document.getElementById("sources").textContent = "";
+        itemsEl.innerHTML = emptyNote("Sem lista enquanto a tela não carrega."); // english-ok: panel UI, pt-BR
+        const btn = document.getElementById("todo-retry");
+        if (btn) btn.addEventListener("click", () => { mode = "loading"; load(); });
+      }
+      return;
+    }
 
+    if (d.configured === false) {
+      if (mode !== "unconfigured") {
+        mode = "unconfigured";
+        document.getElementById("target-line").textContent = "";
+        document.getElementById("lead").innerHTML = notConfiguredHTML(d.reason || "");
+        document.getElementById("tiles").innerHTML = "";
+        document.getElementById("progress").hidden = true;
+        document.getElementById("run-line").textContent = "";
+        document.getElementById("sources").textContent = "";
+        itemsEl.innerHTML = emptyNote("Nada para listar enquanto nenhum projeto está ligado."); // english-ok: panel UI, pt-BR
+      }
+      return;
+    }
+
+    mode = "ok";
     const c = d.counters;
     document.getElementById("target-line").innerHTML =
       `Alvo: <span class="mono">${esc(d.target)}</span>` +
@@ -176,9 +240,9 @@
     }
 
     if (!d.items.length) {
-      itemsEl.innerHTML = '<div class="empty-note">Sem itens: nem backlog nem anéis neste alvo ainda.</div>';
+      itemsEl.innerHTML = emptyNote("Sem itens: nem backlog nem anéis neste alvo ainda."); // english-ok: panel UI, pt-BR
     } else {
-      renderCapped(itemsEl, d.items, itemRow(d.state), 8);
+      renderCapped(itemsEl, d.items, itemRow(d.state), 5);
     }
 
     document.getElementById("sources").textContent =

@@ -3,28 +3,43 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Oracfit — Incidents</title>
+  <title>Oracfit — Incidentes</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="gui.css" />
+  <style>
+    /* Touch-friendly collapsibles + retry row (local, not gui.css). */
+    details.ver-mais.setup-note > summary {
+      font-size: 14px; color: var(--data-secondary); cursor: pointer;
+      min-height: 44px; display: flex; align-items: center;
+    }
+    details.ver-mais.setup-note pre { font-size: 13px; }
+    .setup-note .ctx-value, .setup-note .ctx-value.mono { font-size: 13px; }
+    .retry-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+  </style>
 </head>
 <body class="gui" data-page="incidents">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
-    <h2 class="page-title">Incidents</h2>
-    <p class="page-plain">Este é o diário de erros do sistema. Cada erro registrado
-      deve virar uma proteção para não acontecer de novo. A lista de cima mostra os
-      erros que ainda estão SEM proteção — é o que vale atenção.</p>
-    <p class="page-sub">Falha registrada vira proteção (regra 16). Fonte:
-      <span class="mono">incident.sh audit</span> + arquivos de <span class="mono">incidents/</span>.</p>
-    <div id="lead"></div>
+    <h2 class="page-title">Incidentes</h2>
+    <p class="page-plain">O diário de erros do sistema. Em cima, o que ainda precisa de você; os avisos antigos ficam recolhidos.</p> <!-- english-ok: panel UI, pt-BR -->
+    <details class="ver-mais setup-note" style="margin-bottom:var(--space-4)">
+      <summary>Detalhes desta tela</summary> <!-- english-ok: panel UI, pt-BR -->
+      <p class="page-sub" style="margin:0">Cada erro registrado deve virar uma proteção para não acontecer de novo. <!-- english-ok: panel UI, pt-BR -->
+        Fonte: <span class="mono">incident.sh audit</span> + arquivos de <span class="mono">incidents/</span>.</p> <!-- english-ok: panel UI, pt-BR -->
+    </details>
+    <div id="lead"><div class="empty-note">Carregando…</div></div>
     <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Audit — recorríveis sem regra</h3></div>
+      <div class="panel-header"><h3 class="panel-title">O que precisa de você</h3></div> <!-- english-ok: panel UI, pt-BR -->
       <div id="audit"><div class="empty-note">Carregando…</div></div>
+      <details class="ver-mais setup-note" id="audit-old" hidden style="margin-top:var(--space-2)">
+        <summary id="audit-old-label">Avisos antigos do audit</summary> <!-- english-ok: panel UI, pt-BR -->
+        <div id="audit-old-list" class="row-list"></div>
+      </details>
     </section>
     <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Incidents recentes</h3>
+      <div class="panel-header"><h3 class="panel-title">Incidentes recentes</h3> <!-- english-ok: panel UI, pt-BR -->
         <span class="row-meta" id="total"></span></div>
       <div id="list"><div class="empty-note">Carregando…</div></div>
     </section>
@@ -35,42 +50,93 @@
   <script>
   "use strict";
 
+  function auditRow(ln, debt) {
+    return `
+      <div class="row">
+        ${debt ? '<span class="badge-warning">sem regra</span>' : '<span class="badge-neutral">nota</span>'} <!-- english-ok: panel UI, pt-BR -->
+        <span class="row-main">${esc(ln)}</span>
+      </div>`;
+  }
+
+  function friendlyError(err, retryId) {
+    return `
+      <div class="alert-banner">Não deu para carregar agora.</div> <!-- english-ok: panel UI, pt-BR -->
+      <div class="retry-row">
+        <button class="btn primary" id="${retryId}" type="button">Tentar de novo</button> <!-- english-ok: panel UI, pt-BR -->
+        <details class="ver-mais setup-note"><summary>ver o motivo técnico</summary> <!-- english-ok: panel UI, pt-BR -->
+          <pre>${esc(String(err && err.message || err))}</pre></details>
+      </div>`;
+  }
+
   async function load() {
     const listEl = document.getElementById("list");
     let d;
     try { d = await getJSON("/api/gui/incidents"); }
-    catch (err) { showError(listEl, err); return; }
+    catch (err) {
+      document.getElementById("lead").innerHTML = "";
+      document.getElementById("audit").innerHTML = friendlyError(err, "inc-retry");
+      document.getElementById("audit-old").hidden = true;
+      listEl.innerHTML = "";
+      document.getElementById("total").textContent = "";
+      document.getElementById("inc-retry").addEventListener("click", load);
+      return;
+    }
 
     const debts = (d.audit && d.audit.debts) || [];
     document.getElementById("lead").innerHTML = debts.length
-      ? `<div class="action-lead"><span class="lead-text">${debts.length} incidente(s) recorrível(is) ainda sem regra.</span>
-         <span class="lead-meta">próximo passo: bin/incident.sh promote no terminal (~5 min por regra)</span></div>`
-      : '<div class="action-lead calm"><span class="lead-text">Nenhum recorrível sem regra — o ciclo de feedback está em dia.</span></div>';
+      ? `<div class="action-lead"><span class="lead-text">${debts.length} incidente(s) repetido(s) ainda sem proteção — é o que falta resolver.</span> <!-- english-ok: panel UI, pt-BR -->
+         <details class="ver-mais setup-note"><summary>próximo passo</summary> <!-- english-ok: panel UI, pt-BR -->
+           <div class="ctx-value">Transformar cada incidente repetido em regra no terminal: <span class="mono">bin/incident.sh promote</span> (~5 min por regra).</div> <!-- english-ok: panel UI, pt-BR -->
+         </details></div>`
+      : '<div class="action-lead calm"><span class="lead-text">Nenhum incidente repetido sem proteção — nada precisa de você aqui agora.</span></div>';  // english-ok: panel UI, pt-BR
 
     const auditEl = document.getElementById("audit");
+    const oldBox = document.getElementById("audit-old");
+    const oldList = document.getElementById("audit-old-list");
+    const oldLabel = document.getElementById("audit-old-label");
+    // Old notices stay collapsed AND their rows only render when the reader
+    // opens the collapsible (first open wins; later toggles reuse the rows).
+    const showOld = (label, rows) => {
+      oldLabel.textContent = label;
+      oldBox.hidden = false;
+      if (!oldBox.dataset.bound) {
+        oldBox.dataset.bound = "1";
+        oldBox.addEventListener("toggle", () => {
+          if (oldBox.open && !oldList.childElementCount) oldList.innerHTML = rows;
+        });
+      }
+    };
     if (d.audit && d.audit.ok === false) {
-      auditEl.innerHTML = `<div class="empty-note">Audit indisponível: ${esc(d.audit.error)}</div>`;
+      auditEl.innerHTML = `<div class="empty-note">Audit indisponível agora: ${esc(d.audit.error)}</div>`;  // english-ok: panel UI, pt-BR
+      oldBox.hidden = true;
     } else {
       const lines = d.audit.lines || [];
+      const isDebt = (ln) => ln.includes("DÍVIDA") || ln.includes("DIVIDA");  // english-ok: panel UI, pt-BR
       if (!lines.length) {
-        auditEl.innerHTML = '<div class="empty-note">Audit sem apontamentos.</div>';
+        auditEl.innerHTML = '<div class="empty-note">Nada a fazer: o audit não apontou nada.</div>';  // english-ok: panel UI, pt-BR
+        oldBox.hidden = true;
+      } else if (!debts.length) {
+        auditEl.innerHTML = '<div class="empty-note">Nada a fazer: nenhum incidente repetido sem proteção.</div>';  // english-ok: panel UI, pt-BR
+        showOld(`Avisos antigos do audit (${lines.length})`, lines.map((ln) => auditRow(ln, isDebt(ln))).join(""));  // english-ok: panel UI, pt-BR
       } else {
-        renderCapped(auditEl, lines, (ln) => `
-          <div class="row">
-            ${ln.includes("DÍVIDA") ? '<span class="badge-warning">sem regra</span>' : '<span class="badge-neutral">nota</span>'}
-            <span class="row-main">${esc(ln)}</span>
-          </div>`);
+        auditEl.innerHTML = debts.map((ln) => auditRow(ln, true)).join("");
+        const notes = lines.filter((ln) => !isDebt(ln));
+        if (notes.length) {
+          showOld(`Avisos antigos do audit (${notes.length})`, notes.map((ln) => auditRow(ln, false)).join(""));  // english-ok: panel UI, pt-BR
+        } else {
+          oldBox.hidden = true;
+        }
       }
     }
 
-    document.getElementById("total").textContent = `${d.total} no total`;
+    document.getElementById("total").textContent = `${d.total} no total`;  // english-ok: panel UI, pt-BR
     renderCapped(listEl, d.incidents, (i) => `
       <div class="row">
         <span class="row-main">${esc(i.title)}</span>
         <span class="row-meta mono">${esc(i.path.split("/").pop())}</span>
         <span class="row-meta">${fmtTs(i.mtime)}</span>
       </div>`);
-    if (!d.incidents.length) listEl.innerHTML = '<div class="empty-note">Nenhum incident registrado.</div>';
+    if (!d.incidents.length) listEl.innerHTML = '<div class="empty-note">Nenhum incidente registrado ainda.</div>';  // english-ok: panel UI, pt-BR
   }
 
   load();
