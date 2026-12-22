@@ -10,6 +10,7 @@ const GUI_PAGES = [
   { group: "Todo dia", items: [
     { href: "home.html", label: "Agora", id: "home" },
     { href: "vote.html", label: "Votar", id: "vote" },
+    { href: "record.html", label: "Gravar sons", id: "record" },
     { href: "media.html", label: "Galeria", id: "media" },
     { href: "fronts.html", label: "Frentes", id: "fronts" },
     { href: "subscriptions.html", label: "Cockpit", id: "subscriptions" },

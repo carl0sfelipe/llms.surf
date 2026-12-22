@@ -38,6 +38,13 @@
   }
   .vt-media video, .vt-media img { display: block; width: 100%; max-width: 100%; max-height: 55vh; object-fit: contain; }
   .vt-media audio { display: block; width: 100%; }
+  .vt-cap { margin: 0 0 var(--space-3); }
+  .vt-cap-title { font-size: 13px; color: var(--fg-secondary); margin-bottom: 4px; }
+  .vt-cap-words { margin: 0; font-size: 18px; line-height: 1.75; color: var(--fg-primary); }
+  .vt-word { padding: 2px 3px; border-radius: 3px; cursor: pointer; }
+  .vt-word.is-weak { text-decoration: underline wavy #ffb224 1.5px; text-underline-offset: 5px; }
+  .vt-word.is-now { background: var(--data-secondary); color: var(--bg-default); }
+  .vt-cap-heard { margin: var(--space-2) 0 0; font-size: 14px; line-height: 1.5; color: var(--fg-secondary); }
   .vt-best {
     width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center;
     font-family: var(--font-sans); font-size: 14px; font-weight: 600;

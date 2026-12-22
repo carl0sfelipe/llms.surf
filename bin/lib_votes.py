@@ -7,6 +7,8 @@ both sites write the same files, so names and formats stay identical, Portuguese
   rodadas.json        list of {id, pergunta, opcoes:[{id, label, arquivo, origem}]}  # english-ok: the data file's own Portuguese keys
   votos.jsonl         one line per vote {ts, rodada, escolha, notas:{option_id: 0..10}, comentario}
   votos-export.jsonl  the RSI export of every vote, regenerated from votos.jsonl (temp file + rename)
+  captions.json       optional, {round: {option: {script, heard, words:[{w, t0, t1, p}]}}}: what should
+                      be said, when each word is said, and what a transcriber heard
   media/              the files the rounds point at (the gallery folders are allowed too)
 
 Rules carried over from the old site (votacao.ts): round id /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/,
@@ -40,6 +42,8 @@ ROUNDS_FILE = "rodadas.json"
 VOTES_FILE = "votos.jsonl"
 EXPORT_FILE = "votos-export.jsonl"
 MEDIA_SUBDIR = "media"
+CAPTIONS_FILE = "captions.json"
+WEAK_WORD = 0.45  # below this the transcriber did not recognise the script word in the audio
 FILE_URL = "/api/gui/votes/file"
 
 ROUND_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$")
@@ -222,7 +226,30 @@ def _last_vote_by_round(votes: list[dict]) -> dict[str, str]:
     return last
 
 
-def _round_payload(round_data: dict, voted: bool, last_vote: str | None) -> dict:
+def load_captions(base: Path) -> dict:
+    try:
+        doc = json.loads((base / CAPTIONS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _caption(raw) -> dict | None:
+    """One option's caption, only the fields the screen uses; a broken entry is no caption."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("words"), list):
+        return None
+    words = []
+    for item in raw["words"][:400]:
+        try:
+            words.append({"w": str(item["w"])[:60], "t0": float(item["t0"]), "t1": float(item["t1"]),
+                          "weak": float(item.get("p", 1)) < WEAK_WORD})
+        except (KeyError, TypeError, ValueError):
+            return None
+    return {"words": words, "heard": str(raw.get("heard") or "")[:1000]} if words else None
+
+
+def _round_payload(round_data: dict, voted: bool, last_vote: str | None,
+                   captions: dict | None = None) -> dict:
     """One round for the API: file paths never leave the server; the origin only after the vote."""
     options = []
     for number, opt in enumerate(round_data["options"], 1):
@@ -233,6 +260,9 @@ def _round_payload(round_data: dict, voted: bool, last_vote: str | None) -> dict
                          f"&option={quote(opt['id'], safe='')}",
             "kind": opt["kind"],
         }
+        caption = _caption(captions.get(opt["id"])) if isinstance(captions, dict) else None
+        if caption:
+            item["caption"] = caption
         if voted:
             item["origem"] = opt["origem"]
         options.append(item)
@@ -247,7 +277,8 @@ def payload(agy_queue: Path | None) -> dict:
         return {"ok": True, "configured": False, "pending": 0, "rounds": [], "skipped": 0}
     rounds, skipped = load_rounds(agy_queue)
     last = _last_vote_by_round(read_votes(base))
-    out = [_round_payload(r, r["id"] in last, last.get(r["id"])) for r in rounds]
+    captions = load_captions(base)
+    out = [_round_payload(r, r["id"] in last, last.get(r["id"]), captions.get(r["id"])) for r in rounds]
     return {"ok": True, "configured": True, "pending": sum(1 for r in out if not r["voted"]),
             "rounds": out, "skipped": skipped}
 

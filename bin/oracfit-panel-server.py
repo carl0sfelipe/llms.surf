@@ -77,6 +77,14 @@ GUI (2026-08-13) — endpoints READ-ONLY, exceto /api/ring-score:
                           <logs-dir>/media-reviews.jsonl; the state of a file is the last decision
                           for its sha256, so a new or changed file is pending again
 
+SOUNDS (2026-12 — the "Gravar sons" screen, bin/lib_sounds.py) — sounds the AI voice says badly, recorded  # english-ok: screen name
+  by the owner on the phone. ORACFIT_SOUNDS_DIR; voices never leave the machine:
+  /api/gui/sounds       (GET)  {ok, configured, pending, sounds:[{id, say, hint, used_in, example_url,
+                               ready_url, recorded_at}]}
+  /api/gui/sounds/file  (GET/HEAD) ?id=&which=example|ready, by id only
+  /api/gui/sounds?id=   (POST) the raw audio body + X-CSRF-Token; the take is kept as it came and a
+                               cleaned copy is rebuilt
+
 VOTES (2026-12 — the "Votar" screen, bin/lib_votes.py) — the owner scores the videos, the voices and
   the images, one round at a time, blind (no path, no origin before the vote; the origin comes after):
   /api/gui/votes       (GET)  {ok, configured, pending, rounds:[{id, question, kind, voted,
@@ -322,6 +330,7 @@ import lib_pacing_sources  # noqa: E402
 import lib_secrets  # noqa: E402
 import lib_health  # noqa: E402
 import lib_mcp  # noqa: E402
+import lib_sounds  # noqa: E402
 import lib_votes  # noqa: E402
 
 MCP_PATH = "/mcp"
@@ -2408,6 +2417,37 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 self.close_connection = True
 
+    # ── sounds (recorded by the owner, lib_sounds.py) ────────────────────────
+    def _handle_gui_sounds_file(self, qs: dict[str, list[str]], head_only: bool = False) -> None:
+        target = lib_sounds.locate((qs.get("id") or [""])[0], (qs.get("which") or [""])[0])
+        if target is None or target.suffix.lower() not in lib_media.MEDIA_TYPES:
+            self.send_error(404, "no such sound")
+            return
+        self._send_media_file(target, head_only)
+
+    def _handle_sound_save(self, qs: dict[str, list[str]]) -> None:
+        if not self._csrf_ok():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            length = 0
+        if not 0 < length <= lib_sounds.MAX_BYTES:
+            self.close_connection = True  # the body was not read: this connection cannot be reused
+            self._json_response(413, {"ok": False, "error": "recording is empty or too big"})
+            return
+        data = self.rfile.read(length)
+        try:
+            out = lib_sounds.record((qs.get("id") or [""])[0], self.headers.get("Content-Type") or "", data)
+        except lib_sounds.SoundError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        except OSError as exc:
+            self._json_response(500, {"ok": False, "error": f"could not save ({type(exc).__name__})"})
+            return
+        self._json_response(200, {"ok": True, **out})
+
     # ── votes ("Votar" screen, lib_votes.py) ─────────────────────────────────
     def _handle_gui_votes(self) -> None:
         try:
@@ -2704,6 +2744,12 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/gui/media/file":
             self._handle_gui_media_file(parse_qs(parsed.query))
             return
+        if parsed.path == "/api/gui/sounds":
+            self._json_response(200, lib_sounds.payload())
+            return
+        if parsed.path == "/api/gui/sounds/file":
+            self._handle_gui_sounds_file(parse_qs(parsed.query))
+            return
         if parsed.path == "/api/gui/votes":
             self._handle_gui_votes()
             return
@@ -2773,6 +2819,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/gui/media/file":  # headers only: same token check, same path check
             self._handle_gui_media_file(parse_qs(parsed.query), head_only=True)
             return
+        if parsed.path == "/api/gui/sounds/file":
+            self._handle_gui_sounds_file(parse_qs(parsed.query), head_only=True)
+            return
         if parsed.path == "/api/gui/votes/file":
             self._handle_gui_votes_file(parse_qs(parsed.query), head_only=True)
             return
@@ -2812,6 +2861,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/media/review":
             self._handle_media_review()
+            return
+        if parsed.path == "/api/gui/sounds":
+            self._handle_sound_save(parse_qs(parsed.query))
             return
         if parsed.path == "/api/gui/votes":
             self._handle_votes_save()
