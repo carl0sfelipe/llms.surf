@@ -225,9 +225,10 @@ def _last_vote_by_round(votes: list[dict]) -> dict[str, str]:
 def _round_payload(round_data: dict, voted: bool, last_vote: str | None) -> dict:
     """One round for the API: file paths never leave the server; the origin only after the vote."""
     options = []
-    for opt in round_data["options"]:
+    for number, opt in enumerate(round_data["options"], 1):
         item = {
-            "id": opt["id"], "label": opt["label"],
+            # the file's label often names the technique: until the vote the option is only a number
+            "id": opt["id"], "label": opt["label"] if voted else f"Opção {number}",  # english-ok: UI text
             "media_url": f"{FILE_URL}?round={quote(round_data['id'], safe='')}"
                          f"&option={quote(opt['id'], safe='')}",
             "kind": opt["kind"],

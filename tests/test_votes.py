@@ -197,6 +197,14 @@ class VotesLibrary(unittest.TestCase):
         self.write_rounds(sample_rounds(answers))
         self.assertEqual(lib_votes.waiting_count(queue), 2)
 
+    def test_label_that_names_the_technique_is_hidden_until_the_vote(self):
+        rounds = sample_rounds(self.media)
+        rounds[0]["opcoes"][0]["label"] = "Model X"  # english-ok: data file key
+        self.write_rounds(rounds)
+        self.assertNotIn("Model X", json.dumps(lib_votes.payload(None)))
+        self.vote_audio()
+        self.assertIn("Model X", json.dumps(lib_votes.payload(None)))
+
     # ── vote validation ──────────────────────────────────────────────────
     def test_valid_vote_shape(self):
         rec = self.vote_audio()
