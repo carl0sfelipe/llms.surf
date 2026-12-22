@@ -30,7 +30,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lib_delegations as dl  # noqa: E402
+import lib_engine_usage as eu  # noqa: E402
 import lib_secrets  # noqa: E402
+
+PREAMBLE = Path(__file__).resolve().parent.parent / "data" / "dispatch-preamble.md"
 
 ENGINES = {
     "ds": {"label": "DeepSeek API", "env": "DEEPSEEK_API_KEY", "model": "deepseek/deepseek-flash"},
@@ -83,8 +86,9 @@ def describe(event: dict) -> str | None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument("--engine", required=True, choices=sorted(ENGINES))
-    ap.add_argument("--preamble", type=Path, default=None,
-                    help="fixed text sent before every task (same bytes each time, for the model's prompt cache)")
+    ap.add_argument("--preamble", type=Path, default=PREAMBLE,
+                    help="fixed text sent before every task (same bytes each time, for the model's "
+                         "prompt cache; default data/dispatch-preamble.md)")
     ap.add_argument("--title", required=True)
     ap.add_argument("--spec", required=True, type=Path)
     ap.add_argument("--workdir", required=True, type=Path)
@@ -126,6 +130,7 @@ def main() -> int:
         cmd = ["opencode", "run", "--format", "json", "-m", model]
     cmd = cmd + [spec]
     totals: dict = {}
+    usage_acc = eu.new_totals()
     steps = 0
     last_step = 0.0
     started = time.monotonic()
@@ -149,6 +154,7 @@ def main() -> int:
             event = None
         if isinstance(event, dict):
             _walk_numbers(event, totals)
+            eu.add_event(usage_acc, event)
             text = describe(event)
         else:
             text = " ".join(line.split())[:300] or None
@@ -163,6 +169,14 @@ def main() -> int:
             break
     rc = proc.wait()
     minutes = (time.monotonic() - started) / 60
+    eu.append({
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "engine": a.engine, "model": model, "cwd": str(a.workdir),
+        "seconds": round(time.monotonic() - started, 3), "exit": rc,
+        "input": usage_acc["input"], "output": usage_acc["output"],
+        "reasoning": usage_acc["reasoning"], "cache_read": usage_acc["cache_read"],
+        "cache_write": usage_acc["cache_write"], "cost": round(usage_acc["cost"], 6),
+    })
     usage = []
     if "tokens" in totals:
         usage.append(f"{totals['tokens']:,} tokens")

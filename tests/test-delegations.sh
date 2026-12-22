@@ -481,17 +481,18 @@ echo "leak attempt $DEEPSEEK_API_KEY"
 FAKE
 chmod +x "$LD/fake.sh"
 printf 'DEEPSEEK_API_KEY=sk-delegate-test-123456\n' > "$LD/secrets.env"
-DID=$(ORACFIT_SECRETS_FILE="$LD/secrets.env" ENGINE_CMD="$LD/fake.sh" python3 "$ROOT/bin/llms-delegate.py" --engine ds \
+DID=$(XDG_DATA_HOME="$LD/data" ORACFIT_SECRETS_FILE="$LD/secrets.env" ENGINE_CMD="$LD/fake.sh" python3 "$ROOT/bin/llms-delegate.py" --engine ds \
   --title "fixture task" --spec "$LD/spec.md" --workdir "$LD/w" --logs-dir "$LD/logs" --oracle "test -f done.txt")
 check "llms-delegate opens an item with engine and model" 'grep -q "\"agent\": \"DeepSeek API\", \"model\": \"deepseek/deepseek-flash\"" "$LD/logs/delegations.jsonl"'
 check "llms-delegate records tools, tokens and cost"      'grep -q "tool write" "$LD/logs/delegations.jsonl" && grep -q "120 tokens, US\$ 0.0012" "$LD/logs/delegations.jsonl"'
 check "llms-delegate: oracle passed means done"           'grep -q "\"id\": \"$DID\", \"state\": \"done\"" "$LD/logs/delegations.jsonl"'
 check "llms-delegate never writes the key"                '! grep -q "sk-delegate-test" "$LD/logs/delegations.jsonl"'
+check "llms-delegate records a usage line without the key" 'grep -q "\"engine\": \"ds\"" "$LD/data/llms-surf/engine-usage.jsonl" && ! grep -q "sk-delegate-test" "$LD/data/llms-surf/engine-usage.jsonl"'
 rm -f "$LD/w/done.txt"
-DID2=$(FAKE_SKIP=1 ORACFIT_SECRETS_FILE="$LD/secrets.env" ENGINE_CMD="$LD/fake.sh" python3 "$ROOT/bin/llms-delegate.py" --engine ds \
+DID2=$(FAKE_SKIP=1 XDG_DATA_HOME="$LD/data" ORACFIT_SECRETS_FILE="$LD/secrets.env" ENGINE_CMD="$LD/fake.sh" python3 "$ROOT/bin/llms-delegate.py" --engine ds \
   --title "fixture fail" --spec "$LD/spec.md" --workdir "$LD/w" --logs-dir "$LD/logs" --oracle "test -f done.txt")
 check "llms-delegate: failed oracle means failed"         'grep -q "\"id\": \"$DID2\", \"state\": \"failed\"" "$LD/logs/delegations.jsonl"'
-DID3=$(ORACFIT_SECRETS_FILE="$LD/none.env" python3 "$ROOT/bin/llms-delegate.py" --engine glm \
+DID3=$(XDG_DATA_HOME="$LD/data" ORACFIT_SECRETS_FILE="$LD/none.env" python3 "$ROOT/bin/llms-delegate.py" --engine glm \
   --title "no key" --spec "$LD/spec.md" --workdir "$LD/w" --logs-dir "$LD/logs")
 check "llms-delegate without a key fails and says where"  'grep -q "no ZAI_API_KEY in the panel" "$LD/logs/delegations.jsonl"'
 

@@ -1,0 +1,9 @@
+{
+  "note": "preencher com a tabela da DeepSeek",
+  "engines": {
+    "ds": {
+      "input_usd_per_1m": null,
+      "cache_read_usd_per_1m": null
+    }
+  }
+}
