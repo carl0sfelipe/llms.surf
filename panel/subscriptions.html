@@ -9,7 +9,8 @@
   <style>
   .ck-section { margin-bottom: 14px; }
   .ck-body { display: flex; flex-direction: column; gap: 8px; }
-  .ck-detail { font-size: 12px; color: var(--data-secondary); text-decoration: none; white-space: nowrap; }
+  .ck-detail { font-size: 13px; color: var(--data-secondary); text-decoration: none; white-space: nowrap;
+               display: inline-flex; align-items: center; min-height: 44px; padding: 6px 8px; }
   .ck-detail:hover { text-decoration: underline; }
   .ck-row, .ck-plan, .ck-gpu, .ck-bal {
     display: flex; flex-direction: column; gap: 3px; padding: 8px 10px;
@@ -19,84 +20,115 @@
   a.ck-row:hover, a.ck-plan:hover { border-color: var(--data-secondary); }
   .ck-row-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .ck-row-title { font-size: 14px; font-weight: 600; color: var(--fg-primary); overflow-wrap: anywhere; }
-  .ck-row-sub { font-size: 12px; color: var(--fg-secondary); overflow-wrap: anywhere; word-break: break-word; }
+  .ck-row-sub { font-size: 13px; color: var(--fg-secondary); overflow-wrap: anywhere; word-break: break-word; }
   .ck-attn-list { display: flex; flex-direction: column; gap: 6px; }
   .ck-attn { display: flex; align-items: baseline; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
   .ck-attn-label { min-width: 0; font-size: 13px; overflow-wrap: anywhere; word-break: break-word; }
   .ck-money { font-size: 1.4rem; font-weight: 700; font-family: var(--font-mono); color: var(--fg-primary); }
-  .ck-group-title { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-tertiary); margin: 6px 0 2px; }
+  .ck-group-title { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-secondary); margin: 6px 0 2px; }
   .ck-um-list { display: flex; flex-direction: column; gap: 6px; }
   .ck-um { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border: 1px dashed var(--border-subtle); border-radius: var(--radius); }
-  .ck-nogauge { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-tertiary); }
-  .ck-note { font-size: 12px; color: var(--fg-tertiary); }
+  .ck-nogauge { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-secondary); }
+  .ck-note { font-size: 13px; color: var(--fg-secondary); margin: 0; }
   .ck-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .ck-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-default); color: var(--fg-secondary); }
+  .ck-chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border-default); color: var(--fg-secondary); }
   .ck-bar { display: block; height: 6px; border-radius: 3px; background: var(--bg-surface-hover); overflow: hidden; }
   .ck-bar > span { display: block; height: 100%; background: var(--data-success); }
-  .ck-stalled { font-size: 12px; color: var(--data-alert-critical); overflow-wrap: anywhere; }
+  .ck-stalled { font-size: 13px; color: var(--data-alert-critical); overflow-wrap: anywhere; }
   .ck-obj { margin: 8px 0 0; }
-  .ck-obj-title { font-size: 13px; font-weight: 600; color: var(--fg-primary); overflow-wrap: anywhere; }
-  .ck-obj-note { font-size: 12px; color: var(--fg-tertiary); margin: 2px 0 4px; overflow-wrap: anywhere; }
-  .ck-task { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; padding: 5px 0 5px 4px;
-             border-top: 1px solid var(--border-default); font-size: 13px; }
+  .ck-obj-title { font-size: 14px; font-weight: 600; color: var(--fg-primary); overflow-wrap: anywhere; }
+  .ck-obj-note { font-size: 13px; color: var(--fg-secondary); margin: 2px 0 4px; overflow-wrap: anywhere; }
+  .ck-task { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; padding: 6px 0 6px 4px;
+             border-top: 1px solid var(--border-default); font-size: 14px; }
   .ck-task:last-child { padding-bottom: 0; }
   .ck-task-mark { font-family: var(--font-mono); font-weight: 700; width: 18px; flex: none; text-align: center; }
   .ck-task-mark.done { color: var(--data-success); }
   .ck-task-mark.doing, .ck-task-mark.queued { color: var(--data-alert-warning); }
   .ck-task-mark.blocked { color: var(--data-alert-critical); }
-  .ck-task-mark.todo { color: var(--fg-tertiary); }
+  .ck-task-mark.todo { color: var(--fg-secondary); }
   .ck-task-title { flex: 1; min-width: 50%; overflow-wrap: anywhere; }
-  .ck-task.done .ck-task-title { color: var(--fg-tertiary); text-decoration: line-through; }
-  .ck-task-links a, .ck-task-links span { font-family: var(--font-mono); font-size: 11px; margin-right: 6px; }
-  .ck-task-note { font-size: 12px; color: var(--fg-tertiary); flex-basis: 100%; padding-left: 24px; overflow-wrap: anywhere; }
+  .ck-task.done .ck-task-title { color: var(--fg-secondary); text-decoration: line-through; }
+  .ck-task-links a, .ck-task-links span { font-family: var(--font-mono); font-size: 13px; margin-right: 6px;
+    display: inline-flex; align-items: center; min-height: 44px; }
+  .ck-task-links a { color: var(--data-secondary); text-decoration: none; }
+  .ck-task-links a:hover { text-decoration: underline; }
+  .ck-task-note { font-size: 13px; color: var(--fg-secondary); flex-basis: 100%; padding-left: 24px; overflow-wrap: anywhere; }
   .ck-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
   @media (min-width: 900px) { .ck-grid { grid-template-columns: 1fr 1fr; } }
   .ck-sub { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 10px;
-            padding: 14px; border-top: 4px solid var(--fg-tertiary); }
+            padding: 14px; border-top: 4px solid var(--fg-secondary); }
   .ck-sub.zone-blue { border-top-color: var(--data-secondary); }
   .ck-sub.zone-green, .ck-sub.zone-nitro { border-top-color: var(--data-success); }
   .ck-sub.zone-yellow { border-top-color: var(--data-primary); }
   .ck-sub.zone-red { border-top-color: var(--data-alert-critical); }
   .ck-sub-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .ck-sub-head h3 { margin: 0; font-size: 16px; }
-  .ck-zone { font-family: var(--font-mono); font-size: 12px; color: var(--fg-secondary); }
+  .ck-zone { font-family: var(--font-mono); font-size: 13px; color: var(--fg-secondary); }
   .ck-example { border-color: var(--data-primary); color: var(--data-primary); }
   .ck-block { border-color: var(--data-alert-critical); color: var(--data-alert-critical); }
-  .ck-stale { font-size: 12px; color: var(--data-alert-warning); margin: 4px 0 8px; }
+  .ck-stale { font-size: 13px; color: var(--data-alert-warning); margin: 4px 0 8px; }
   .ck-windows { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
   .ck-window { border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px; color: var(--fg-primary); }
   .ck-window.governing { border-color: var(--fg-secondary); }
-  .ck-window-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--fg-secondary); }
-  .ck-gov { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-primary);
+  .ck-window-head { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; color: var(--fg-secondary); }
+  .ck-gov { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-primary);
             background: var(--bg-surface-active); padding: 1px 6px; border-radius: 4px; }
   .gauge { width: 100%; height: auto; display: block; max-width: 260px; margin: 4px auto 0; }
   .ck-eta { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; text-align: center; margin-top: 2px; }
-  .ck-eta .ck-k { display: block; font-size: 10px; color: var(--fg-tertiary); text-transform: uppercase; }
+  .ck-eta .ck-k { display: block; font-size: 13px; color: var(--fg-secondary); text-transform: uppercase; }
   .ck-eta .ck-v { display: block; font-family: var(--font-mono); font-size: 15px; font-weight: 600; }
   .ck-eta.alarm div:first-child .ck-v { color: var(--data-alert-critical); }
-  .ck-used { text-align: center; font-size: 11px; color: var(--fg-tertiary); margin-top: 4px; }
+  .ck-used { text-align: center; font-size: 13px; color: var(--fg-secondary); margin-top: 4px; }
   .ck-base { font-size: 13px; color: var(--fg-secondary); padding: 10px 0; }
   .ex-list { display: grid; grid-template-columns: 1fr; gap: 8px; }
   @media (min-width: 1100px) { .ex-list { grid-template-columns: 1fr 1fr; } }
-  .ex-row { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--border-subtle);
-            border-left: 4px solid var(--fg-tertiary); border-radius: var(--radius); background: var(--bg-default); }
+  .ex-row { display: flex; flex-direction: column; gap: 4px; padding: 0 12px; border: 1px solid var(--border-subtle);
+            border-left: 4px solid var(--fg-secondary); border-radius: var(--radius); background: var(--bg-default); }
   .ex-row.ex-working { border-left-color: var(--data-success); }
   .ex-row.ex-warn { border-left-color: var(--data-alert-warning); }
   .ex-row.ex-crit { border-left-color: var(--data-alert-critical); }
+  .ex-row > summary { min-height: 52px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+                      padding: 8px 0; cursor: pointer; list-style: none; }
+  .ex-row > summary::-webkit-details-marker { display: none; }
+  .ex-row > summary:hover .ex-name { color: var(--data-secondary); }
+  .ex-row[open] > summary { border-bottom: 1px solid var(--border-default); }
   .ex-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ck-line-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .ck-line-pct { margin-left: auto; font-family: var(--font-mono); font-size: 16px; font-weight: 700; color: var(--fg-primary); }
+  .ck-line-pct.warn { color: var(--data-alert-warning); } .ck-line-pct.crit { color: var(--data-alert-critical); }
+  .ck-line-when { flex-basis: 100%; font-size: 13px; color: var(--fg-secondary); }
   .ex-name { font-size: 15px; font-weight: 700; color: var(--fg-primary); }
-  .ex-model { font-family: var(--font-mono); font-size: 12px; color: var(--data-secondary); overflow-wrap: anywhere; }
+  .ex-model { font-family: var(--font-mono); font-size: 13px; color: var(--data-secondary); overflow-wrap: anywhere; }
   .ex-big { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .ex-pct { font-family: var(--font-mono); font-size: 22px; font-weight: 700; color: var(--fg-primary); }
   .ex-pct.warn { color: var(--data-alert-warning); } .ex-pct.crit { color: var(--data-alert-critical); }
   .ex-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .ex-fact { display: flex; flex-direction: column; min-width: 0; }
-  .ex-k { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-tertiary); }
+  .ex-k { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-secondary); }
   .ex-v { font-family: var(--font-mono); font-size: 13px; color: var(--fg-primary); overflow-wrap: anywhere; }
   .ex-v.crit { color: var(--data-alert-critical); }
-  .ex-sub { font-size: 12px; color: var(--fg-secondary); overflow-wrap: anywhere; }
-  .ex-tasks { font-size: 12px; color: var(--fg-secondary); border-top: 1px solid var(--border-default); padding-top: 4px; overflow-wrap: anywhere; }
+  .ex-sub { font-size: 13px; color: var(--fg-secondary); overflow-wrap: anywhere; }
+  .ex-tasks { font-size: 13px; color: var(--fg-secondary); border-top: 1px solid var(--border-default); padding: 4px 0; overflow-wrap: anywhere; }
   .ex-tasks b { color: var(--fg-primary); font-weight: 600; }
+  .ex-body { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 10px; }
+  .ck-fold { margin-bottom: 14px; background: var(--bg-surface); border: 1px solid var(--border-default);
+             border-radius: 10px; padding: 0; }
+  .ck-fold > summary { min-height: 52px; display: flex; flex-direction: column; justify-content: center; gap: 2px;
+                       padding: 10px 14px; cursor: pointer; list-style: none; }
+  .ck-fold > summary::-webkit-details-marker { display: none; }
+  .ck-fold > summary:hover .ck-fold-title { color: var(--data-secondary); }
+  .ck-fold[open] > summary { border-bottom: 1px solid var(--border-default); }
+  .ck-fold-title { font-size: 15px; font-weight: 700; color: var(--fg-primary); }
+  .ck-fold-line { font-size: 13px; color: var(--fg-secondary); }
+  .ck-fold-body { padding: 10px 14px 14px; }
+  .ck-retry { font: inherit; font-size: 13px; min-height: 44px; padding: 10px 16px; border-radius: 8px;
+              border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--fg-primary);
+              cursor: pointer; }
+  .ck-error { display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+              font-size: 13px; color: var(--fg-secondary); }
+  .ck-error details { margin-top: 4px; }
+  .ck-error summary { min-height: 44px; display: flex; align-items: center; font-size: 13px;
+                      color: var(--fg-secondary); cursor: pointer; }
   @media (max-width: 768px) {
     html, body.gui { height: auto; }
     body.gui { min-height: 100vh; }
@@ -114,65 +146,60 @@
       <button type="button" class="btn mc-refresh-btn" id="refresh-all">↻ Atualizar</button>
     </div>
 
-    <!-- 0. Executores: uma linha por executor -->
+    <!-- First screen: one line per executor, slack first; tap opens today's detail -->
     <section class="panel ck-section">
       <div class="panel-header">
         <h3 class="panel-title">Executores</h3>
         <a class="ck-detail" href="keys.html">Planos e chaves →</a>
       </div>
-      <p class="ck-note">Uma linha por executor: modelo em uso, quanto da cota já foi, ritmo de gasto por hora,
-        quando seca nesse ritmo, quando renova (horário de Brasília) e o que está rodando. Atualiza a cada 10 segundos.</p>
+      <p class="ck-note">Quem pode receber a próxima tarefa agora. Toque numa linha para ver o detalhe de hoje.</p>
       <div class="ex-list" id="executors-body"><div class="empty-note">Carregando…</div></div>
     </section>
 
-    <!-- 1. Precisa de atenção: cotas a partir de 80% e falhas recentes -->
-    <section class="panel ck-section">
-      <div class="panel-header">
-        <h3 class="panel-title">Precisa de atenção</h3>
-        <span>
-          <a class="ck-detail" href="subscriptions.html">Cotas →</a>
-          <a class="ck-detail" href="delegations.html" style="margin-left:10px;">Falhas →</a>
-        </span>
+    <!-- Everything below is folded, one-line summary on the fold -->
+    <details class="ck-fold" id="fold-attention">
+      <summary><span class="ck-fold-title">Precisa de atenção</span><span class="ck-fold-line" id="attention-line">…</span></summary>
+      <div class="ck-fold-body">
+        <div class="ck-body" id="attention-body"><div class="empty-note">Carregando…</div></div>
+        <span><a class="ck-detail" href="subscriptions.html">Cotas →</a>
+        <a class="ck-detail" href="delegations.html">Falhas →</a></span>
       </div>
-      <div class="ck-body" id="attention-body"><div class="empty-note">Carregando…</div></div>
-    </section>
+    </details>
 
-    <!-- 2. Fazendo agora: executores e a RTX 3090, com duração -->
-    <section class="panel ck-section">
-      <div class="panel-header">
-        <h3 class="panel-title">Fazendo agora</h3>
+    <details class="ck-fold" id="fold-doing">
+      <summary><span class="ck-fold-title">Fazendo agora</span><span class="ck-fold-line" id="doing-line">…</span></summary>
+      <div class="ck-fold-body">
+        <div class="ck-body" id="doing-body"><div class="empty-note">Carregando…</div></div>
         <a class="ck-detail" href="delegations.html">Delegações →</a>
       </div>
-      <div class="ck-body" id="doing-body"><div class="empty-note">Carregando…</div></div>
-    </section>
+    </details>
 
-    <!-- 4. Planos e objetivos -->
-    <section class="panel ck-section">
-      <div class="panel-header">
-        <h3 class="panel-title">Planos e objetivos</h3>
+    <details class="ck-fold" id="fold-plans">
+      <summary><span class="ck-fold-title">Planos e objetivos</span><span class="ck-fold-line" id="plans-line">…</span></summary>
+      <div class="ck-fold-body">
+        <div class="ck-body" id="plans-body"><div class="empty-note">Carregando…</div></div>
         <a class="ck-detail" href="objectives.html">Objetivos →</a>
       </div>
-      <div class="ck-body" id="plans-body"><div class="empty-note">Carregando…</div></div>
-    </section>
+    </details>
 
-    <!-- 5. Desperdício recente -->
-    <section class="panel ck-section">
-      <div class="panel-header">
-        <h3 class="panel-title">Desperdício</h3>
+    <details class="ck-fold" id="fold-waste">
+      <summary><span class="ck-fold-title">Desperdício</span><span class="ck-fold-line" id="waste-line">…</span></summary>
+      <div class="ck-fold-body">
+        <div class="ck-body" id="waste-body"><div class="empty-note">Carregando…</div></div>
+        <div class="ck-group-title">Desperdício (7 dias) por executor e causa</div>
+        <div class="ck-body" id="waste-groups"><div class="empty-note">Carregando…</div></div>
         <a class="ck-detail" href="delegations.html">Delegações →</a>
       </div>
-      <div class="ck-body" id="waste-body"><div class="empty-note">Carregando…</div></div>
-      <div class="ck-group-title">Desperdício (7 dias) por executor e causa</div>
-      <div class="ck-body" id="waste-groups"><div class="empty-note">Carregando…</div></div>
-    </section>
+    </details>
 
-    <!-- 6. Velocímetros de ritmo (detalhe por janela) -->
-    <section class="panel ck-section">
-      <div class="panel-header"><h3 class="panel-title">Ritmo por janela</h3></div>
-      <p class="ck-note">O ponteiro compara o ritmo de gasto com o ritmo que chega no reset sem estourar a reserva.
-        Verde é o ponto certo, azul sobra cota, amarelo e vermelho secam antes do reset.</p>
-      <div class="ck-grid" id="subs"><div class="empty-note">Carregando…</div></div>
-    </section>
+    <details class="ck-fold" id="fold-subs">
+      <summary><span class="ck-fold-title">Ritmo por janela</span><span class="ck-fold-line" id="subs-line">…</span></summary>
+      <div class="ck-fold-body">
+        <p class="ck-note">O ponteiro compara o ritmo de gasto com o ritmo que chega no reset sem estourar a reserva.
+          Verde é o ponto certo, azul sobra cota, amarelo e vermelho secam antes do reset.</p>
+        <div class="ck-grid" id="subs"><div class="empty-note">Carregando…</div></div>
+      </div>
+    </details>
   </main>
 
   <script src="gui.js"></script>
@@ -212,8 +239,25 @@
     return ws.reduce((a, b) => ((a.used_pct ?? -1) >= (b.used_pct ?? -1) ? a : b));
   }
 
+  // Friendly block error with a retry button (technical detail stays folded).
+  function blockError(box, detail, retry) {
+    box.innerHTML = `<div class="ck-error"><span>Este bloco não carregou agora.</span>` +
+      `<button type="button" class="ck-retry">Tentar de novo</button>` +
+      `<details><summary>ver o detalhe técnico</summary><div>${esc(detail)}</div></details></div>`;
+    box.querySelector("button").addEventListener("click", retry);
+  }
 
-  /* ── 0. Executores ─────────────────────────────────────────────────────── */
+  // While a block still shows "Carregando…" after 5 s, swap it for the friendly error.
+  function guardLoading(box, retry) {
+    return setTimeout(() => {
+      if (box.querySelector(".empty-note")) {
+        blockError(box, "O painel demorou demais para responder (mais de 5 segundos).", retry);
+      }
+    }, 5000);
+  }
+
+
+  /* ── 0. Executores: compact line per executor, detail on tap ──────────── */
   function pctNum(v) { return v == null || isNaN(v) ? null : Number(v); }
   function fmtPct(v) { const n = pctNum(v); return n == null ? "—" : `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`; }
   function fmtWhen(iso) {
@@ -244,17 +288,52 @@
     return ["badge-neutral", "parado", ""];
   }
   const ADVICE = {
-    accelerate: ["badge-nominal", "pode acelerar"], hold: ["badge-nominal", "ritmo certo"],
-    brake: ["badge-warning", "frear"], brake_now: ["badge-critical", "frear já"],
+    accelerate: ["badge-nominal", "pode acelerar"], hold: ["badge-nominal", "manter ritmo"],
+    brake: ["badge-warning", "segurar"], brake_now: ["badge-critical", "segurar já"],
     wait_reset: ["badge-critical", "esperar o reset"], stop: ["badge-critical", "agentes cortados"],
     use_extra_reset: ["badge-warning", "usar um reset extra"],
     measuring: ["badge-neutral", "medindo o ritmo"],
   };
-  function exRow(r) {
+
+  // The compact line the owner scans first: advice badge, name, % used, renewal.
+  function exLine(r) {
     const [badge, label, rowCls] = exStatus(r);
-    const top = `<div class="ex-top"><span class="${badge}">${esc(label)}</span><span class="ex-name">${esc(r.label)}</span>` +
+    const advice = r.advice && ADVICE[r.advice] ? ADVICE[r.advice] : null;
+    const headBadge = advice ? advice : [badge, label];
+    let pct = "", pctCls = "";
+    if (r.kind === "quota" && !r.no_reading && r.used_pct != null) {
+      const used = Number(r.used_pct);
+      pct = fmtPct(used);
+      pctCls = r.exhausted || used >= 95 ? "crit" : used >= 80 ? "warn" : "";
+    } else if (r.kind === "quota") {
+      pct = "sem leitura";
+    } else if (r.kind === "balance" && !r.no_reading) {
+      pct = money(r.balance, r.currency);
+    } else if (r.kind === "balance") {
+      pct = "sem leitura";
+    } else if (r.kind === "gpu") {
+      pct = label;
+    } else {
+      pct = "sem medidor";
+    }
+    let when = "";
+    if (r.kind === "quota" && r.reset_at) when = `renova ${fmtTs(r.reset_at)}`;
+    else if (r.kind === "balance") when = "pré-pago";
+    else if (r.kind === "quota") when = r.stale_reason ? `sem leitura: ${r.stale_reason}` : "sem leitura";
+    return `<summary><span class="ck-line-head">` +
+      `<span class="${headBadge[0]}" title="o que o ritmo pede agora">${esc(headBadge[1])}</span>` +
+      `<span class="ex-name">${esc(r.label)}</span>` +
+      `<span class="ck-line-pct ${pctCls}">${esc(pct)}</span></span>` +
+      (when ? `<span class="ck-line-when">${esc(when)}</span>` : "") +
+      `</summary>`;
+  }
+
+  // Full detail body (everything the old row showed, nothing dropped).
+  function exDetail(r) {
+    const [badge, label] = exStatus(r);
+    const top = `<div class="ex-top"><span class="${badge}">${esc(label)}</span>` +
       `${r.model ? `<span class="ex-model">${esc(r.model)}</span>` : ""}` +
-      `${r.advice && ADVICE[r.advice] ? `<span class="${ADVICE[r.advice][0]}" title="o que o ritmo pede agora">${esc(ADVICE[r.advice][1])}</span>` : ""}</div>`;
+      `${r.advice && ADVICE[r.advice] ? `<span class="${ADVICE[r.advice][0]}">${esc(ADVICE[r.advice][1])}</span>` : ""}</div>`;
     let mid = "";
     if (r.kind === "quota" && !r.no_reading && r.used_pct != null) {
       const used = Number(r.used_pct);
@@ -293,13 +372,36 @@
       if (ago) sub.push(ago);
       mid = sub.length ? `<div class="ex-sub">${esc(sub.join(" · "))}</div>` : "";
     }
-    return `<div class="ex-row ${rowCls}">${top}${mid}${exTasks(r)}</div>`;
+    return `<div class="ex-body">${top}${mid}${exTasks(r)}</div>`;
   }
+
+  // Slack first: known quota slack, then balance with money, then GPU, unknown last.
+  function slackRank(r) {
+    if (r.kind === "quota" && r.used_pct != null) return r.exhausted ? 0 : 100 - Number(r.used_pct);
+    if (r.kind === "balance") return Number(r.balance) > 0 ? 50 : 0;
+    if (r.kind === "gpu") return -1;
+    return -2;
+  }
+
   function executorsHtml(d) {
     if (d.executors_error) return `<div class="alert-banner">${esc(d.executors_error)}</div>`;
-    const rows = d.executors || [];
+    const rows = (d.executors || []).slice()
+      .sort((a, b) => slackRank(b) - slackRank(a) ||
+        String(a.label).localeCompare(String(b.label), "pt-BR"));
     if (!rows.length) return `<div class="empty-note">Nenhum executor configurado (data/executors.json).</div>`;
-    return rows.map(exRow).join("");
+    return rows.map((r) =>
+      `<details class="ex-row ${exStatus(r)[2]}" data-key="exe:${esc(r.id || r.label)}">` +
+      exLine(r) + exDetail(r) + `</details>`).join("");
+  }
+
+  // Re-render without closing open rows or moving the scroll: replace only when
+  // the HTML actually changed, and restore the open state afterwards.
+  function renderExecutors(html) {
+    const el = byId("executors-body");
+    if (el.innerHTML === html) return;
+    const open = new Set([...el.querySelectorAll("details.ex-row[open]")].map((d) => d.dataset.key));
+    el.innerHTML = html;
+    el.querySelectorAll("details.ex-row").forEach((d) => { if (open.has(d.dataset.key)) d.open = true; });
   }
 
 
@@ -309,7 +411,7 @@
     const box = byId("waste-groups");
     let d;
     try { d = await getJSON("/api/gui/waste?days=7"); }
-    catch (err) { showError(box, err); return; }
+    catch (err) { blockError(box, err.message || String(err), loadWasteGroups); return; }
     const rows = d.waste || [];
     box.innerHTML = rows.length
       ? rows.map((r) => {
@@ -330,7 +432,11 @@
       const subs = (d.subscriptions || []).filter((s) => !s.example);
       el.innerHTML = subs.length ? subs.map(Cockpit.subscriptionHtml).join("")
         : `<div class="empty-note">Nenhuma cota lida ainda.</div>`;
-    } catch (err) { showError(el, err); }
+      const risky = subs.filter((s) => s.zone === "yellow" || s.zone === "red" || s.zone === "nitro").length;
+      byId("subs-line").textContent = subs.length
+        ? `${subs.length} ${subs.length === 1 ? "fonte" : "fontes"}${risky ? ` · ${risky} apertada${risky === 1 ? "" : "s"}` : " · nenhuma apertada"}`
+        : "nenhuma cota lida ainda";
+    } catch (err) { blockError(el, err.message || String(err), loadGauges); }
   }
 
   /* ── 1. Precisa de atenção ─────────────────────────────────────────────── */
@@ -366,13 +472,18 @@
       }));
   }
 
-  function attentionHtml(d) {
+  function attentionItems(d) {
     const items = [];
     for (const q of (d.quotas || [])) {
       const it = quotaAttention(q);
       if (it) items.push(it);
     }
     for (const f of failureAttention(d)) items.push(f);
+    return items;
+  }
+
+  function attentionHtml(d) {
+    const items = attentionItems(d);
     if (!items.length) return `<div class="empty-note">Nada precisa de atenção agora.</div>`;
     return `<div class="ck-attn-list">${items.map((it) =>
       `<div class="ck-attn"><span class="ck-attn-label">${esc(it.text)}</span><span class="${it.cls}">${esc(it.tag)}</span></div>`
@@ -425,61 +536,6 @@
     const note = (d.activity || []).length
       ? "" : `<div class="empty-note">Nenhum executor rodando agora.</div>`;
     return gpu + runs + note;
-  }
-
-  /* ── 3. Cotas e saldo ──────────────────────────────────────────────────── */
-  function balanceHtml(b) {
-    if (b.ok) {
-      const sub = [b.available ? "Disponível para uso" : "Sem saldo disponível"];
-      const ago = fmtAgo(b.checked_at);
-      if (ago) sub.push(ago);
-      if (b.checked_at) sub.push(`lido ${fmtTs(b.checked_at)}`);
-      return `<div class="ck-bal"><span class="ck-row-title">${esc(b.label)}</span>` +
-        `<span class="ck-money">${esc(money(b.total, b.currency))}</span>` +
-        `<span class="ck-row-sub">${esc(sub.join(" · "))}</span></div>`;
-    }
-    return `<div class="ck-bal"><span class="ck-row-title">${esc(b.label)}</span>` +
-      `<span class="ck-row-sub">Não consegui ler o saldo (${esc(b.error || "erro")})</span></div>`;
-  }
-
-  function quotaRow(q) {
-    const w = worstWindow(q);
-    const used = pctOf(w && w.used_pct);
-    const rest = pctOf(w && w.remaining_pct);
-    const cls = used == null ? "unk"
-      : (q.alert === "exhausted" ? "crit" : q.alert === "warning" ? "warn" : "ok");
-    const sub = [];
-    if (used != null) sub.push(`usado ${used}%`);
-    if (rest != null) sub.push(`resta ${rest}%`);
-    if (w && w.reset_at) sub.push(`renova ${fmtTs(w.reset_at)}`);
-    const ago = fmtAgo(q.updated_at);
-    if (ago) sub.push(ago);
-    if (q.stale) sub.push("leitura antiga");
-    return `<div class="mc-quota">` +
-      `<div class="mc-quota-top"><span>${esc(q.label)}</span>` +
-      `<span class="mc-quota-pct ${cls}">${used != null ? used + "%" : "sem leitura"}</span></div>` +
-      `${used != null ? `<div class="mc-bar"><div class="mc-bar-fill ${cls}" style="width:${Math.max(0, Math.min(100, used))}%"></div></div>` : ""}` +
-      `${sub.length ? `<div class="mc-quota-sub">${esc(sub.join(" · "))}</div>` : ""}</div>`;
-  }
-
-  function unmeteredHtml(u) {
-    return `<div class="ck-um"><span class="ck-row-title">${esc(u.label)}</span>` +
-      `<span class="ck-nogauge">sem medidor</span>` +
-      `${u.quota ? `<span class="ck-row-sub">${esc(u.quota)}</span>` : ""}</div>`;
-  }
-
-  function quotaSectionHtml(d) {
-    const parts = [];
-    const bal = (d.balances || []).map(balanceHtml).join("");
-    if (bal) parts.push(bal);
-    const quotas = (d.quotas || []).map(quotaRow).join("");
-    parts.push(quotas || `<div class="empty-note">Nenhuma cota lida ainda.</div>`);
-    const un = (d.unmetered || []).map(unmeteredHtml).join("");
-    if (un) {
-      parts.push(`<div class="ck-group-title">Sem medidor</div><div class="ck-um-list">${un}</div>` +
-        `<div class="ck-note">Sem medidor quer dizer que o plano não informa quanto sobra — não é cota vazia.</div>`);
-    }
-    return parts.join("");
   }
 
   /* ── 4. Planos e objetivos ─────────────────────────────────────────────── */
@@ -548,19 +604,31 @@
       (items.length > 6 ? `<a class="ck-detail" href="delegations.html">ver todos (${items.length}) →</a>` : "");
   }
 
-  /* ── montagem independente por bloco ───────────────────────────────────── */
+  /* ── assembly: blocks update in place, folds stay as the owner left them ─ */
   function renderSection(id, fn) {
     const el = byId(id + "-body");
-    try { el.innerHTML = fn(); }
-    catch (err) {
-      el.innerHTML = `<div class="alert-banner">Não consegui mostrar este bloco: ${esc(err.message || err)}</div>`;
+    try {
+      const html = fn();
+      if (el.innerHTML !== html) el.innerHTML = html;
+    } catch (err) {
+      blockError(el, err.message || String(err), () => load());
     }
   }
+
+  function foldLine(id, text) { const el = byId(id); if (el) el.textContent = text; }
 
   function updateTimestamp(d) {
     const ago = fmtAgo(d && d.updated_at);
     byId("last-updated").textContent =
       `${ago || "atualizado agora"} · leitura ${d && d.updated_at ? fmtTs(d.updated_at) : "—"}`;
+  }
+
+  let guards = [];
+  function armGuards() {
+    guards.forEach(clearTimeout);
+    guards = SECTION_IDS.map((id) => guardLoading(byId(id + "-body"), () => load()));
+    guards.push(guardLoading(byId("subs"), () => loadGauges()));
+    guards.push(guardLoading(byId("waste-groups"), () => loadWasteGroups()));
   }
 
   let loading = false;
@@ -570,17 +638,39 @@
     let d;
     try { d = await getJSON("/api/gui/cockpit"); }
     catch (err) {
-      for (const id of SECTION_IDS) renderSection(id, () => { throw err; });
+      guards.forEach(clearTimeout);
+      for (const id of SECTION_IDS) blockError(byId(id + "-body"), err.message || String(err), () => load());
       byId("last-updated").textContent = "Não consegui ler o cockpit agora.";
+      foldLine("attention-line", "não consegui ler agora");
       loading = false;
       return;
     }
+    const attention = attentionItems(d);
+    foldLine("attention-line", attention.length
+      ? `${attention.length} ${attention.length === 1 ? "coisa pede" : "coisas pedem"} atenção`
+      : "nada agora");
+    const running = (d.activity || []).length;
+    foldLine("doing-line", d.gpu && d.gpu.state === "busy"
+      ? `${running || "nenhum"} ${running === 1 ? "executor rodando" : "executores rodando"} · ${d.gpu.label} em uso`
+      : running ? `${running} ${running === 1 ? "executor rodando" : "executores rodando"}`
+      : "nada rodando agora");
+    const plans = (d.objectives && d.objectives.plans) || [];
+    foldLine("plans-line", plans.length
+      ? plans.slice(0, 2).map((p) => `${p.title} ${p.progress_pct}%`).join(" · ") +
+        (plans.length > 2 ? ` · e mais ${plans.length - 2}` : "")
+      : "nenhum plano ainda");
+    const wastes = d.wastes || [];
+    foldLine("waste-line", wastes.length
+      ? `${wastes.length} ${wastes.length === 1 ? "registro recente" : "registros recentes"}`
+      : "nenhum registro recente");
+
     renderSection("attention", () => attentionHtml(d));
     renderSection("doing", () => doingHtml(d));
-    renderSection("executors", () => executorsHtml(d));
+    renderExecutors(executorsHtml(d));
     renderSection("plans", () => plansSectionHtml(d));
     renderSection("waste", () => wasteSectionHtml(d));
     updateTimestamp(d);
+    guards.forEach(clearTimeout);
     loading = false;
   }
 
@@ -588,9 +678,10 @@
   load();
   loadGauges();
   loadWasteGroups();
-  setInterval(loadWasteGroups, 60000);
+  armGuards();
   setInterval(load, 10000);
   setInterval(loadGauges, 30000);
+  setInterval(loadWasteGroups, 60000);
   </script>
 </body>
 </html>
