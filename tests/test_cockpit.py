@@ -661,6 +661,14 @@ class ExecutorRows(unittest.TestCase):
         self.assertEqual(r["running_count"], 1)
         self.assertEqual(r["running"][0]["title"], "fix cockpit")
         self.assertEqual(len(r["windows"]), 2)
+        self.assertEqual(r["advice"], "brake_now")  # red zone: it runs dry before the reset
+
+    def test_advice_follows_the_zone(self):
+        snap = self.snap()
+        snap["quotas"][0]["zone"] = "blue"
+        self.assertEqual(self.rows(snap)["glm:glm"]["advice"], "accelerate")
+        snap["quotas"][0]["exhausted"] = True
+        self.assertEqual(self.rows(snap)["glm:glm"]["advice"], "wait_reset")
 
     def test_prefix_quota_gives_one_row_per_machine(self):
         rows = self.rows(self.snap())

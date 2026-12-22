@@ -243,10 +243,17 @@
     if (r.no_reading) return ["badge-neutral", "sem leitura", ""];
     return ["badge-neutral", "parado", ""];
   }
+  const ADVICE = {
+    accelerate: ["badge-nominal", "pode acelerar"], hold: ["badge-nominal", "ritmo certo"],
+    brake: ["badge-warning", "frear"], brake_now: ["badge-critical", "frear já"],
+    wait_reset: ["badge-critical", "esperar o reset"], stop: ["badge-critical", "agentes cortados"],
+    measuring: ["badge-neutral", "medindo o ritmo"],
+  };
   function exRow(r) {
     const [badge, label, rowCls] = exStatus(r);
     const top = `<div class="ex-top"><span class="${badge}">${esc(label)}</span><span class="ex-name">${esc(r.label)}</span>` +
-      `${r.model ? `<span class="ex-model">${esc(r.model)}</span>` : ""}</div>`;
+      `${r.model ? `<span class="ex-model">${esc(r.model)}</span>` : ""}` +
+      `${r.advice && ADVICE[r.advice] ? `<span class="${ADVICE[r.advice][0]}" title="o que o ritmo pede agora">${esc(ADVICE[r.advice][1])}</span>` : ""}</div>`;
     let mid = "";
     if (r.kind === "quota" && !r.no_reading && r.used_pct != null) {
       const used = Number(r.used_pct);

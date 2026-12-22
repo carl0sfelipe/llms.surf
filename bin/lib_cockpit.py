@@ -509,6 +509,19 @@ def _eta_at(now: datetime, hours) -> str | None:
     return _iso(now + timedelta(hours=float(hours)))
 
 
+# What the pace says to do next, from the governing window's zone (lib_pacing): spend more when the
+# plan would reset with quota left, hold in the sweet spot, brake when it would run dry first.
+PACE_ADVICE = {"blue": "accelerate", "green": "hold", "nitro": "hold", "yellow": "brake", "red": "brake_now"}
+
+
+def _advice(sub: dict, row: dict) -> str:
+    if sub.get("exhausted") or row.get("exhausted"):
+        return "wait_reset"
+    if sub.get("agent_blocked"):
+        return "stop"
+    return PACE_ADVICE.get(str(sub.get("zone") or ""), "measuring")
+
+
 def _quota_row(base: dict, sub: dict, now: datetime) -> dict:
     windows = sub.get("windows") or []
     gov = next((w for w in windows if w.get("window_id") == sub.get("governing_window")), None)
@@ -527,6 +540,7 @@ def _quota_row(base: dict, sub: dict, now: datetime) -> dict:
                     "reset_at": h["reset_at"], "dry_before_reset": h["dry_before_reset"],
                     "eta_at": None if head.get("exhausted") else _eta_at(now, head.get("eta_hours")),
                     "estimated": h["estimated"]})
+    row["advice"] = _advice(sub, row)
     return row
 
 
