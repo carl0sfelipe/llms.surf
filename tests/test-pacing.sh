@@ -20,6 +20,23 @@ PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); pr
 TOKEN="tok-$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
 SECRET_VALUE="sk-test-$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
 mkdir -p "$TMP/work/.dispatch/logs" "$TMP/home/.config"
+# Fakes for the network sources: gh (Copilot quota) and ssh (the 3090). No real network or ssh.
+cat > "$TMP/fake-gh" <<'SH'
+#!/bin/bash
+echo '{"quota_snapshots":{"premium_interactions":{"percent_remaining":30,"remaining":90,"entitlement":300}},"quota_reset_date":"2099-01-01T00:00:00Z"}'
+exit 0
+SH
+chmod +x "$TMP/fake-gh"
+cat > "$TMP/fake-ssh" <<'SH'
+#!/bin/bash
+if [[ "$*" == *query-compute-apps* ]]; then
+  echo "1234, python, 800"
+else
+  echo "NVIDIA GeForce RTX 3090, 3, 1200, 24576"
+fi
+exit 0
+SH
+chmod +x "$TMP/fake-ssh"
 cat > "$TMP/fake-cli" <<'SH'
 #!/bin/bash
 [ -n "${FAKE_KEY:-}" ] && [ "$FAKE_KEY" = "$(cat "$FAKE_EXPECT")" ] && exit 0
@@ -40,6 +57,8 @@ cat > "$TMP/providers.json" <<JSON
 JSON
 FAKE_EXPECT="$TMP/expect" HOME="$TMP/home" ORACFIT_PROVIDERS_FILE="$TMP/providers.json" \
   ORACFIT_SECRETS_FILE="$TMP/home/.config/llms-surf/secrets.env" \
+  XDG_DATA_HOME="$TMP/data" XDG_CACHE_HOME="$TMP/cache" \
+  ORACFIT_COPILOT_CMD="$TMP/fake-gh" ORACFIT_GPU_SSH_CMD="$TMP/fake-ssh" \
   python3 "$ROOT/bin/oracfit-panel-server.py" --panel-dir "$ROOT/panel" --logs-dir "$TMP/work/.dispatch/logs" \
   --port "$PORT" --bind 127.0.0.1 --auth-token "$TOKEN" >"$TMP/server.log" 2>&1 &
 SERVER_PID=$!
@@ -92,6 +111,54 @@ check "custom plan refuses a taken variable" 'keys -H "X-CSRF-Token: $CSRF" -d "
 check "built-in plan cannot be removed"     'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"remove_plan\",\"provider\":\"fakecli\"}" | grep -q " 400$"'
 check "removing a custom plan drops its key" 'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"remove_plan\",\"provider\":\"custom-kimi-pro\"}" | grep -q "\"removed\": true" && ! grep -q KIMI_API_KEY "$TMP/home/.config/llms-surf/secrets.env"'
 check "keys page and menu"                  'curl -s "${AUTH[@]}" "$B/keys.html" | grep -q "autocomplete=\"new-password\"" && curl -s "${AUTH[@]}" "$B/gui.js" | grep -q "keys.html"'
+
+echo "── engine shim (fake opencode) ──"
+cat > "$TMP/fake-opencode.sh" <<'SH'
+#!/bin/bash
+echo '{"type":"text","part":{"type":"text","text":"hi"}}'
+echo '{"type":"tool_use","part":{"type":"tool","tool":"bash","state":{"title":"ls"}}}'
+echo '{"type":"step_finish","part":{"tokens":{"input":100,"output":20,"reasoning":5,"cache":{"read":800,"write":10}},"cost":0.0021}}'
+echo "leak $FAKE_KEY"
+exit "${SHIM_EXIT:-0}"
+SH
+chmod +x "$TMP/fake-opencode.sh"
+printf 'do a thing\n' > "$TMP/task.md"
+SHIM_OUT=$(XDG_DATA_HOME="$TMP/data" FAKE_KEY="$SECRET_VALUE" ENGINE_SHIM_CMD="$TMP/fake-opencode.sh" \
+  python3 "$ROOT/bin/engine-shim.py" ds deepseek/deepseek-flash "$TMP/task.md"); SHIM_RC=$?
+check "shim keeps the engine exit code"      '[ "$SHIM_RC" = 0 ]'
+check "shim prints the model text and tools" 'echo "$SHIM_OUT" | grep -q "^hi$" && echo "$SHIM_OUT" | grep -q "^tool bash: ls$"'
+check "shim never prints the key"            '! echo "$SHIM_OUT" | grep -q "$SECRET_VALUE" && echo "$SHIM_OUT" | grep -q "\[key\]"'
+check "shim records usage with cache and cost" 'grep -q "\"cache_read\": 800" "$TMP/data/llms-surf/engine-usage.jsonl" && grep -q "\"cost\": 0.0021" "$TMP/data/llms-surf/engine-usage.jsonl"'
+check "shim usage file has no key"           '! grep -q "$SECRET_VALUE" "$TMP/data/llms-surf/engine-usage.jsonl"'
+check "shim usage dir is 0700"               '[ "$(stat -c %a "$TMP/data/llms-surf")" = 700 ]'
+XDG_DATA_HOME="$TMP/data" FAKE_KEY="$SECRET_VALUE" ENGINE_SHIM_CMD="$TMP/fake-opencode.sh" SHIM_EXIT=7 \
+  python3 "$ROOT/bin/engine-shim.py" ds deepseek/deepseek-flash "$TMP/task.md" >/dev/null; SHIM_RC7=$?
+check "shim keeps a failing exit code"       '[ "$SHIM_RC7" = 7 ]'
+
+echo "── engine usage endpoint ──"
+USAGE=$(curl -s "${AUTH[@]}" "$B/api/gui/engine-usage?days=7")
+check "engine-usage needs the token"         '[ "$(curl -s -o /dev/null -w "%{http_code}" "$B/api/gui/engine-usage")" = 401 ]'
+check "engine-usage aggregates executions and success" 'echo "$USAGE" | python3 -c "import json,sys; d=json.load(sys.stdin); r=[x for x in d[\"executors\"] if x[\"engine\"]==\"ds\"][0]; print(r[\"executions\"], r[\"success\"], r[\"success_pct\"])" | grep -qx "2 1 50.0"'
+check "engine-usage computes the cache hit rate" 'echo "$USAGE" | python3 -c "import json,sys; d=json.load(sys.stdin); r=[x for x in d[\"executors\"] if x[\"engine\"]==\"ds\"][0]; print(round(r[\"cache_hit_rate\"],4), r[\"cache_read\"])" | grep -qx "0.8889 1600"'
+check "engine-usage declares its sources"    'echo "$USAGE" | grep -q "\"name\": \"engine-usage\""'
+
+echo "── copilot, alerts and 3090 over the fake commands ──"
+check "copilot quota is read through the fake gh" 'curl -s "${AUTH[@]}" "$B/api/gui/subscriptions" | python3 -c "import json,sys; d=json.load(sys.stdin); c=[s for s in d[\"subscriptions\"] if s[\"id\"]==\"copilot\"][0]; print(c[\"windows\"][0][\"used\"], c[\"remaining\"], c[\"entitlement\"])" | grep -qx "70.0 90 300"'
+GPU=$(curl -s "${AUTH[@]}" "$B/api/gui/gpu")
+check "gpu reads the 3090 over the fake ssh" 'echo "$GPU" | grep -q "\"connected\": true" && echo "$GPU" | grep -q "NVIDIA GeForce RTX 3090" && echo "$GPU" | grep -q "python" && echo "$GPU" | grep -q "\"idle_seconds\": 0"'
+check "gpu needs the token"                  '[ "$(curl -s -o /dev/null -w "%{http_code}" "$B/api/gui/gpu")" = 401 ]'
+cat > "$TMP/home/.config/llms-surf/subscriptions.json" <<JSON
+{"schema_version":"1.0","updated_at":"$(date -u +%FT%TZ)","subscriptions":[
+  {"id":"tight","label":"Tight","policy":"PACE_TO_RESET","windows":[{"window_id":"d","label":"Janela 5h","limit":100,"used":85,"reset_at":"2099-01-01T10:00:00Z"}]},
+  {"id":"gone","label":"Gone","policy":"PACE_TO_RESET","windows":[{"window_id":"w","label":"Semanal","limit":100,"used":100,"reset_at":"2099-01-02T10:00:00Z"}]}
+]}
+JSON
+ALERTS=$(curl -s "${AUTH[@]}" "$B/api/gui/subscriptions")
+check "yellow alert over 80% with the Brasilia reset" 'echo "$ALERTS" | python3 -c "import json,sys; d=json.load(sys.stdin); a=[x for x in d[\"alerts\"] if x[\"level\"]==\"yellow\"][0]; print(a[\"used_pct\"], a[\"reset_hhmm\"])" | grep -qx "85.0 07:00"'
+check "red alert at 100%"                    'echo "$ALERTS" | grep -q "\"level\": \"red\""'
+check "cockpit page has usage, quotas, gpu and refresh" 'P=$(curl -s "${AUTH[@]}" "$B/subscriptions.html"); echo "$P" | grep -q "Uso por executor (7 dias)" && echo "$P" | grep -q "Cotas por executor" && echo "$P" | grep -q ">3090<" && echo "$P" | grep -q "atualizado há" && echo "$P" | grep -q "document.hidden"'  # english-ok: pt-BR UI strings asserted by the page
+check "cockpit.js renders alerts and idle time" 'curl -s "${AUTH[@]}" "$B/cockpit.js" | grep -q "alertsHtml" && curl -s "${AUTH[@]}" "$B/cockpit.js" | grep -q "idleText"'
+check "home has a Cotas block with the cockpit" 'curl -s "${AUTH[@]}" "$B/home.html" | grep -q "id=\"cotas-box\"" && curl -s "${AUTH[@]}" "$B/home.html" | grep -q "cockpit.js"'
 
 echo
 echo "=== result: $pass PASS, $fail FAIL ==="

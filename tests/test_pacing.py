@@ -16,6 +16,8 @@ sys.path.insert(0, str(ROOT / "bin"))
 
 import lib_pacing as lp  # noqa: E402
 import lib_pacing_sources as ps  # noqa: E402
+import lib_engine_usage as eu  # noqa: E402
+import lib_gpu as gpu  # noqa: E402
 
 NOW = datetime(2026, 12, 21, 18, 0, tzinfo=timezone.utc)
 
@@ -404,6 +406,179 @@ class GlmQuota(unittest.TestCase):
         self.assertAlmostEqual(w["short_5h"]["burn_rate_1h"], 20.0, places=3)
         self.assertAlmostEqual(w["weekly"]["burn_rate_24h"], 48.0, places=3)
         self.assertNotIn("zai-test", ps.samples_path().read_text(encoding="utf-8"))
+
+
+class CopilotQuota(unittest.TestCase):
+    """GitHub Copilot quota read through `gh api copilot_internal/user` (a fake command here)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["XDG_CACHE_HOME"] = str(Path(self.tmp.name) / "cache")
+        ps._copilot_cache.clear()
+
+    def tearDown(self):
+        os.environ.pop("XDG_CACHE_HOME", None)
+        os.environ.pop("ORACFIT_COPILOT_CMD", None)
+        self.tmp.cleanup()
+
+    def _fake(self, body=None, exit_code=0):
+        fake = Path(self.tmp.name) / "fake-gh.sh"
+        if body is None:
+            fake.write_text(f"#!/bin/bash\nexit {exit_code}\n", encoding="utf-8")
+        else:
+            fake.write_text("#!/bin/bash\necho '" + body + "'\n", encoding="utf-8")
+        fake.chmod(0o755)
+        os.environ["ORACFIT_COPILOT_CMD"] = str(fake)
+
+    def test_quota_read(self):
+        self._fake('{"quota_snapshots":{"premium_interactions":{"percent_remaining":30,'
+                   '"remaining":90,"entitlement":300}},"quota_reset_date":"2026-12-28T00:00:00Z"}')
+        subs = ps.copilot_subscriptions(NOW)
+        self.assertEqual(len(subs), 1)
+        w = subs[0]["windows"][0]
+        self.assertEqual(w["used"], 70.0)
+        self.assertEqual(subs[0]["remaining"], 90)
+        self.assertEqual(subs[0]["entitlement"], 300)
+        self.assertEqual(w["reset_at"], "2026-12-28T00:00:00Z")
+
+    def test_gh_failure_is_no_card(self):
+        self._fake(exit_code=1)
+        self.assertEqual(ps.copilot_subscriptions(NOW), [])
+
+    def test_build_adds_copilot_when_gh_has_no_reading(self):
+        self._fake(exit_code=1)
+        d = ps.build(None, now=NOW)
+        self.assertTrue(any(s["id"] == "copilot" for s in d["subscriptions"]) is False)
+        self.assertTrue(any(u["id"] == "copilot" for u in d["unmetered"]))
+
+
+class Alerts(unittest.TestCase):
+    def test_yellow_above_80_and_red_at_100(self):
+        subs = [
+            {"id": "a", "label": "A", "windows": [
+                {"label": "Janela 5h", "used_pct": 0.85, "reset_at": "2026-12-21T23:00:00Z"}]},
+            {"id": "b", "label": "B", "windows": [
+                {"label": "Semanal", "used_pct": 1.0, "reset_at": "2026-12-27T00:00:00Z"}]},
+        ]
+        al = ps.alerts(subs, [])
+        self.assertEqual([(a["level"], a["used_pct"]) for a in al], [("yellow", 85.0), ("red", 100.0)])
+        self.assertEqual(al[0]["reset_hhmm"], "20:00")  # 23:00 UTC -> 20:00 Brasilia
+
+    def test_below_80_is_quiet(self):
+        self.assertEqual(ps.alerts([{"id": "a", "label": "A", "windows": [
+            {"label": "w", "used_pct": 0.7, "reset_at": "2026-12-21T23:00:00Z"}]}], []), [])
+
+    def test_balance_exhausted_is_red(self):
+        al = ps.alerts([], [{"id": "deepseek", "label": "DeepSeek API", "ok": True,
+                             "available": False, "total": "0.00"}])
+        self.assertEqual(al[0]["level"], "red")
+        self.assertTrue(al[0]["balance_exhausted"])
+
+
+class EngineUsage(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["XDG_DATA_HOME"] = str(Path(self.tmp.name) / "data")
+
+    def tearDown(self):
+        os.environ.pop("XDG_DATA_HOME", None)
+        self.tmp.cleanup()
+
+    def test_add_event_sums_tokens_and_cache(self):
+        t = eu.new_totals()
+        eu.add_event(t, {"type": "step_finish", "part": {
+            "tokens": {"input": 100, "output": 20, "reasoning": 5,
+                       "cache": {"read": 800, "write": 10}}, "cost": 0.0021}})
+        self.assertEqual((t["input"], t["output"], t["reasoning"], t["cache_read"], t["cache_write"]),
+                         (100, 20, 5, 800, 10))
+        self.assertAlmostEqual(t["cost"], 0.0021)
+
+    def test_build_aggregates_and_cache_hit_rate(self):
+        for secs, exit_code, cache_read in ((10, 0, 900), (20, 1, 100)):
+            eu.append({"ts": "2026-12-20T00:00:00Z", "engine": "ds", "model": "m",
+                       "seconds": secs, "exit": exit_code, "input": 100, "output": 20,
+                       "reasoning": 5, "cache_read": cache_read, "cache_write": 0, "cost": 0.01})
+        d = eu.build(None, days=7, now=NOW)
+        row = [r for r in d["executors"] if r["engine"] == "ds"][0]
+        self.assertEqual(row["executions"], 2)
+        self.assertEqual(row["success"], 1)
+        self.assertEqual(row["success_pct"], 50.0)
+        self.assertEqual(row["cache_read"], 1000)
+        self.assertEqual(row["input"], 200)
+        self.assertAlmostEqual(row["cache_hit_rate"], 1000 / 1200, places=4)
+        self.assertAlmostEqual(row["cost"], 0.02)
+        self.assertEqual(row["avg_seconds"], 15.0)
+
+    def test_savings_from_prices(self):
+        p = Path(self.tmp.name) / "prices.json"
+        p.write_text(json.dumps({"engines": {"ds": {"input_usd_per_1m": 1.0,
+                                                     "cache_read_usd_per_1m": 0.1}}}), encoding="utf-8")
+        old = eu.PRICES_FILE
+        eu.PRICES_FILE = p
+        try:
+            self.assertAlmostEqual(eu.savings_usd("ds", 900000), 0.81)
+        finally:
+            eu.PRICES_FILE = old
+
+    def test_no_price_means_no_savings(self):
+        self.assertIsNone(eu.savings_usd("ds", 900000))
+
+    def test_bridge_counts_merge_into_executors(self):
+        q = Path(self.tmp.name) / "queue"
+        # english-ok-begin: the queue's own directory names
+        (q / "tarefas").mkdir(parents=True)
+        answers = q / "respostas"
+        # english-ok-end
+        answers.mkdir(parents=True)
+        (answers / "_despachos.jsonl").write_text(
+            '{"ts": "2026-12-20T00:00:00Z", "engine": "glm", "exit": 0}\n'
+            '{"ts": "2026-12-20T00:00:00Z", "engine": "glm", "exit": 1}\n', encoding="utf-8")
+        d = eu.build(q, days=7, now=NOW)
+        glm = [r for r in d["executors"] if r["engine"] == "glm"][0]
+        self.assertEqual(glm["executions"], 2)
+        self.assertEqual(glm["success"], 1)
+
+
+class Gpu(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["XDG_CACHE_HOME"] = str(Path(self.tmp.name) / "cache")
+        gpu.clear_cache()
+
+    def tearDown(self):
+        os.environ.pop("XDG_CACHE_HOME", None)
+        os.environ.pop("ORACFIT_GPU_SSH_CMD", None)
+        self.tmp.cleanup()
+
+    def test_idle_seconds(self):
+        now = datetime(2026, 12, 21, 18, 0, tzinfo=timezone.utc)
+        idle = [(now - timedelta(hours=3), 3.0), (now - timedelta(hours=1), 2.0)]
+        self.assertEqual(gpu.idle_seconds(idle, now), 3 * 3600)
+        dropped = [(now - timedelta(hours=1), 50.0), (now - timedelta(minutes=10), 2.0)]
+        self.assertEqual(gpu.idle_seconds(dropped, now), 3600)
+        self.assertEqual(gpu.idle_seconds([(now, 60.0)], now), 0.0)
+
+    def test_sample_with_fake_ssh(self):
+        fake = Path(self.tmp.name) / "fake-ssh.sh"
+        fake.write_text("#!/bin/bash\nif [[ \"$*\" == *query-compute-apps* ]]; then "
+                        "echo '1, python, 800'; else echo 'NVIDIA GeForce RTX 3090, 3, 1200, 24576'; fi\n",
+                        encoding="utf-8")
+        fake.chmod(0o755)
+        os.environ["ORACFIT_GPU_SSH_CMD"] = str(fake)
+        r = gpu.sample(NOW)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["utilization"], 3.0)
+        self.assertEqual(r["processes"][0]["name"], "python")
+
+    def test_sample_failure_is_no_connection(self):
+        fake = Path(self.tmp.name) / "fake-fail.sh"
+        fake.write_text("#!/bin/bash\nexit 255\n", encoding="utf-8")
+        fake.chmod(0o755)
+        os.environ["ORACFIT_GPU_SSH_CMD"] = str(fake)
+        r = gpu.sample(NOW)
+        self.assertFalse(r["ok"])
+        self.assertFalse(r["connected"])
+        self.assertIn("error", r)
 
 
 if __name__ == "__main__":
