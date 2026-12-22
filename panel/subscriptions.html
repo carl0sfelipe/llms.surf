@@ -41,7 +41,6 @@
   .ck-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--fg-secondary); margin: 6px 0 14px; }
   .ck-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
   .ck-feed { font-size: 12px; color: var(--fg-tertiary); margin-top: 16px; }
-    .ck-info { border: 1px solid var(--border, #1E3A5F); border-left: 4px solid var(--data-primary, #00D4FF); border-radius: 8px; padding: 10px 12px; color: var(--text-secondary, #8BA3C7); font-size: .9rem; margin: 10px 0; overflow-wrap: anywhere; }
   .ck-sub { font-size: 1rem; margin: 18px 0 8px; }
   .ck-unmetered { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
   .ck-um { border: 1px solid var(--border, #333); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
@@ -56,39 +55,155 @@
     <h2 class="page-title">Cockpit de assinaturas</h2>
     <p class="page-plain">O ponteiro é o ritmo de gasto comparado ao ritmo que chega no reset sem estourar a
       reserva (PI). No topo fica o sweet spot. Em contas com duas janelas, a mais apertada governa.
-      Atualiza a cada 10 segundos.</p>
+      Recarrega sozinho a cada 10 segundos.</p>
     <div class="ck-legend">
       <span><i style="background:var(--data-secondary)"></i>frio &lt; 0.75</span>
       <span><i style="background:var(--data-success)"></i>sweet spot 0.75–1.05</span>
       <span><i style="background:var(--data-primary)"></i>alerta até 1.25</span>
       <span><i style="background:var(--data-alert-critical)"></i>redline</span>
     </div>
+    <div id="quota-alerts"></div>
     <div id="banner"></div>
+    <h2 class="ck-sub">Cotas por executor</h2>
+    <div id="executors" class="ck-executors"><div class="empty-note">Carregando…</div></div>
     <div class="ck-grid" id="subs"><div class="empty-note">Carregando…</div></div>
     <div id="unmetered"></div>
+    <h2 class="ck-sub">Uso por executor (7 dias)</h2>
+    <div id="engine-usage" class="ck-usage"><div class="empty-note">Carregando…</div></div>
+    <h2 class="ck-sub">3090</h2>
+    <div id="gpu"><div class="empty-note">Carregando…</div></div>
     <div class="ck-feed">Feed de trocas de marcha e botão de Overdrive chegam nas fases 3 e 4.</div>
     <p class="page-sub" id="sources"></p>
+    <p class="page-sub" id="refreshed"></p>
   </main>
   <script src="gui.js"></script>
   <script src="cockpit.js"></script>
   <script>
   "use strict";
+  let lastLoadedAt = null;
+
+  function money(v, cur) {
+    const n = Number(v);
+    if (v == null || isNaN(n)) return "—";
+    return (cur === "USD" ? "US$ " : cur === "CNY" ? "¥ " : (cur ? cur + " " : "")) +
+      n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  const ZONE_WORD = { blue: "frio", green: "sweet spot", yellow: "alerta", red: "redline",
+                      nitro: "queimando", unknown: "sem ritmo", base: "base" };
+
+  function renderExecutors(d) {
+    const subs = d.subscriptions || [];
+    const bal = d.balances || [];
+    const un = d.unmetered || [];
+    const byId = {};
+    for (const s of subs) byId[s.id] = s;
+    const findSub = (id) => byId[id] ||
+      byId[Object.keys(byId).find((x) => x.startsWith(id + "-")) || ""] || null;
+    const rows = [];
+    function quotaRow(id, label) {
+      const s = findSub(id);
+      if (s) {
+        const used = s.windows && s.windows.length
+          ? Math.max(...s.windows.map((w) => w.used_pct || 0)) : null;
+        const zone = s.zone || "unknown";
+        const status = used != null
+          ? `${Math.round(used * 100)}% · ${ZONE_WORD[zone] || zone}`
+          : (ZONE_WORD[zone] || zone);
+        rows.push({ label, status, zone });
+      } else {
+        const um = un.find((u) => u.id === id);
+        rows.push({ label, status: "sem medidor", zone: "unknown", note: um ? um.quota : "" });
+      }
+    }
+    quotaRow("glm", "GLM");
+    quotaRow("antigravity", "Antigravity");
+    quotaRow("codex", "Codex");
+    quotaRow("copilot", "Copilot");
+    const ds = bal.find((b) => b.id === "deepseek");
+    if (ds && ds.ok) {
+      rows.push({ label: "DeepSeek", status: `saldo ${money(ds.total, ds.currency)}`,
+                  zone: ds.available ? "green" : "red" });
+    } else {
+      rows.push({ label: "DeepSeek", status: "sem medidor", zone: "unknown" });
+    }
+    rows.push({ label: "OpenCode Go", status: "sem medidor", zone: "unknown" });
+    return rows.map((r) =>
+      `<div class="ck-executor zone-${esc(r.zone)}"><b>${esc(r.label)}</b>` +
+      `<span class="ck-state">${esc(r.status)}</span></div>`).join("");
+  }
+
+  function fmtNum(n) {
+    n = Number(n);
+    if (!isFinite(n)) return "—";
+    return n.toLocaleString("pt-BR", { maximumFractionDigits: 0 });
+  }
+
+  function renderUsage(u) {
+    const rows = u.executors || [];
+    if (!rows.length) return '<div class="empty-note">Nenhuma execução nos últimos 7 dias.</div>';
+    const hasSavings = !!u.prices_filled;
+    const head = "<table><thead><tr><th>Executor</th><th>Execuções</th><th>% sucesso</th>" +
+      "<th>Tokens</th><th>Cache hit</th><th>Custo</th>" +
+      (hasSavings ? "<th>Economia</th>" : "") + "</tr></thead>";
+    const body = rows.map((r) => {
+      const hit = r.cache_hit_rate != null ? `${Math.round(r.cache_hit_rate * 100)}%` : "—";
+      const cost = r.cost != null ? `US$ ${r.cost.toFixed(4)}` : "—";
+      const pct = r.success_pct != null ? `${r.success_pct}%` : "—";
+      const sav = hasSavings
+        ? `<td class="num ck-savings">${r.savings_usd != null ? "US$ " + r.savings_usd.toFixed(4) : "—"}</td>`
+        : "";
+      return `<tr><td>${esc(r.label)}</td><td class="num">${fmtNum(r.executions)}</td>` +
+        `<td class="num">${esc(pct)}</td><td class="num">${fmtNum(r.tokens)}</td>` +
+        `<td class="num">${esc(hit)}</td><td class="num">${esc(cost)}</td>${sav}</tr>`;
+    }).join("");
+    const note = u.prices_filled ? "" :
+      `<p class="page-sub">Economia do cache não calculada: ${esc(u.prices_note || "sem preços")}.</p>`;
+    return head + `<tbody>${body}</tbody></table>` + note;
+  }
+
+  function renderGpu(g) {
+    if (!g || g.ok === false) {
+      return '<div class="ck-gpu"><div class="ck-gpu-head"><h3>3090</h3>' +
+        '<span class="ck-gpu-off">sem conexão</span></div>' +
+        `<div class="ck-gpu-off">${esc(g && g.error ? g.error : "sem resposta")}</div></div>`;
+    }
+    const mem = g.memory_used != null && g.memory_total != null
+      ? `${(g.memory_used / 1024).toFixed(1)} / ${(g.memory_total / 1024).toFixed(1)} GB` : "—";
+    const util = g.utilization != null ? `${g.utilization}%` : "—";
+    const procs = g.processes && g.processes.length
+      ? g.processes.map((p) => `${p.pid} ${p.name} (${p.used_memory} MB)`).join(" · ")
+      : "nada rodando";
+    return '<div class="ck-gpu"><div class="ck-gpu-head"><h3>3090</h3>' +
+      `<span class="ck-zone">${esc(g.name || "RTX 3090")}</span></div>` +
+      '<div class="ck-gpu-meters">' +
+      `<div class="ck-gpu-meter"><span class="ck-k">Uso</span><span class="ck-v">${esc(util)}</span></div>` +
+      `<div class="ck-gpu-meter"><span class="ck-k">Memória</span><span class="ck-v">${esc(mem)}</span></div>` +
+      '</div>' +
+      `<div class="ck-gpu-idle">${esc(Cockpit.idleText(g.idle_seconds))}</div>` +
+      `<div class="ck-gpu-proc">${esc(procs)}</div></div>`;
+  }
+
+  function renderRefreshed() {
+    const el = document.getElementById("refreshed");
+    if (!el) return;
+    el.textContent = lastLoadedAt == null
+      ? "Ainda não carregou."
+      : `atualizado há ${Math.max(0, Math.round((Date.now() - lastLoadedAt) / 1000))} s`;
+  }
+
   async function load() {
     let d;
     try { d = await getJSON("/api/gui/subscriptions"); }
     catch (err) { showError(document.getElementById("subs"), err); return; }
     const subs = d.subscriptions || [];
-    // contas com dados reais primeiro, depois as do arquivo, por fim os exemplos
     subs.sort((a, b) => (a.example - b.example));
     document.getElementById("subs").innerHTML = subs.length
       ? subs.map(Cockpit.subscriptionHtml).join("")
       : '<div class="empty-note">Nenhuma assinatura ainda.</div>';
+    document.getElementById("quota-alerts").innerHTML = Cockpit.alertsHtml(d.alerts || []);
+    document.getElementById("executors").innerHTML = renderExecutors(d);
     const bal = d.balances || [];
-    const money = (v, cur) => {
-      const n = Number(v);
-      if (v == null || isNaN(n)) return "—";
-      return (cur === "USD" ? "US$ " : cur === "CNY" ? "¥ " : (cur ? cur + " " : "")) + n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    };
     const balHtml = bal.length
       ? '<h2 class="ck-sub">Saldo pré-pago</h2><div class="ck-unmetered">' + bal.map((b) => b.ok
           ? `<div class="ck-um ck-bal"><b>${esc(b.label)}</b><span class="ck-money">${esc(money(b.total, b.currency))}</span>` +
@@ -114,9 +229,35 @@
     document.getElementById("banner").innerHTML = banner.join("");
     document.getElementById("sources").textContent = "Fontes: " + (d.sources || []).map((s) => s.name).join(", ") +
       " · lido " + fmtTs(d.now);
+    lastLoadedAt = Date.now();
+    renderRefreshed();
   }
+
+  async function loadUsage() {
+    try {
+      document.getElementById("engine-usage").innerHTML =
+        renderUsage(await getJSON("/api/gui/engine-usage?days=7"));
+    } catch (err) {
+      showError(document.getElementById("engine-usage"), err);
+    }
+  }
+
+  async function loadGpu() {
+    try {
+      document.getElementById("gpu").innerHTML = renderGpu(await getJSON("/api/gui/gpu"));
+    } catch (err) {
+      showError(document.getElementById("gpu"), err);
+    }
+  }
+
+  function refreshAll() { if (!document.hidden) { load(); loadUsage(); loadGpu(); } }
+
   load();
-  setInterval(load, 10000);
+  loadUsage();
+  loadGpu();
+  setInterval(refreshAll, 10000);
+  setInterval(renderRefreshed, 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAll(); });
   </script>
 </body>
 </html>

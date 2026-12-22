@@ -25,6 +25,12 @@
     <!-- 0. Espera por você: mídia sem revisão e tarefa que pede resposta (mesmo bloco das Frentes) -->
     <section id="waiting-box" class="wt-box"><div class="wt-title">Espera por você</div><div class="empty-note">Conferindo…</div></section>
 
+    <!-- 0b. Cotas: faixas de alerta das janelas que estouraram (amarelo > 80%, vermelho 100% ou sem saldo) -->
+    <section id="cotas-box" class="panel" hidden>
+      <div class="panel-header"><h3 class="panel-title">Cotas</h3></div>
+      <div id="cotas-alerts"></div>
+    </section>
+
     <!-- 1. Banner: o que precisa de você -->
     <section id="needs-carlos" class="mc-need-banner">
       <div class="mc-need-title">Verificando se algo precisa de você…</div>
@@ -81,6 +87,7 @@
   </div>
 
   <script src="gui.js"></script>
+  <script src="cockpit.js"></script>
   <script src="task-tools.js"></script>
   <script>
   "use strict";
@@ -686,6 +693,19 @@
     }
   }
 
+  async function loadCotas() {
+    try {
+      const d = await getJSON("/api/gui/subscriptions");
+      const alerts = d.alerts || [];
+      const box = byId("cotas-box");
+      if (!alerts.length) { box.hidden = true; return; }
+      box.hidden = false;
+      byId("cotas-alerts").innerHTML = Cockpit.alertsHtml(alerts);
+    } catch (_) {
+      byId("cotas-box").hidden = true;
+    }
+  }
+
   document.addEventListener("click", (ev) => {
     const taskBtn = ev.target.closest("[data-task-id]");
     if (taskBtn) {
@@ -714,18 +734,19 @@
     if (ev.key === "Escape" && !byId("task-sheet-backdrop").hidden) closeTaskSheet();
   });
 
-  byId("refresh-all").addEventListener("click", () => { loadCore(); loadHealth(true); });
+  byId("refresh-all").addEventListener("click", () => { loadCore(); loadHealth(true); loadCotas(); });
   byId("refresh-health").addEventListener("click", () => loadHealth(true));
   document.addEventListener("DOMContentLoaded", () => {
     const topRefresh = document.getElementById("topbar-refresh");
     if (topRefresh) {
       topRefresh.hidden = false;
-      topRefresh.addEventListener("click", () => { loadCore(); loadHealth(true); });
+      topRefresh.addEventListener("click", () => { loadCore(); loadHealth(true); loadCotas(); });
     }
   });
 
   loadCore();
   loadHealth(false);
+  loadCotas();
   setInterval(loadCore, 15000);
   setInterval(() => loadHealth(false), 30000);
   </script>

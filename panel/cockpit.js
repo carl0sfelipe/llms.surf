@@ -108,7 +108,27 @@ const Cockpit = (() => {
     </section>`;
   }
 
-  return { gaugeSvg, windowHtml, subscriptionHtml, duration, ZONES, PI_MAX };
+  function idleText(seconds) {
+    if (seconds == null || seconds <= 0) return "ocupada agora";
+    const m = Math.floor(seconds / 60);
+    const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+    if (d) return `ociosa há ${d} d ${h} h`;
+    if (h) return `ociosa há ${h} h ${mm} min`;
+    return `ociosa há ${mm} min`;
+  }
+
+  function alertsHtml(alerts) {
+    if (!alerts || !alerts.length) return "";
+    const items = alerts.map((a) => {
+      const cls = a.level === "red" ? "alert-banner" : "alert-warning";
+      const reset = a.reset_hhmm ? ` — renova às ${escH(a.reset_hhmm)}` : "";
+      const pct = a.balance_exhausted ? "sem saldo" : `${escH(a.used_pct)}% usada`;
+      return `<div class="${cls}">${escH(a.executor)} · ${escH(a.window)}: ${escH(pct)}${reset}</div>`;
+    });
+    return `<div id="quota-alerts">${items.join("")}</div>`;
+  }
+
+  return { gaugeSvg, windowHtml, subscriptionHtml, duration, idleText, alertsHtml, ZONES, PI_MAX };
 })();
 
 if (typeof module !== "undefined") module.exports = Cockpit;
