@@ -7,30 +7,61 @@
 "use strict";
 
 const GUI_PAGES = [
-  { group: "Agir", items: [
-    { href: "passos.html", label: "Passo a passo", id: "passos" },
+  { group: "Todo dia", items: [
     { href: "home.html", label: "Agora", id: "home" },
-    { href: "hitl.html", label: "Calibração", id: "hitl" },
-    { href: "arena.html", label: "Arena", id: "arena" },
+    { href: "vote.html", label: "Votar", id: "vote" },
+    { href: "media.html", label: "Galeria", id: "media" },
+    { href: "fronts.html", label: "Frentes", id: "fronts" },
+    { href: "subscriptions.html", label: "Cockpit", id: "subscriptions" },
   ]},
-  { group: "Observar", items: [
-    { href: "rings.html", label: "Anéis", id: "rings" },
+  { group: "Trabalho", items: [
     { href: "delegations.html", label: "Delegações", id: "delegations" },
     { href: "objectives.html", label: "Objetivos", id: "objectives" },
-    { href: "fronts.html", label: "Frentes", id: "fronts" },
-    { href: "media.html", label: "Galeria", id: "media" },
-    { href: "subscriptions.html", label: "Cockpit", id: "subscriptions" },
-    { href: "keys.html", label: "Planos e chaves", id: "keys" },
+    { href: "passos.html", label: "Passo a passo", id: "passos" },
     { href: "dispatches.html", label: "Despachos", id: "dispatches" },
     { href: "index.html", label: "Execução ao vivo", id: "live" },
   ]},
-  { group: "Manutenção", items: [
-    { href: "corte.html", label: "Corte público", id: "corte" },
-    { href: "incidents.html", label: "Incidentes", id: "incidents" },
-    { href: "registry.html", label: "Modelos & uso", id: "registry" },
+  { group: "Ajustes", details: true, items: [
+    { href: "keys.html", label: "Planos e chaves", id: "keys" },
+    { href: "registry.html", label: "Modelos e uso", id: "registry" },
     { href: "freellmapi.html", label: "Modelos grátis", id: "freellmapi" },
+    { href: "incidents.html", label: "Incidentes", id: "incidents" },
+    { href: "hitl.html", label: "Calibração", id: "hitl" },
+    { href: "rings.html", label: "Anéis", id: "rings" },
+    { href: "arena.html", label: "Arena", id: "arena" },
+    { href: "todo.html", label: "Lista do projeto", id: "todo" },
+    { href: "corte.html", label: "Corte público", id: "corte" },
   ]},
 ];
+
+/* Mobile bottom bar shortcuts (<=768px), in the order the owner ranked them. */
+const BOTTOM_NAV_PAGES = [
+  { href: "home.html", label: "Agora", id: "home", icon: "home" },
+  { href: "vote.html", label: "Votar", id: "vote", icon: "vote" },
+  { href: "media.html", label: "Galeria", id: "media", icon: "gallery" },
+  { href: "subscriptions.html", label: "Cockpit", id: "subscriptions", icon: "cockpit" },
+];
+
+/* Inline SVG icons (stroke = currentColor) so the bottom bar needs no icon font. */
+const NAV_ICONS = {
+  home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>',
+  vote: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="m8.5 12.5 2.5 2.5 5-5.5"/>',
+  gallery: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5.5 17.5 4.5-4.5 3 3 2.5-2.5 3 3"/>',
+  cockpit: '<path d="M5 19a8 8 0 1 1 14 0"/><path d="m12 14 4-4"/><circle cx="12" cy="14" r="1.4"/>',
+  menu: '<path d="M4 6.5h16"/><path d="M4 12h16"/><path d="M4 17.5h16"/>',
+};
+
+function navIconSvg(name) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` +
+    `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICONS[name] || ""}</svg>`;
+}
+
+function navItemHtml(it, page) {
+  const active = it.id === page ? " active" : "";
+  const current = it.id === page ? ' aria-current="page"' : "";
+  return `<a class="nav-link${active}" href="${it.href}"${current} data-nav="${it.id}">${it.label}` +
+    `<span class="nav-count" data-navcount="${it.id}"></span></a>`;
+}
 
 function buildSidebar() {
   const host = document.getElementById("sidebar");
@@ -42,11 +73,15 @@ function buildSidebar() {
   let html = '<div class="sidebar-head"><a class="brand" href="home.html">llms.surf<small>Painel · leitura</small></a>' +
              '<button type="button" class="nav-close" id="nav-close" aria-label="Fechar menu">✕</button></div>';
   for (const g of GUI_PAGES) {
-    html += `<div class="nav-group-label">${g.group}</div>`;
-    for (const it of g.items) {
-      const active = it.id === page ? " active" : "";
-      html += `<a class="nav-link${active}" href="${it.href}" data-nav="${it.id}">${it.label}` +
-              `<span class="nav-count" data-navcount="${it.id}"></span></a>`;
+    if (g.details) {
+      // Settings live collapsed; they open by themselves when the current page is one of them.
+      const open = g.items.some((it) => it.id === page) ? " open" : "";
+      html += `<details class="nav-details"${open}><summary class="nav-group-label">${g.group}</summary>`;
+      for (const it of g.items) html += navItemHtml(it, page);
+      html += "</details>";
+    } else {
+      html += `<div class="nav-group-label">${g.group}</div>`;
+      for (const it of g.items) html += navItemHtml(it, page);
     }
   }
   html += '<div class="sidebar-foot">';
@@ -74,20 +109,46 @@ function buildSidebar() {
     bd.hidden = true;
     document.body.appendChild(bd);
   }
+  // Mobile bottom bar with the five shortcuts (<=768px, styled in gui.css).
+  if (!document.getElementById("bottom-nav")) {
+    const nav = document.createElement("nav");
+    nav.id = "bottom-nav";
+    nav.className = "bottom-nav";
+    nav.setAttribute("aria-label", "Atalhos");
+    let itemsHtml = "";
+    for (const it of BOTTOM_NAV_PAGES) {
+      const currentAttr = it.id === page ? ' aria-current="page"' : "";
+      const countAttr = it.id === "vote" ? '<span class="bottom-nav-count" data-votecount hidden></span>' : "";
+      itemsHtml += `<a class="bottom-nav-item" href="${it.href}"${currentAttr}>${navIconSvg(it.icon)}` +
+        countAttr +
+        `<span class="bottom-nav-label">${it.label}</span></a>`;
+    }
+    itemsHtml += `<button type="button" class="bottom-nav-item" id="bottom-menu" aria-controls="sidebar" aria-expanded="false">` +
+      `${navIconSvg("menu")}<span class="bottom-nav-label">Menu</span></button>`;
+    nav.innerHTML = itemsHtml;
+    document.body.appendChild(nav);
+  }
 
   const toggleBtn = document.getElementById("menu-toggle");
+  const bottomMenu = document.getElementById("bottom-menu");
   const closeBtn = document.getElementById("nav-close");
   const backdrop = document.getElementById("nav-backdrop");
-  const setOpen = (on) => {
+  const setOpen = (on, restoreFocus) => {
     document.body.classList.toggle("nav-open", on);
-    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", on ? "true" : "false");
+    for (const b of [toggleBtn, bottomMenu]) {
+      if (b) b.setAttribute("aria-expanded", on ? "true" : "false");
+    }
     if (backdrop) backdrop.hidden = !on;
+    // Closing with Esc / outside tap / ✕ hands focus back to the button that opened the menu.
+    if (!on && restoreFocus && toggleBtn) toggleBtn.focus();
   };
-  if (toggleBtn) toggleBtn.addEventListener("click", () => setOpen(!document.body.classList.contains("nav-open")));
-  if (closeBtn) closeBtn.addEventListener("click", () => setOpen(false));
-  if (backdrop) backdrop.addEventListener("click", () => setOpen(false));
+  const toggle = () => setOpen(!document.body.classList.contains("nav-open"));
+  if (toggleBtn) toggleBtn.addEventListener("click", toggle);
+  if (bottomMenu) bottomMenu.addEventListener("click", toggle);
+  if (closeBtn) closeBtn.addEventListener("click", () => setOpen(false, true));
+  if (backdrop) backdrop.addEventListener("click", () => setOpen(false, true));
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && document.body.classList.contains("nav-open")) setOpen(false);
+    if (ev.key === "Escape" && document.body.classList.contains("nav-open")) setOpen(false, true);
   });
   host.addEventListener("click", (ev) => {
     if (ev.target.closest("a.nav-link")) setOpen(false);
@@ -103,15 +164,27 @@ function buildSidebar() {
 
   // B2: contagem de notas vem de /api/gui/home (nunca /api/rings sem alvo — 404).
   // A Galeria mostra quantos arquivos aguardam revisão (mesma resposta, mesma regra).
+  // Votar mostra waiting.votes quando o campo existir; sem o campo, nada aparece.
   fetch("/api/gui/home").then((r) => r.json()).then((d) => {
     if (d && d.ok && d.to_score > 0) {
       const el = host.querySelector('[data-navcount="hitl"]');
       if (el) el.textContent = String(d.to_score);
     }
-    const pending = d && d.waiting && d.waiting.ok ? d.waiting.media : 0;
+    const waiting = d && d.ok && d.waiting && d.waiting.ok ? d.waiting : null;
+    const pending = waiting ? Number(waiting.media) || 0 : 0;
     if (pending > 0) {
       const el = host.querySelector('[data-navcount="media"]');
       if (el) el.textContent = String(pending);
+    }
+    const votes = waiting ? Number(waiting.votes) || 0 : 0;
+    if (votes > 0) {
+      const menuBadge = host.querySelector('[data-navcount="vote"]');
+      if (menuBadge) menuBadge.textContent = String(votes);
+      const barBadge = document.querySelector("[data-votecount]");
+      if (barBadge) {
+        barBadge.textContent = String(votes);
+        barBadge.hidden = false;
+      }
     }
   }).catch(() => {});
 }
@@ -293,6 +366,15 @@ function waitingHtml(w) {
       <div class="empty-note">Não consegui conferir o que espera por você agora. Atualize daqui a pouco.</div></section>`;
   }
   const items = [];
+  // /api/gui/home now returns waiting.votes (number) and waiting.votes_href; when the field is
+  // missing it counts as zero and this line simply does not appear.
+  const votes = Number(w.votes) || 0;
+  if (votes > 0) {
+    items.push(`<a class="wt-item" href="${esc(w.votes_href || "vote.html")}">
+      <span class="wt-num">${esc(votes)}</span>
+      <span class="wt-label">${votes === 1 ? "votação esperando" : "votações esperando"} sua nota</span>
+      <span class="badge-warning">votar</span></a>`);
+  }
   if (w.media > 0) {
     items.push(`<a class="wt-item" href="${esc(w.media_href || "media.html?filter=pending")}">
       <span class="wt-num">${esc(w.media)}</span>
