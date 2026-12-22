@@ -4,6 +4,8 @@
 #
 # Uso:
 #   bin/incident.sh new "<título>"                  cria incidente a partir do template
+#   bin/incident.sh record <key> "<title>" "<line>"  automatic: one file per cause in
+#                                                   incidents/uso/, one line and +1 per occurrence
 #   bin/incident.sh list                            tabela de incidentes
 #   bin/incident.sh promote <id> "<texto da regra>" promove para regra no SKILL.md
 #   bin/incident.sh audit                           exit 1 se houver recorrível sem regra
@@ -76,6 +78,45 @@ EOF
     echo "📝 Criado: $FILE"
     echo "   Preencha, defina 'recorrivel', e promova se for o caso:"
     echo "   bin/incident.sh promote $ID \"<texto da regra>\""
+    ;;
+
+  record)
+    # Called by watchers (bin/silence-watch.py's caller), never by a person. Repeats of one cause
+    # add to one file instead of creating dozens; incidents/uso/ stays out of git.
+    KEY="${2:-}"; TITLE="${3:-}"; LINE="${4:-}"
+    if [ -z "$TITLE" ] || [ -z "$LINE" ] || ! [[ "$KEY" =~ ^[a-z0-9][a-z0-9-]{0,60}$ ]]; then
+      echo "usage: incident.sh record <key a-z0-9-> \"<title>\" \"<line>\"" >&2
+      exit 3
+    fi
+    mkdir -p "$INCIDENTS_DIR/uso"
+    INCIDENT_FILE="$INCIDENTS_DIR/uso/auto-$KEY.md" TITLE="$TITLE" LINE="$LINE" python3 - <<'PY'
+import datetime
+import fcntl
+import os
+import re
+from pathlib import Path
+path = Path(os.environ["INCIDENT_FILE"])
+title, line = (" ".join(os.environ[k].split()) for k in ("TITLE", "LINE"))
+now = datetime.datetime.now().astimezone()
+with open(path, "a+", encoding="utf-8") as fh:
+    fcntl.flock(fh, fcntl.LOCK_EX)
+    fh.seek(0)
+    text = fh.read()
+    if not text:
+        # english-ok-begin: incident files keep the Portuguese front matter `audit` and `list` read
+        text = (f"---\nid: {path.stem}\ntitulo: {title}\ndata: {now:%Y-%m-%d}\nkind: auto\n"
+                "recorrivel: nao\nregra: nao - registro automatico\nstatus: auto\n"
+                f"count: 0\nlast: -\n---\n\n# {title}\n\n## Ocorrências\n\n")
+        # english-ok-end
+    count = int(re.search(r"^count: (\d+)$", text, re.M).group(1)) + 1
+    text = re.sub(r"^count: \d+$", f"count: {count}", text, count=1, flags=re.M)
+    text = re.sub(r"^last: .*$", f"last: {now.isoformat(timespec='seconds')}", text, count=1, flags=re.M)
+    text += f"- {now:%Y-%m-%d %H:%M} · {line}\n"
+    fh.seek(0)
+    fh.truncate()
+    fh.write(text)
+print(f"{path.name} count={count}")
+PY
     ;;
 
   list)

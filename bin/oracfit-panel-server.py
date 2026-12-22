@@ -1258,6 +1258,21 @@ def incident_audit(root: Path) -> dict:
     return payload
 
 
+def auto_incidents(inc_dir: Path) -> list[dict]:
+    """What `incident.sh record` wrote: one entry per cause, latest first, with its last lines."""
+    out = []
+    for path in (inc_dir / "uso").glob("auto-*.md"):
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        meta = dict(ln.split(": ", 1) for ln in lines[:12] if ": " in ln)
+        out.append({"id": path.stem, "title": meta.get("titulo", path.stem),  # english-ok: front matter key
+                    "count": int(meta.get("count", "0")) if meta.get("count", "0").isdigit() else 0,
+                    "last": meta.get("last", ""), "recent": [ln[2:] for ln in lines if ln.startswith("- ")][-5:][::-1]})
+    return sorted(out, key=lambda i: i["last"], reverse=True)
+
+
 def summarize_central_tail(root: Path, n: int = 12) -> list[dict]:
     out = []
     for e in read_jsonl(root / "ledger" / "ledger.jsonl")[-n:]:
@@ -1811,7 +1826,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
                 items.append({"name": f.stem, "title": title, "path": str(f),
                               "mtime": f.stat().st_mtime})
         items.sort(key=lambda i: i["mtime"], reverse=True)
-        self._json_response(200, {"ok": True, "incidents": items[:40],
+        self._json_response(200, {"ok": True, "incidents": items[:40], "auto": auto_incidents(inc_dir),
                                   "total": len(items), "audit": incident_audit(self.oracfit_root)})
 
     def _handle_gui_waste(self, qs: dict) -> None:
