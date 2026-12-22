@@ -42,6 +42,7 @@ PANEL_UI_FILES = frozenset({
     "panel/gui.js",
     "panel/home.html",
     "panel/delegations.html",
+    "panel/dispatches.html",
     "panel/objectives.html",
     "panel/fronts.html",
     "panel/media.html",

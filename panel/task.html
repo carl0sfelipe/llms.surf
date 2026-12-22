@@ -111,7 +111,7 @@
     ].filter(Boolean).join("");
 
     const techBits = [
-      it.model ? `<div class="tb-tech">modelo: ${esc(it.model)}</div>` : "",
+      it.model ? `<div class="tb-tech">modelo: ${esc(it.model)}${it.provider ? ` · provedor: ${esc(it.provider)}` : ""}</div>` : "",
       it.folder ? `<div class="tb-tech">pasta: ${esc(it.folder)}</div>` : "",
       (it.steps || []).length ? `<div class="tb-tech">${esc(stepLines(it.steps))}</div>` : "",
     ].filter(Boolean).join("");
