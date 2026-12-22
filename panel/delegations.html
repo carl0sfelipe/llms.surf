@@ -68,6 +68,11 @@
   .dl-source-row:last-child { border-bottom: none; }
   .dl-source-name { font-size: 13px; color: var(--fg-primary); min-width: 0; overflow-wrap: anywhere; }
   .dl-source-extra { font-size: 13px; color: var(--fg-secondary); min-width: 0; overflow-wrap: anywhere; }
+      .dl-pulse { display: block; font-size: 13px; font-weight: 600; }
+    .dl-pulse.ok { color: var(--data-success); }
+    .dl-pulse.warn { color: #ffb454; }
+    .dl-pulse.bad { color: #ff6b7a; }
+    .dl-doing { display: block; font-size: 13px; color: #a9b7cc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   </style>
 </head>
 <body class="gui" data-page="delegations">
@@ -147,9 +152,30 @@
     return ordered(list);
   }
 
+  // The tool line the executor printed last, or the last text, on one line.
+  function doingNow(it) {
+    const last = (it.live_tail || []).filter((e) => e && String(e.text || "").trim()).pop();
+    return last ? String(last.text).trim().split("\n")[0].slice(0, 90) : "";
+  }
+
+  // One sample per minute from the queue's silence watcher; absent for sources it does not watch.
+  function silenceLine(s) {
+    if (!s) return "";
+    const min = Math.floor((s.silent_seconds || 0) / 60);
+    const again = s.retries ? ` · já travou e voltou ${s.retries}x` : "";
+    if (s.state === "stalled") return `<span class="dl-pulse bad">travou, muda há ${min} min: volta para a fila sozinha${again}</span>`;
+    if (s.state === "silent") return `<span class="dl-pulse warn">sem sinal há ${min} min${again}</span>`;
+    if (s.state === "tool") return `<span class="dl-pulse ok">rodando um comando${again}</span>`;
+    if (s.state === "active") return `<span class="dl-pulse ok">trabalhando${again}</span>`;
+    return again ? `<span class="dl-pulse warn">${again.slice(3)}</span>` : "";
+  }
+
   function card(it) {
-    const who = executorOf(it);
-    const when = it.updated_at ? fmtAgo(it.updated_at) : "";
+    const running = it.state === "running";
+    const model = String(it.model || "").split("/").pop();
+    const who = [model || executorOf(it), it.provider].filter(Boolean).join(" · ");
+    const when = !it.updated_at ? "" : (running ? fmtAgo(it.updated_at).replace("atualizado", "começou") : fmtAgo(it.updated_at));
+    const doing = running ? doingNow(it) : "";
     return `
       <a class="dl-card dl-${esc(it.state)}" href="task.html?id=${encodeURIComponent(it.id)}">
         <span class="dl-card-top">
@@ -157,7 +183,9 @@
           ${when ? `<span class="dl-when">${esc(when)}</span>` : ""}
         </span>
         <span class="dl-name">${esc(it.title || it.id)}</span>
-        ${who ? `<span class="dl-who">por ${esc(who)}</span>` : ""}
+        ${who ? `<span class="dl-who">${esc(who)}</span>` : ""}
+        ${running ? silenceLine(it.silence) : ""}
+        ${doing ? `<span class="dl-doing">${esc(doing)}</span>` : ""}
       </a>`;
   }
 
@@ -265,7 +293,7 @@
     const list = visibleItems(data);
     const sig = JSON.stringify([
       counts,
-      list.map((it) => [it.id, it.state, it.updated_at, it.title, executorOf(it)]),
+      list.map((it) => [it.id, it.state, it.updated_at, it.title, executorOf(it), it.silence, doingNow(it)]),
       data.sources,
     ]);
     if (keepView && sig === lastSig) return;
