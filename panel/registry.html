@@ -1,23 +1,38 @@
 <!DOCTYPE html>
+<!-- english-ok-begin: owner-facing Brazilian Portuguese UI text (AGENTS.md rule) -->
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Oracfit — Modelos & uso</title>
+  <title>Oracfit — Modelos &amp; uso</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="gui.css" />
+  <style>
+  .rg-num { font-family: var(--font-mono); font-size: 13px; color: var(--fg-primary); white-space: nowrap; }
+  .rg-fold > summary { min-height: 44px; display: flex; align-items: center; gap: 6px;
+                       font-size: 13px; color: var(--fg-secondary); cursor: pointer; }
+  .rg-fold > summary:hover { color: var(--data-secondary); }
+  .rg-retry { font: inherit; font-size: 13px; min-height: 44px; padding: 10px 16px; border-radius: 8px;
+              border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--fg-primary);
+              cursor: pointer; margin-top: 8px; }
+  .rg-error { display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+              font-size: 13px; color: var(--fg-secondary); }
+  .rg-src { font-size: 13px; color: var(--fg-secondary); }
+  .rg-src .mono, .tech { font-family: var(--font-mono); overflow-wrap: anywhere; }
+  </style>
 </head>
 <body class="gui" data-page="registry">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
     <h2 class="page-title">Modelos &amp; uso</h2>
-    <p class="page-plain">Lista dos robôs (modelos de IA) que o sistema pode usar:
-      quão bem cada um foi medido, quais já saíram de serviço, e quanto de cada
-      plano de uso já foi gasto.</p>
-    <p class="page-sub">Fontes: <span class="mono">model-registry.json</span> +
-      usage-hub (tokens por provider).</p>
+    <p class="page-plain">Os robôs (modelos de IA) que o sistema pode usar, e quanto de cada plano já foi gasto.</p>
+    <details class="rg-fold">
+      <summary>De onde vem esta lista</summary>
+      <p class="rg-src">Fontes: <span class="mono">model-registry.json</span> (quais modelos existem e como foram medidos)
+        e o medidor de uso (tokens gastos por provedor, janelas de 5 h, 1 dia e 7 dias).</p>
+    </details>
     <div class="telemetry-strip" id="tiles"></div>
     <section class="panel">
       <div class="panel-header"><h3 class="panel-title">Quota por provider (usage-hub)</h3></div>
@@ -38,6 +53,15 @@
   <script>
   "use strict";
 
+  // Friendly block error with a retry button (never the raw fetch message up front).
+  function blockError(box, detail, retry) {
+    box.innerHTML = `<div class="rg-error"><span>Este bloco não carregou agora.</span>` +
+      `<button type="button" class="rg-retry">Tentar de novo</button>` +
+      `<details class="rg-fold"><summary>ver o detalhe técnico</summary>` +
+      `<div class="tech">${esc(detail)}</div></details></div>`;
+    box.querySelector("button").addEventListener("click", retry);
+  }
+
   function modelRow(m) {
     const acc = m.accuracy != null ? `${Math.round(m.accuracy * 100)}%` : "—";
     const lat = m.latency_ms != null ? `${m.latency_ms}ms` : "—";
@@ -46,57 +70,88 @@
         <span class="badge-neutral">${esc(m.tier || "?")}</span>
         <span class="row-main"><span class="mono">${esc(m.id)}</span>
           <span class="row-meta">${esc((m.best_for || []).slice(0, 3).join(", "))}</span></span>
-        <span class="row-num">acc ${acc} · ${lat}</span>
+        <span class="rg-num">acerto ${acc} · ${lat}</span>
         <span class="row-meta">${esc(m.provider || "")}</span>
       </div>`;
   }
 
-  async function load() {
+  // usage-hub status reports tokens per window: { "5h": n, day: n, week: n }.
+  // Show today's spend when there is one; fall back to the other windows; say
+  // "sem medição" when the source has no number at all.
+  function usageBadge(p) {
+    if (p.action === "exhausted") return '<span class="badge-critical">sem cota agora</span>';
+    if (p.action === "wait") return '<span class="badge-warning">esperando reset</span>';
+    const t = (p.tokens && typeof p.tokens === "object") ? p.tokens : null;
+    const total = t ? ["5h", "day", "week"].reduce((s, k) => s + (Number(t[k]) || 0), 0) : null;
+    if (p.action === "use" && total) return '<span class="badge-nominal">em uso</span>';
+    if (p.action === "use") return '<span class="badge-neutral">sem uso na janela</span>';
+    return '<span class="badge-neutral">sem leitura</span>';
+  }
+
+  let rgLimits = {};
+
+  function usageRow(p) {
+    const plan = (rgLimits[p.provider] || {}).plan || "";
+    const t = (p.tokens && typeof p.tokens === "object") ? p.tokens : null;
+    let tok = null, win = "";
+    if (t) {
+      for (const [key, label] of [["day", "tok hoje"], ["5h", "tok (5 h)"], ["week", "tok (7 dias)"]]) {
+        if (t[key] != null) { tok = Number(t[key]); win = label; break; }
+      }
+    }
+    const tokTxt = tok != null && !isNaN(tok) ? tok.toLocaleString("pt-BR") + " " + win : "sem medição";
+    return `<div class="row">${usageBadge(p)}
+      <span class="row-main">${esc(p.provider)} <span class="row-meta">${esc(plan || p.message || "")}</span></span>
+      <span class="rg-num">${esc(tokTxt)}</span></div>`;
+  }
+
+  async function loadModels() {
+    const models = document.getElementById("models");
+    const retired = document.getElementById("retired");
     let d;
     try { d = await getJSON("/api/gui/registry"); }
-    catch (err) { showError(document.getElementById("models"), err); return; }
-
+    catch (err) {
+      blockError(models, err.message || String(err), loadModels);
+      document.getElementById("tiles").innerHTML = "";
+      retired.innerHTML = "";
+      return;
+    }
+    rgLimits = d.limits || {};
     const active = d.models.filter((m) => !m.retired);
-    const retired = d.models.filter((m) => m.retired);
+    const gone = d.models.filter((m) => m.retired);
     document.getElementById("tiles").innerHTML = `
       <div class="data-tile"><div class="data-tile-label">Modelos no registry</div>
         <div class="data-tile-value">${d.models.length}</div></div>
       <div class="data-tile"><div class="data-tile-label">Em serviço</div>
         <div class="data-tile-value ok">${active.length}</div></div>
       <div class="data-tile"><div class="data-tile-label">Aposentados</div>
-        <div class="data-tile-value">${retired.length}</div></div>
+        <div class="data-tile-value">${gone.length}</div></div>
       <div class="data-tile"><div class="data-tile-label">Providers com plano</div>
         <div class="data-tile-value">${Object.keys(d.limits).length}</div></div>`;
-
     active.sort((a, b) => (b.accuracy || 0) - (a.accuracy || 0));
-    renderCapped(document.getElementById("models"), active, modelRow);
-    renderCapped(document.getElementById("retired"), retired, modelRow);
-    if (!retired.length) document.getElementById("retired").innerHTML =
+    renderCapped(models, active, modelRow);
+    renderCapped(retired, gone, modelRow);
+    if (!gone.length) retired.innerHTML =
       '<div class="empty-note">Nenhum modelo aposentado.</div>';
-
-    // tokens reais por provider — mesmo endpoint que o painel ao vivo usa
-    try {
-      const u = await getJSON("/api/usage");
-      const provs = (u.providers || []);
-      if (!provs.length) throw new Error("sem dados de uso");
-      renderCapped(document.getElementById("usage"), provs, (p) => {
-        const plan = d.limits[p.provider] ? d.limits[p.provider].plan : "";
-        const badge = p.action === "use" ? '<span class="badge-nominal">use</span>'
-          : p.action === "wait" ? '<span class="badge-warning">wait</span>'
-          : p.action ? `<span class="badge-critical">${esc(p.action)}</span>` : "";
-        const tok = (p.windows && p.windows.day && p.windows.day.tokens) ??
-                    (p.windows && p.windows["5h"] && p.windows["5h"].tokens) ?? p.tokens;
-        return `<div class="row">${badge}
-          <span class="row-main">${esc(p.provider)} <span class="row-meta">${esc(plan || p.message || "")}</span></span>
-          <span class="row-num">${tok != null ? Number(tok).toLocaleString("pt-BR") + " tok" : ""}</span></div>`;
-      });
-    } catch (_) {
-      document.getElementById("usage").innerHTML =
-        '<div class="empty-note">usage-hub sem dados nesta máquina — só o registry está disponível.</div>';
-    }
   }
 
-  load();
+  async function loadUsage() {
+    const box = document.getElementById("usage");
+    let u;
+    try { u = await getJSON("/api/usage"); }
+    catch (err) { blockError(box, err.message || String(err), loadUsage); return; }
+    const provs = (u.providers || []);
+    if (!provs.length) {
+      box.innerHTML = '<div class="empty-note">O medidor de uso não tem dado nesta máquina — a lista de modelos continua disponível.</div>';
+      return;
+    }
+    renderCapped(box, provs, usageRow);
+  }
+
+  function loadAll() { loadModels(); loadUsage(); }
+
+  loadAll();
   </script>
 </body>
 </html>
+<!-- english-ok-end -->
