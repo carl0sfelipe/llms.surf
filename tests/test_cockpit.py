@@ -727,6 +727,8 @@ class QueueExecutorHeader(unittest.TestCase):
             (q / "tarefas" / "001-a.md").write_text(
                 "pasta: ~/x\nexecutor: glm\ntempo: 45m\nFix the cockpit rows\n", encoding="utf-8")
             (q / "tarefas" / "002-b.md").write_text("pasta: ~/x\nPlain task\n", encoding="utf-8")
+            (q / "tarefas" / "003-cauda-longa.md").write_text(
+                "pasta: ~/x\nexecutor: go\nlibera: ~/y\nResponda em pt-BR, curto.\nDo it\n", encoding="utf-8")
             # english-ok-end
             items = {i["task"]: i for i in dl.read_agy_queue(q, "beelink")}
         self.assertEqual(items["001-a"]["title"], "Fix the cockpit rows")
@@ -734,6 +736,8 @@ class QueueExecutorHeader(unittest.TestCase):
         self.assertEqual(items["001-a"]["model"], "glm-5.4")
         self.assertEqual(items["002-b"]["agent"], "antigravity@beelink")
         self.assertEqual(items["002-b"]["model"], dl.AGY_DEFAULT_MODEL)
+        self.assertEqual(items["003-cauda-longa"]["title"], "003 · cauda longa")  # english-ok: queue file name
+        self.assertEqual(items["003-cauda-longa"]["agent"], "go@beelink")
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

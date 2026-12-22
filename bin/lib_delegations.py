@@ -243,6 +243,8 @@ HEADER_MODEL = "modelo:"
 HEADER_FOLDER = "pasta:"
 HEADER_EXECUTOR = "executor:"
 HEADER_TIME = "tempo:"
+HEADER_ALLOW = "libera:"
+PREAMBLE_STARTS = ("responda em", "responda ")  # the queue's fixed preamble line, not a title
 ST_RUNNING, ST_QUEUE, ST_NAME, ST_START = "rodando", "fila", "nome", "inicio"
 QUOTA_LEFT, QUOTA_MAX_NOW, QUOTA_PAUSE, QUOTA_RESET_5H, QUOTA_REASON = (
     "restante_pct", "maximo_agora", "pausa_ate", "renova_5h", "motivo")
@@ -286,6 +288,13 @@ def read_agy_quota(answers_dir: Path) -> dict | None:
     }
 
 
+def _task_name_title(name: str) -> str:
+    """'141-cauda-longa-noel' -> '141 · cauda longa noel' (the queue file name says what the task is)."""
+    num, _, rest = name.partition("-")
+    words = (rest or name).replace("-", " ").replace("_", " ").strip()
+    return f"{num} · {words}" if rest and num[:1].isdigit() else words
+
+
 def read_agy_queue(queue_dir: Path, machine: str | None = None,
                    tasks_dir: Path | None = None, answers_dir: Path | None = None,
                    include_body: bool = False) -> list[dict]:
@@ -321,13 +330,15 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
             if header and line.startswith(HEADER_EXECUTOR):
                 executor = line.split(":", 1)[1].strip().lower()
                 continue
-            if header and line.startswith(HEADER_TIME):
+            if header and line.startswith((HEADER_TIME, HEADER_ALLOW)):
                 continue
             header = False
             body.append(line)
         executor = executor or AGY_DEFAULT_EXECUTOR
         model = model or QUEUE_EXECUTOR_MODELS.get(executor, AGY_DEFAULT_MODEL)
         first = next((ln.strip().lstrip("#").strip() for ln in body if ln.strip()), name)
+        if first.lower().startswith(PREAMBLE_STARTS):
+            first = _task_name_title(name)
         answer_json = answers_dir / f"{name}.json"
         answer_md = answers_dir / f"{name}.md"
         error_txt = answers_dir / f"{name}{ERROR_SUFFIX}"

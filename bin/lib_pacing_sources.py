@@ -366,9 +366,13 @@ def copilot_subscriptions(now: datetime) -> list[dict]:
     else:
         _copilot_good = reading
         stale, stale_reason = False, None
+    reset_iso = reading["reset_at"].strftime("%Y-%m-%dT%H:%M:%SZ")
     window = {"window_id": "monthly", "label": "Mensal", "limit": 100,  # english-ok: UI label
-              "used": round(reading["used"], 2),
-              "reset_at": reading["reset_at"].strftime("%Y-%m-%dT%H:%M:%SZ")}
+              "used": round(reading["used"], 2), "reset_at": reset_iso, "rate_estimated": True}
+    if not stale:  # the burn rate comes from our own samples of the premium bucket (estimated)
+        rate = _sampled_rate(_record_sample("copilot", "monthly", float(reading["used"]), reset_iso, now), 24.0)
+        if rate is not None:
+            window["burn_rate_24h"] = round(rate * 24, 4)
     return [{"id": "copilot", "label": "GitHub Copilot", "provider": "github",
              "tier": "TIER_2_WORK", "policy": "PACE_TO_RESET", "unit": "pct",
              "reserve_pct": 0.05, "agent_cutoff_pct": 0.95, "windows": [window],
