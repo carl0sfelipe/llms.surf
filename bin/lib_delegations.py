@@ -37,7 +37,7 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9:._-]{0,80}$")
 AGY_DEFAULT_MODEL = os.environ.get("AGY_MODELO", "gemini-helium-high")  # english-ok: the queue's env var
 AGY_DEFAULT_EXECUTOR = "antigravity"
 # The model each queue executor runs when the task names none (the Beelink wrappers' defaults).
-QUEUE_EXECUTOR_MODELS = {"glm": "glm-5.4", "deepseek": "deepseek-flash", "go": "deepseek-v4.1-flash",
+QUEUE_EXECUTOR_MODELS = {"glm": "glm-5.3-flash", "deepseek": "deepseek-flash", "go": "deepseek-v4.1-flash",
                          "dsh": "deepseek-flash", "browser-use": "deepseek-flash"}
 MAX_TEXT = 4000
 MAX_BODY = 16000

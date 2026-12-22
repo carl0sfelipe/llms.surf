@@ -36,7 +36,7 @@ import lib_secrets  # noqa: E402
 ENGINES = {
     "ds": {"label": "DeepSeek API", "env": "DEEPSEEK_API_KEY", "model": "deepseek/deepseek-flash"},
     "go": {"label": "OpenCode Go", "env": "OPENCODE_GO_API_KEY", "model": "opencode-go-key/deepseek-v4.1-flash"},
-    "glm": {"label": "GLM Coding Plan", "env": "ZAI_API_KEY", "model": "zai-coding/glm-5.4"},
+    "glm": {"label": "GLM Coding Plan", "env": "ZAI_API_KEY", "model": "zai-coding/glm-5.3-flash"},
     # DSH and Copilot sign in through their own programs: no key from the panel, text output.
     "dsh": {"label": "DeepSeek Harness", "env": "", "model": "deepseek-flash",
             "cmd": ["{home}/.local/bin/dsh-run"], "model_env": "DSH_MODEL"},

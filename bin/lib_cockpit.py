@@ -499,7 +499,7 @@ def _window_row(w: dict) -> dict:
             "burn_pct_per_hour": round(burn, 2) if burn is not None else None,
             "reset_at": w.get("reset_at"), "eta_hours": w.get("eta_hours"),
             "dry_before_reset": bool(w.get("dry_before_reset")), "reset_passed": bool(w.get("reset_passed")),
-            "estimated": bool(w.get("estimated_rate"))}
+            "estimated": bool(w.get("estimated_rate")), "extra_resets": int(w.get("extra_resets") or 0)}
 
 
 def _eta_at(now: datetime, hours) -> str | None:
@@ -516,6 +516,10 @@ PACE_ADVICE = {"blue": "accelerate", "green": "hold", "nitro": "hold", "yellow":
 
 def _advice(sub: dict, row: dict) -> str:
     if sub.get("exhausted") or row.get("exhausted"):
+        # an exhausted window the owner can refill with an extra reset is not a wait
+        full = [w for w in sub.get("windows") or [] if w.get("exhausted")]
+        if full and all((w.get("extra_resets") or 0) > 0 for w in full):
+            return "use_extra_reset"
         return "wait_reset"
     if sub.get("agent_blocked"):
         return "stop"
@@ -539,7 +543,7 @@ def _quota_row(base: dict, sub: dict, now: datetime) -> dict:
         row.update({"used_pct": h["used_pct"], "window": h["label"], "burn_pct_per_hour": h["burn_pct_per_hour"],
                     "reset_at": h["reset_at"], "dry_before_reset": h["dry_before_reset"],
                     "eta_at": None if head.get("exhausted") else _eta_at(now, head.get("eta_hours")),
-                    "estimated": h["estimated"]})
+                    "estimated": h["estimated"], "extra_resets": h["extra_resets"]})
     row["advice"] = _advice(sub, row)
     return row
 

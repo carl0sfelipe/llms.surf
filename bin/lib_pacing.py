@@ -86,7 +86,10 @@ def window_metrics(window: dict, reserve_pct: float, policy: str, now: datetime)
         v_now = _num(window["burn_rate_24h"]) / 24
     else:
         v_now = None
-    q_useful = max(0.0, limit * (1 - reserve_pct) - used)
+    # extra resets the owner can trigger before the scheduled one (e.g. GLM's weekly resets) each
+    # refill the window, so they add whole limits to what can still be spent before the reset
+    extra = max(0.0, _num(window.get("extra_resets")) or 0.0)
+    q_useful = max(0.0, limit * (1 - reserve_pct) + limit * extra - used)
     hours_to_reset = None
     reset_passed = reset_at is not None and reset_at <= now
     if reset_at is not None:
@@ -136,6 +139,7 @@ def window_metrics(window: dict, reserve_pct: float, policy: str, now: datetime)
         "zone": "unknown" if reset_passed and policy != "UNLIMITED_BASELOAD" else zone_for(pi, q_useful, policy),
         "reset_passed": reset_passed,
         "estimated_rate": bool(window.get("rate_estimated")),
+        "extra_resets": int(extra),
     }
 
 

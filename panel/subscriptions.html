@@ -247,6 +247,7 @@
     accelerate: ["badge-nominal", "pode acelerar"], hold: ["badge-nominal", "ritmo certo"],
     brake: ["badge-warning", "frear"], brake_now: ["badge-critical", "frear já"],
     wait_reset: ["badge-critical", "esperar o reset"], stop: ["badge-critical", "agentes cortados"],
+    use_extra_reset: ["badge-warning", "usar um reset extra"],
     measuring: ["badge-neutral", "medindo o ritmo"],
   };
   function exRow(r) {
@@ -267,7 +268,9 @@
         `${exFact("Renova", fmtWhen(r.reset_at))}</div>`;
       const others = (r.windows || []).filter((w) => w.label !== r.window && w.used_pct != null)
         .map((w) => `${w.label} ${fmtPct(w.used_pct)}${w.burn_pct_per_hour != null ? ` (${fmtPct(w.burn_pct_per_hour)}/h)` : ""} · renova ${fmtTs(w.reset_at)}`);
-      const meta = [...others, r.stale ? `leitura antiga${r.stale_reason ? `: ${r.stale_reason}` : ""}` : fmtAgo(r.updated_at)].filter(Boolean);
+      const extras = (r.windows || []).filter((w) => w.extra_resets > 0)
+        .map((w) => `${w.extra_resets} ${w.extra_resets === 1 ? "reset extra" : "resets extras"} na janela ${w.label}`);
+      const meta = [...extras, ...others, r.stale ? `leitura antiga${r.stale_reason ? `: ${r.stale_reason}` : ""}` : fmtAgo(r.updated_at)].filter(Boolean);
       if (meta.length) mid += `<div class="ex-sub">${esc(meta.join(" · "))}</div>`;
     } else if (r.kind === "quota") {
       mid = `<div class="ex-sub">Ainda não consegui ler a cota deste plano${r.stale_reason ? ` (${esc(r.stale_reason)})` : ""}. Não quer dizer cota vazia.</div>`;

@@ -1,7 +1,7 @@
 {
   "_doc": "One cockpit row per executor. quota: a pacing subscription id (or id prefix ending in '-'); balance: a prepaid balance id; unmetered: a providers.json id with no meter; gpu: the RTX 3090. match: names that tie a running task to this row. model: what the executor runs when nothing running says otherwise.",
   "executors": [
-    {"id": "glm", "label": "GLM (Z.ai Coding Plan)", "model": "glm-5.4", "quota": "glm",
+    {"id": "glm", "label": "GLM (Z.ai Coding Plan)", "model": "glm-5.3-flash", "quota": "glm",
      "match": ["glm", "zai", "dsh-glm", "glm coding plan"]},
     {"id": "deepseek", "label": "DeepSeek API", "model": "deepseek-flash", "balance": "deepseek",
      "match": ["deepseek", "ds", "dsh", "deepseek api", "deepseek harness", "browser-use"]},

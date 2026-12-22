@@ -504,6 +504,22 @@ def _find_limits(doc) -> list[dict]:
     return []
 
 
+def extras_path() -> Path:
+    """The owner's extra resets per plan: {"glm": {"extra_resets": 3}} (not a secret)."""
+    env = os.environ.get("ORACFIT_QUOTA_EXTRAS")
+    return Path(env).expanduser() if env else Path.home() / ".config" / "llms-surf" / "quota-extras.json"
+
+
+def extra_resets(plan_id: str) -> int:
+    """How many extra resets the owner said this plan has; 0 when the file or the entry is missing."""
+    try:
+        doc = json.loads(extras_path().read_text(encoding="utf-8"))
+        value = (doc.get(plan_id) or {}).get("extra_resets", 0)
+        return max(0, int(value)) if not isinstance(value, bool) else 0
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0
+
+
 def glm_subscriptions(now: datetime) -> list[dict]:
     try:
         import lib_secrets
@@ -543,6 +559,8 @@ def glm_subscriptions(now: datetime) -> list[dict]:
         rate = _sampled_rate(points, 1.0 if short else 24.0)
         w = {"window_id": wid, "label": label, "limit": 100, "used": round(float(pct), 2),
              "reset_at": reset_iso, "rate_estimated": True}
+        if wid == "weekly":
+            w["extra_resets"] = extra_resets("glm")
         if rate is not None:
             if short:
                 w["burn_rate_1h"] = round(rate, 4)

@@ -690,6 +690,35 @@ class ExecutorRows(unittest.TestCase):
         topped = self.rows(self.snap("21.00"), NOW + timedelta(hours=3))["deepseek:"]
         self.assertIsNone(topped["spend_per_hour"])  # a top-up starts a fresh measurement
 
+    def test_extra_resets_refill_the_window(self):
+        import lib_pacing as lp
+        sub = {"id": "glm", "policy": "PACE_TO_RESET", "reserve_pct": 0.05, "windows": [
+            {"window_id": "weekly", "label": "Semanal", "limit": 100, "used": 43, "burn_rate_1h": 2.0,  # english-ok: UI label
+             "reset_at": iso(NOW + timedelta(hours=125)), "extra_resets": 3}]}
+        m = lp.subscription_metrics(sub, NOW)
+        w = m["windows"][0]
+        self.assertEqual(w["extra_resets"], 3)
+        self.assertFalse(w["dry_before_reset"])  # 352 points left at 2/h last past the reset
+        self.assertNotIn(m["zone"], ("red",))
+        sub["windows"][0]["extra_resets"] = 0
+        self.assertTrue(lp.subscription_metrics(sub, NOW)["windows"][0]["dry_before_reset"])
+
+    def test_exhausted_with_extra_reset_says_use_it(self):
+        snap = self.snap()
+        snap["quotas"][0]["exhausted"] = True
+        snap["quotas"][0]["windows"][1]["exhausted"] = True
+        snap["quotas"][0]["windows"][1]["extra_resets"] = 2
+        self.assertEqual(self.rows(snap)["glm:glm"]["advice"], "use_extra_reset")
+
+    def test_extras_file(self):
+        f = Path(self.tmp.name) / "extras.json"
+        f.write_text('{"glm": {"extra_resets": 3}}', encoding="utf-8")
+        with mock.patch.dict(os.environ, {"ORACFIT_QUOTA_EXTRAS": str(f)}):
+            self.assertEqual(ps.extra_resets("glm"), 3)
+            self.assertEqual(ps.extra_resets("codex"), 0)
+        with mock.patch.dict(os.environ, {"ORACFIT_QUOTA_EXTRAS": str(f) + ".missing"}):
+            self.assertEqual(ps.extra_resets("glm"), 0)
+
     def test_unmetered_and_gpu_rows(self):
         rows = self.rows(self.snap())
         self.assertEqual(rows["opencode-go:"]["kind"], "unmetered")
@@ -733,7 +762,7 @@ class QueueExecutorHeader(unittest.TestCase):
             items = {i["task"]: i for i in dl.read_agy_queue(q, "beelink")}
         self.assertEqual(items["001-a"]["title"], "Fix the cockpit rows")
         self.assertEqual(items["001-a"]["agent"], "glm@beelink")
-        self.assertEqual(items["001-a"]["model"], "glm-5.4")
+        self.assertEqual(items["001-a"]["model"], "glm-5.3-flash")
         self.assertEqual(items["002-b"]["agent"], "antigravity@beelink")
         self.assertEqual(items["002-b"]["model"], dl.AGY_DEFAULT_MODEL)
         self.assertEqual(items["003-cauda-longa"]["title"], "003 · cauda longa")  # english-ok: queue file name
