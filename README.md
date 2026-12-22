@@ -73,7 +73,7 @@ Two nights made the law.
 An AI critic, sent to review work *read-only*, committed the work itself and
 hung the orchestrator for two hours. Another night, a dispatched model
 touched its own orchestrator's STOP file and shut down the whole run at
-07:54 — no human involved. Both are postmortems in this repo. So are 125
+07:54 — no human involved. Both are postmortems in this repo. So are 126
 others: the framework's memory is `incidents/`, its immune system is `bin/`.
 
 In July this repo had 35 written rules. Then we measured: **every recorded
@@ -158,7 +158,7 @@ Every failure you hit: `bin/incident.sh new` — that's how the 128 in this cut 
 - A rule without a mechanism is debt, not protection.
 - The critic is read-only because code kills it on the first write — not because the prompt asked nicely.
 - Rejected without naming the biggest gap? That's not rigor, that's a broken contract.
-- Every failure becomes an incident; every incident becomes a mechanism. **127 in this cut.**
+- Every failure becomes an incident; every incident becomes a mechanism. **128 in this cut.**
 
 ---
 
@@ -170,6 +170,6 @@ Every failure you hit: `bin/incident.sh new` — that's how the 128 in this cut 
 | [docs/v4-plan.md](docs/v4-plan.md) | v4: pipeline, swell roadmap, honesty tiers |
 | [docs/SMOKE-WITH-FIRE.md](docs/SMOKE-WITH-FIRE.md) | After v1 is live: Fable smokes the site, then dispatches GLM |
 | [site/](site/) | Public marketing pages |
-| [incidents/](incidents/) | 127 failures that became permanent protections |
+| [incidents/](incidents/) | 128 failures that became permanent protections |
 
 AGPL-3.0 + MIT (see [NOTICE](NOTICE)) · **llms.surf — Carlos Felipe** · pattern: [gauntlet-loop](https://github.com/robonuggets/gauntlet-loop)

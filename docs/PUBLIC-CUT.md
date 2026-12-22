@@ -15,7 +15,7 @@ local dispatch with a mechanical oracle. Marketing surface: `site/`.
 - Local context composer: BM25 RAG, per-model memory, reviewed vaccines (`docs/composer.md`)
 - Arena: blind oracle-judged battles and multi-track tournaments with HITL salvage (`docs/arena.md`)
 - `site/` — public marketing pages (honest DATA, gated by `tests/test-site-honesty.sh`)
-- `incidents/` — the 127 postmortems that shipped in this cut (`uso/` is private and must not ship)
+- `incidents/` — the 128 postmortems that shipped in this cut (`uso/` is private and must not ship)
 
 ## O que fica no monorepo de desenvolvimento
 
