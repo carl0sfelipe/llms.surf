@@ -4,7 +4,7 @@
 Data lives in ORACFIT_VOTES_DIR (no default; without it the API answers ok with configured=false and
 the screen explains). Files, exactly the ones the quiz.christmas site writes (lib/votacao.ts) —
 both sites write the same files, so names and formats stay identical, Portuguese keys included:
-  rodadas.json        list of {id, pergunta, opcoes:[{id, label, arquivo, origem}]}
+  rodadas.json        list of {id, pergunta, opcoes:[{id, label, arquivo, origem}]}  # english-ok: the data file's own Portuguese keys
   votos.jsonl         one line per vote {ts, rodada, escolha, notas:{option_id: 0..10}, comentario}
   votos-export.jsonl  the RSI export of every vote, regenerated from votos.jsonl (temp file + rename)
   media/              the files the rounds point at (the gallery folders are allowed too)
@@ -97,17 +97,17 @@ def _opt_kind(path: Path) -> str | None:
 
 
 def _normalize_origem(raw) -> dict:
-    """origin {executor, modelo, tarefa}, strings clipped — same keys the old site keeps."""
+    """origin {executor, modelo, tarefa}, strings clipped — same keys the old site keeps."""  # english-ok: the file's own keys
     out: dict = {}
     if not isinstance(raw, dict):
         return out
-    for key in ("executor", "modelo"):
+    for key in ("executor", "modelo"):  # english-ok: the file's own keys
         value = raw.get(key)
         if isinstance(value, str) and value.strip():
             out[key] = value.strip()[:MAX_ORIGEM_TEXT]
-    value = raw.get("tarefa")
+    value = raw.get("tarefa")  # english-ok: the file's own key
     if isinstance(value, (str, int)) and not isinstance(value, bool):
-        out["tarefa"] = value
+        out["tarefa"] = value  # english-ok: the file's own key
     return out
 
 
@@ -151,12 +151,11 @@ def load_rounds(agy_queue: Path | None) -> tuple[list[dict], int]:
             oid = raw_opt.get("id").strip() if isinstance(raw_opt.get("id"), str) else ""
             label = raw_opt.get("label").strip()[:MAX_LABEL] \
                 if isinstance(raw_opt.get("label"), str) else ""
-            arquivo = raw_opt.get("arquivo").strip() \
-                if isinstance(raw_opt.get("arquivo"), str) else ""
-            # english-ok: opcao id/label and the file key are the round file's own keys
-            if not OPTION_ID_RE.match(oid) or oid in seen_opts or not label or not arquivo:
+            file_path = raw_opt.get("arquivo").strip() if isinstance(raw_opt.get("arquivo"), str) else ""  # english-ok: "arquivo" is the rodadas.json key
+            # english-ok: opcao id/label are the round file's own keys
+            if not OPTION_ID_RE.match(oid) or oid in seen_opts or not label or not file_path:
                 continue
-            verdict, target = lib_media.locate(arquivo, roots)
+            verdict, target = lib_media.locate(file_path, roots)
             kind = _opt_kind(target) if isinstance(target, Path) else None
             if verdict != "ok" or target is None or kind is None:
                 continue

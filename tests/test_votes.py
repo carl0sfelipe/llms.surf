@@ -39,6 +39,7 @@ def make_media(path: Path, size: int = 4096) -> Path:
 
 def sample_rounds(media: Path) -> list[dict]:
     """One audio round and one video round, the shape the quiz.christmas site writes."""
+    # english-ok-begin: the fixtures reproduce the data file's Portuguese keys and values on purpose
     return [
         {"id": "audio-1", "pergunta": "Qual voz soa melhor?", "opcoes": [
             {"id": "A", "label": "Opção 1", "arquivo": str(media / "a1.mp3"),
@@ -51,6 +52,7 @@ def sample_rounds(media: Path) -> list[dict]:
             {"id": "B", "label": "Opção 2", "arquivo": str(media / "v2.mp4")},
         ]},
     ]
+    # english-ok-end
 
 
 class VotesLibrary(unittest.TestCase):
@@ -104,6 +106,7 @@ class VotesLibrary(unittest.TestCase):
     # ── round acceptance ─────────────────────────────────────────────────
     def test_invalid_rounds_are_skipped(self):
         outside = make_media(Path(self.tmp.name + "-outside") / "x.mp4")
+        # english-ok-begin: the fixtures reproduce the data file's Portuguese keys on purpose
         self.write_rounds(sample_rounds(self.media) + [
             {"id": "bad id!", "pergunta": "x", "opcoes": [  # id breaks the charset
                 {"id": "A", "label": "a", "arquivo": str(self.media / "a1.mp3")},
@@ -125,6 +128,7 @@ class VotesLibrary(unittest.TestCase):
                 {"id": "A", "label": "a", "arquivo": str(outside)},
                 {"id": "B", "label": "b", "arquivo": str(outside)}]},
         ])
+        # english-ok-end
         rounds, skipped = lib_votes.load_rounds(None)
         self.assertEqual([r["id"] for r in rounds], ["audio-1", "video-1", "dup"])
         self.assertEqual(skipped, 6)
@@ -134,11 +138,13 @@ class VotesLibrary(unittest.TestCase):
         outside = make_media(Path(self.tmp.name + "-outside") / "escape.mp4")
         link = self.media / "evil.mp4"
         link.symlink_to(outside)
+        # english-ok-begin: the fixture reproduces the data file's Portuguese keys on purpose
         self.write_rounds([
             {"id": "evil", "pergunta": "x", "opcoes": [
                 {"id": "A", "label": "a", "arquivo": str(link)},
                 {"id": "B", "label": "b", "arquivo": str(link)}]},
         ])
+        # english-ok-end
         rounds, _skipped = lib_votes.load_rounds(None)
         self.assertEqual(rounds, [])  # the link leaves the folder, so the round never loads
         self.assertEqual(lib_votes.locate_media("evil", "A", None), ("outside", None))
@@ -168,8 +174,8 @@ class VotesLibrary(unittest.TestCase):
         audio = next(r for r in after["rounds"] if r["id"] == "audio-1")
         self.assertTrue(audio["voted"])
         self.assertEqual(audio["last_vote"], rec["ts"])
-        self.assertEqual(audio["options"][0]["origem"],
-                         {"modelo": "demo", "executor": "glm", "tarefa": 1})
+        self.assertEqual(audio["options"][0]["origem"],  # english-ok: the file's own keys
+                         {"modelo": "demo", "executor": "glm", "tarefa": 1})  # english-ok: the file's own keys
         video = next(r for r in after["rounds"] if r["id"] == "video-1")
         self.assertFalse(video["voted"])  # the other round stays blind
         for opt in video["options"]:
@@ -273,9 +279,9 @@ class VotesLibrary(unittest.TestCase):
         self.assertEqual(doc["rodada"], "audio-1")
         self.assertEqual(doc["pergunta"], "Qual voz soa melhor?")
         self.assertEqual(doc["escolha"], "A")
-        self.assertEqual(doc["escolha_label"], "Opção 1")
+        self.assertEqual(doc["escolha_label"], "Opção 1")  # english-ok: the export's own value
         self.assertEqual(doc["real"], 9)
-        self.assertEqual(doc["origem"], {"modelo": "demo", "executor": "glm", "tarefa": 1})
+        self.assertEqual(doc["origem"], {"modelo": "demo", "executor": "glm", "tarefa": 1})  # english-ok: the file's own keys
         mode = (self.base / "votos-export.jsonl").stat().st_mode & 0o777
         self.assertEqual(mode, 0o600)
         self.assertFalse(list(self.base.glob("votos-export.jsonl.tmp*")))  # rename, no leftovers
@@ -300,10 +306,12 @@ class VotesHttp(unittest.TestCase):
         link = cls.media / "evil.mp4"
         link.symlink_to(outside)
         rounds = sample_rounds(cls.media) + [
+            # english-ok-begin: the fixture reproduces the data file's Portuguese keys on purpose
             {"id": "evil", "pergunta": "x", "opcoes": [
                 {"id": "A", "label": "a", "arquivo": str(link)},
                 {"id": "B", "label": "b", "arquivo": str(link)}]},
         ]
+        # english-ok-end
         (cls.base / "rodadas.json").write_text(
             json.dumps(rounds, ensure_ascii=False, indent=1), encoding="utf-8")
         cls.token = "tok-" + os.urandom(12).hex()
@@ -473,7 +481,7 @@ class VotesHttp(unittest.TestCase):
         rnd = doc["round"]
         self.assertTrue(rnd["voted"])
         self.assertEqual(rnd["last_vote"], doc["ts"])
-        self.assertEqual(rnd["options"][0]["origem"]["modelo"], "demo")
+        self.assertEqual(rnd["options"][0]["origem"]["modelo"], "demo")  # english-ok: the file's own key
         self.assertNotIn(str(self.base), body.decode("utf-8"))
         lines = (self.base / "votos.jsonl").read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(lines), 1)
