@@ -6,42 +6,119 @@
   <title>llms.surf — Tarefa</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="gui.css" />
+  <style>
+  /* Local styles for the single task page — tokens from gui.css only, no new colors. */
+  main a { color: var(--data-secondary); }
+  .tb-back {
+    display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px;
+    margin: 4px 0 8px; font-size: 14px; color: var(--data-secondary); text-decoration: none;
+    border: 1px solid var(--border-default); border-radius: var(--radius);
+  }
+  .tb-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px;
+    color: var(--fg-secondary); min-width: 0; margin-bottom: 8px; }
+  .tb-state { font-weight: 600; }
+  .tb-state.running { color: var(--data-alert-warning); }
+  .tb-state.queued { color: var(--fg-secondary); }
+  .tb-state.failed { color: var(--data-alert-critical); }
+  .tb-state.done { color: var(--data-success); }
+  .tb-retry {
+    font: inherit; font-size: 14px; min-height: 44px; padding: 8px 14px;
+    margin-top: 8px; border-radius: var(--radius); cursor: pointer;
+    border: 1px solid var(--data-secondary); background: transparent; color: var(--data-secondary);
+  }
+  .tb-details > summary {
+    min-height: 44px; display: flex; align-items: center; cursor: pointer;
+    font-size: 13px; color: var(--data-secondary);
+  }
+  .tb-tech {
+    font-family: var(--font-mono); font-size: 13px; color: var(--fg-secondary);
+    overflow-wrap: anywhere; word-break: break-word; white-space: pre-wrap; max-width: 100%;
+  }
+  </style>
 </head>
 <body class="gui" data-page="task">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
-    <p><a href="delegations.html">← Delegações</a></p>
+    <a class="tb-back" href="delegations.html">← Delegações</a>
     <h2 class="page-title" id="title">Tarefa</h2>
-    <div class="mc-sheet-meta" id="meta"></div>
+    <div class="tb-meta" id="meta"></div>
     <div id="body"><div class="empty-note">Carregando…</div></div>
   </main>
   <script src="gui.js"></script>
   <script src="task-tools.js"></script>
   <script>
   "use strict";
-  // Tela de uma tarefa: pedido, ao vivo, ações e resposta. Endereço: task.html?id=<id da delegação>
+  // Single task page: request, live feed, actions and answer. Address: task.html?id=<delegation id>
   const STATE_PT = { running: "rodando", queued: "na fila", failed: "erro", done: "feito" };
   const id = new URLSearchParams(location.search).get("id") || "";
+  const bodyEl = document.getElementById("body");
+
+  function formatStepText(raw) {
+    let text = String(raw || "");
+    text = text.replace(/^queued on ([^ (]+)(?: \(folder ([^)]+)\))?/, (_, m, f) =>
+      `na fila em ${m}${f ? ` (pasta: ${shortPath(f)})` : ""}`);
+    text = text.replace(/^started on ([^ ]+)$/, (_, m) => `iniciada em ${m}`);
+    text = text.replace(/^answered in ([\d.]+)s$/, (_, s) => `respondida em ${s}s`);
+    text = text.replace(/^answered$/, "respondida");
+    text = text.replace(/^failed \(error file written by the queue\)$/, "falhou (erro registrado pela fila)");
+    text = text.replace(/^state: (running|queued|done|failed)$/, (_, st) => `estado: ${STATE_PT[st] || st}`);
+    return text;
+  }
+
+  function stepLines(list) {
+    return list.map((s) => `${fmtTs(s.ts)}  ${formatStepText(s.text)}`).join("\n");
+  }
+
+  function backLink() {
+    return '<a class="tb-back" href="delegations.html">Abrir as Delegações</a>';
+  }
+
+  // No id in the address: say so and point back to the list, no fetch, no error.
+  function renderMissing() {
+    document.getElementById("title").textContent = "Tarefa";
+    document.getElementById("meta").innerHTML = "";
+    bodyEl.innerHTML = `
+      <div class="empty-note">Este endereço não aponta para uma tarefa. Abra as Delegações e toque em um cartão.</div>
+      ${backLink()}`;
+  }
+
+  function renderError(err) {
+    bodyEl.innerHTML = `
+      <div class="empty-note">Não deu para abrir esta tarefa agora.</div>
+      <button type="button" class="tb-retry" id="tb-retry">Tentar de novo</button>
+      <details class="tb-details"><summary>Detalhe técnico</summary>
+        <div class="tb-tech">${esc(err.message || err)}</div></details>
+      ${backLink()}`;
+  }
 
   async function load() {
-    const body = document.getElementById("body");
+    if (!id) { renderMissing(); return; }
     let data;
     try {
       data = await getJSON("/api/gui/delegations/" + encodeURIComponent(id));
     } catch (err) {
-      showError(body, err);
+      renderError(err);
       return;
     }
     const it = data.item;
     document.getElementById("title").textContent = it.title || it.id;
+    const who = it.executor || it.agent || (it.machine ? "agy · " + it.machine : (it.source || ""));
     document.getElementById("meta").innerHTML = [
-      `<span class="badge-neutral">${esc(STATE_PT[it.state] || it.state)}</span>`,
-      it.machine ? `<span>${esc(it.machine)}</span>` : "",
-      it.model ? `<span class="tech">${esc(it.model)}</span>` : "",
-      it.updated_at ? `<span>${esc(fmtTs(it.updated_at))}</span>` : "",
-    ].filter(Boolean).join(" · ");
-    body.innerHTML = `
+      `<span class="tb-state tb-${esc(it.state)}">${esc(STATE_PT[it.state] || it.state)}</span>`,
+      who ? `<span>por ${esc(who)}</span>` : "",
+      joinMeta(it.updated_at ? fmtAgo(it.updated_at) : "", it.updated_at ? fmtTs(it.updated_at) : "")
+        ? `<span>${esc(joinMeta(it.updated_at ? fmtAgo(it.updated_at) : "", it.updated_at ? fmtTs(it.updated_at) : ""))}</span>` : "",
+    ].filter(Boolean).join("");
+
+    const techBits = [
+      it.model ? `<div class="tb-tech">modelo: ${esc(it.model)}</div>` : "",
+      it.folder ? `<div class="tb-tech">pasta: ${esc(it.folder)}</div>` : "",
+      (it.steps || []).length ? `<div class="tb-tech">${esc(stepLines(it.steps))}</div>` : "",
+    ].filter(Boolean).join("");
+
+    bodyEl.innerHTML = `
       <div class="mc-sheet-block"><h4>Pedido</h4><pre class="mc-pre">${esc(it.request || it.title || "")}</pre></div>
+      ${techBits ? `<details class="tb-details"><summary>Pasta, modelo e passos</summary>${techBits}</details>` : ""}
       <div id="tools"></div>
       <div class="mc-sheet-block"><h4>${it.state === "failed" ? "Erro / Resposta" : "Resposta"}</h4>
         ${it.response ? `<pre class="mc-pre">${esc(it.response)}</pre>` :
@@ -51,6 +128,11 @@
       else setTimeout(load, 1500);
     });
   }
+
+  document.addEventListener("click", (ev) => {
+    if (ev.target.closest("#tb-retry")) load();
+  });
+
   load();
   </script>
 </body>
