@@ -48,6 +48,15 @@
   .ck-um span { color: var(--text-secondary, #999); font-size: .85rem; }
   .ck-um .ck-money { font-size: 1.6rem; font-weight: 700; color: var(--fg-primary, #E8F0FE); }
   .ck-um .ck-nogauge { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-tertiary, #4A6080); }
+  .ck-waste { margin: 18px 0 8px; }
+  .ck-waste-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .ck-waste-head h3 { margin: 0; font-size: 16px; }
+  .ck-waste-row { border-top: 1px solid var(--border-subtle); padding: 8px 0; font-size: 13px;
+                  display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+  .ck-waste-exec { font-family: var(--font-mono); font-weight: 600; color: var(--fg-primary); }
+  .ck-waste-cause { color: var(--fg-secondary); }
+  .ck-waste-meta { color: var(--fg-tertiary); font-size: 12px; }
+  .ck-waste-fix { flex-basis: 100%; color: var(--fg-tertiary); font-size: 12px; }
 </style>
 </head>
 <body class="gui" data-page="subscriptions">
@@ -66,6 +75,13 @@
     <div id="banner"></div>
     <div class="ck-grid" id="subs"><div class="empty-note">Carregando…</div></div>
     <div id="unmetered"></div>
+    <section class="ck-waste" id="waste-box">
+      <div class="ck-waste-head">
+        <h3>Desperdício (7 dias)</h3>
+        <a href="incidents.html">Ver Incidentes →</a>
+      </div>
+      <div id="waste"><div class="empty-note">Carregando…</div></div>
+    </section>
     <div class="ck-feed">Feed de trocas de marcha e botão de Overdrive chegam nas fases 3 e 4.</div>
     <p class="page-sub" id="sources"></p>
   </main>
@@ -115,8 +131,31 @@
     document.getElementById("sources").textContent = "Fontes: " + (d.sources || []).map((s) => s.name).join(", ") +
       " · lido " + fmtTs(d.now);
   }
+  const WASTE_CAUSE = { permission: "permissão", timeout: "tempo esgotado", quota: "cota",
+                        silent_stop: "parada silenciosa", empty_output: "saída vazia", other: "outro" };
+  async function loadWaste() {
+    const box = document.getElementById("waste");
+    let d;
+    try { d = await getJSON("/api/gui/waste?days=7"); }
+    catch (err) { showError(box, err); return; }
+    const rows = d.waste || [];
+    box.innerHTML = rows.length
+      ? rows.map((r) => {
+          const minutes = Number(r.minutes_lost).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+          const repeat = r.repeat ? ' <span class="badge-critical">repetindo</span>' : "";
+          return `<div class="ck-waste-row">` +
+            `<span class="ck-waste-exec">${esc(r.executor)}</span>` +
+            `<span class="ck-waste-cause">${esc(WASTE_CAUSE[r.cause] || r.cause)}</span>` +
+            `<span class="ck-waste-meta">${esc(pluralPt(r.failures, "falha", "falhas"))} · ${esc(minutes)} min${repeat}</span>` +
+            `<span class="ck-waste-fix">${esc(r.fix || "")}</span>` +
+            `</div>`;
+        }).join("")
+      : '<div class="empty-note">Nenhum despacho desperdiçado nos últimos 7 dias.</div>';
+  }
   load();
+  loadWaste();
   setInterval(load, 10000);
+  setInterval(loadWaste, 10000);
   </script>
 </body>
 </html>

@@ -471,6 +471,7 @@ check "model without cli_hints.agy exits 3" '[ "$RC" = 3 ]'
 
 echo "-- llms-delegate: pay-per-use engines recorded in the panel --"
 LD="$TMP/ld"; mkdir -p "$LD/logs" "$LD/w"
+UD="$TMP/usage"; UO="$TMP/uso"; mkdir -p "$UD" "$UO"
 printf '# task\n## Oracle\ntest -f done.txt\n' > "$LD/spec.md"
 cat > "$LD/fake.sh" <<'FAKE'
 #!/bin/bash
@@ -481,19 +482,34 @@ echo "leak attempt $DEEPSEEK_API_KEY"
 FAKE
 chmod +x "$LD/fake.sh"
 printf 'DEEPSEEK_API_KEY=sk-delegate-test-123456\n' > "$LD/secrets.env"
-DID=$(ORACFIT_SECRETS_FILE="$LD/secrets.env" ENGINE_CMD="$LD/fake.sh" python3 "$ROOT/bin/llms-delegate.py" --engine ds \
+DID=$(ORACFIT_SECRETS_FILE="$LD/secrets.env" ENGINE_CMD="$LD/fake.sh" ORACFIT_USAGE_DIR="$UD" ORACFIT_USO_DIR="$UO" \
+  python3 "$ROOT/bin/llms-delegate.py" --engine ds \
   --title "fixture task" --spec "$LD/spec.md" --workdir "$LD/w" --logs-dir "$LD/logs" --oracle "test -f done.txt")
 check "llms-delegate opens an item with engine and model" 'grep -q "\"agent\": \"DeepSeek API\", \"model\": \"deepseek/deepseek-flash\"" "$LD/logs/delegations.jsonl"'
 check "llms-delegate records tools, tokens and cost"      'grep -q "tool write" "$LD/logs/delegations.jsonl" && grep -q "120 tokens, US\$ 0.0012" "$LD/logs/delegations.jsonl"'
 check "llms-delegate: oracle passed means done"           'grep -q "\"id\": \"$DID\", \"state\": \"done\"" "$LD/logs/delegations.jsonl"'
 check "llms-delegate never writes the key"                '! grep -q "sk-delegate-test" "$LD/logs/delegations.jsonl"'
 rm -f "$LD/w/done.txt"
-DID2=$(FAKE_SKIP=1 ORACFIT_SECRETS_FILE="$LD/secrets.env" ENGINE_CMD="$LD/fake.sh" python3 "$ROOT/bin/llms-delegate.py" --engine ds \
+DID2=$(FAKE_SKIP=1 ORACFIT_SECRETS_FILE="$LD/secrets.env" ENGINE_CMD="$LD/fake.sh" ORACFIT_USAGE_DIR="$UD" ORACFIT_USO_DIR="$UO" \
+  python3 "$ROOT/bin/llms-delegate.py" --engine ds \
   --title "fixture fail" --spec "$LD/spec.md" --workdir "$LD/w" --logs-dir "$LD/logs" --oracle "test -f done.txt")
 check "llms-delegate: failed oracle means failed"         'grep -q "\"id\": \"$DID2\", \"state\": \"failed\"" "$LD/logs/delegations.jsonl"'
-DID3=$(ORACFIT_SECRETS_FILE="$LD/none.env" python3 "$ROOT/bin/llms-delegate.py" --engine glm \
+DID3=$(ORACFIT_SECRETS_FILE="$LD/none.env" ORACFIT_USAGE_DIR="$UD" ORACFIT_USO_DIR="$UO" python3 "$ROOT/bin/llms-delegate.py" --engine glm \
   --title "no key" --spec "$LD/spec.md" --workdir "$LD/w" --logs-dir "$LD/logs")
 check "llms-delegate without a key fails and says where"  'grep -q "no ZAI_API_KEY in the panel" "$LD/logs/delegations.jsonl"'
+check "llms-delegate emits usage on success and failure, never the key" 'python3 -c "
+import json
+rows=[json.loads(l) for l in open(\"$UD/usage.jsonl\") if l.strip()]
+dlg=[r for r in rows if r.get(\"source\")==\"delegate\"]
+assert any(r.get(\"result\")==\"success\" for r in dlg), dlg
+assert any(r.get(\"result\")==\"failure\" for r in dlg), dlg
+for r in dlg:
+    e=r.get(\"extra\") or {}
+    assert {\"engine\",\"model\",\"seconds\",\"tokens\",\"cost\",\"error\"} <= set(e), e
+data=open(\"$UD/usage.jsonl\").read()
+assert \"sk-delegate-test\" not in data
+print(\"ok\")
+"'
 
 echo
 echo "=== result: $pass PASS, $fail FAIL ==="

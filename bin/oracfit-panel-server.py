@@ -341,6 +341,56 @@ def read_jsonl(path: Path) -> list[dict]:
     return out
 
 
+def waste_report(usage_dir: Path, days: int) -> dict:
+    """Failures from usage.jsonl grouped by executor and cause, for the cockpit waste block.
+
+    Only delegate/queue failure rows inside the `days` window count. `repeat` is set when the same
+    (executor, cause) failed at least three times — the threshold at which a repeat earns a rule.
+    """
+    from datetime import datetime
+
+    path = Path(usage_dir) / "usage.jsonl"
+    rows = read_jsonl(path)
+    window_days = max(1, int(days))
+    cutoff = time.time() - window_days * 86400
+    groups: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        if row.get("result") != "failure":
+            continue
+        if row.get("source") not in ("delegate", "queue"):
+            continue
+        ts = row.get("ts")
+        if isinstance(ts, str) and ts:
+            try:
+                stamp = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                if stamp.timestamp() < cutoff:
+                    continue
+            except ValueError:
+                pass
+        extra = row.get("extra")
+        extra = extra if isinstance(extra, dict) else {}
+        executor = str(extra.get("engine") or "unknown")
+        cause = str(extra.get("cause") or "other")
+        seconds = extra.get("seconds")
+        if not isinstance(seconds, (int, float)):
+            seconds = 0
+        group = groups.setdefault((executor, cause), {
+            "executor": executor, "cause": cause,
+            "failures": 0, "minutes_lost": 0.0, "fix": "",
+        })
+        group["failures"] += 1
+        group["minutes_lost"] = round(group["minutes_lost"] + float(seconds) / 60.0, 1)
+        if not group["fix"]:
+            fix = extra.get("fix")
+            if isinstance(fix, str) and fix:
+                group["fix"] = fix
+    items = list(groups.values())
+    for group in items:
+        group["repeat"] = group["failures"] >= 3
+    items.sort(key=lambda g: (-g["failures"], g["executor"], g["cause"]))
+    return {"ok": True, "days": window_days, "waste": items}
+
+
 def checkpoint_sections(path: Path, hide_patterns: list[str]) -> dict[str, str]:
     """Secoes '## <ring> — …' do CHECKPOINTS.md, por ring.
 
@@ -1752,6 +1802,21 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         self._json_response(200, {"ok": True, "incidents": items[:40],
                                   "total": len(items), "audit": incident_audit(self.oracfit_root)})
 
+    def _handle_gui_waste(self, qs: dict) -> None:
+        """GET /api/gui/waste?days=N — wasted dispatches from usage.jsonl, by executor and cause."""
+        days = 7
+        raw = (qs.get("days") or ["7"])[0]
+        try:
+            days = max(1, int(raw))
+        except (TypeError, ValueError):
+            days = 7
+        usage_dir = Path(os.environ.get("ORACFIT_USAGE_DIR", self.oracfit_root / ".dispatch" / "usage"))
+        try:
+            payload = waste_report(usage_dir, days)
+        except Exception as exc:  # noqa: BLE001
+            payload = {"ok": False, "error": str(exc)}
+        self._json_response(200, payload)
+
     def _handle_gui_freellmapi(self) -> None:
         """Read-only FreeLLMAPI gateway status. Provider keys live only in the gateway;
         this endpoint reports whether the gateway key FILE exists, never its value."""
@@ -2470,6 +2535,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/subscriptions":
             self._json_response(200, lib_pacing_sources.build(self.agy_queue))
+            return
+        if parsed.path == "/api/gui/waste":
+            self._handle_gui_waste(parse_qs(parsed.query))
             return
         if parsed.path == "/api/gui/keys":
             self._json_response(200, lib_secrets.status())
