@@ -1,6 +1,6 @@
 #!/bin/bash
-# tests/test-cockpit-mobile.sh — the owner's cockpit (panel/home.html) on a 412 px phone: start an
-# isolated panel server over fake fixtures (no secrets, no network, no model), load /home.html in
+# tests/test-cockpit-mobile.sh — the owner's cockpit (panel/subscriptions.html) on a 412 px phone: start an
+# isolated panel server over fake fixtures (no secrets, no network, no model), load /subscriptions.html in
 # headless Chromium at 412x915, save a screenshot in a temp dir, and assert that quotas, Brasilia
 # resets, activity, objectives and waste render without horizontal overflow or clipped text.
 # Unlike tests/test-media.sh, a missing Chromium/Playwright fails the run: this test never claims
@@ -166,6 +166,9 @@ check "cockpit needs the token" '[ "$(curl -s -o /dev/null -w "%{http_code}" "$B
 expect "real quotas, no-meter plans and the four waste classes" "$COCKPIT" \
   "[sorted(s['id'] for s in d['quotas']), sorted(p['id'] for p in d['unmetered']), sorted(k for k,v in d['wastes_by_kind'].items() if v)]" \
   '[["antigravity-omarchy", "codex", "copilot"], ["cursor", "opencode-go"], ["permission", "quota", "silent_stop", "timeout"]]'
+expect "one executor row per configured executor, quota rows carry model and reset" "$COCKPIT" \
+  "[[r['id'] for r in d['executors']], [r['kind'] for r in d['executors'] if r['id']=='copilot'], bool([r for r in d['executors'] if r['id']=='copilot'][0].get('reset_at'))]" \
+  '[["glm", "deepseek", "antigravity", "copilot", "codex", "opencode-go", "cursor", "rtx3090"], ["quota"], true]'
 check "the API leaks no raw field, login or nvidia-smi" \
   '! grep -q "quota_snapshots" <<<"$COCKPIT" && ! grep -q "fake-copilot-login" <<<"$COCKPIT" && ! grep -q "NVIDIA-SMI" <<<"$COCKPIT"'
 
@@ -190,20 +193,20 @@ const { chromium } = require(process.env.PW);
     }
     return { overflow: document.documentElement.scrollWidth > vw, clipped };
   });
-  await page.goto(base + "/home.html", { waitUntil: "domcontentloaded" });
+  await page.goto(base + "/subscriptions.html", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => {
     const el = document.getElementById("last-updated");
     return el && !/Carregando/.test(el.textContent);
   }, { timeout: 15000 });
-  await page.waitForSelector("#quotas-body .mc-quota", { timeout: 15000 });
+  await page.waitForSelector("#executors-body .ex-row", { timeout: 15000 });
   await page.waitForTimeout(600);
   const m = await measure();
   await page.screenshot({ path: process.env.SHOT, fullPage: true });
   const out = Object.assign({}, m, {
-    quotas: await page.evaluate(() => document.querySelectorAll("#quotas-body .mc-quota").length),
-    unmetered: await page.evaluate(() => document.querySelectorAll("#quotas-body .ck-um").length),
+    rows: await page.evaluate(() => document.querySelectorAll("#executors-body .ex-row").length),
+    bars: await page.evaluate(() => document.querySelectorAll("#executors-body .mc-bar").length),
+    executorsBody: await page.evaluate(() => document.getElementById("executors-body").innerText),
     attention: await page.evaluate(() => document.getElementById("attention-body").innerText),
-    quotasBody: await page.evaluate(() => document.getElementById("quotas-body").innerText),
     doingBody: await page.evaluate(() => document.getElementById("doing-body").innerText),
     plansBody: await page.evaluate(() => document.getElementById("plans-body").innerText),
     wasteBody: await page.evaluate(() => document.getElementById("waste-body").innerText),
@@ -218,10 +221,10 @@ UI_OUT=$(TOKEN="$TOKEN" PORT="$PORT" PW="$HOME/.hermes/hermes-agent/node_modules
 echo "    $(printf '%s' "$UI_OUT" | head -c 500)…" >&2
 
 check "browser run completed without an error" '! grep -q "\"error\"" <<<"$UI_OUT"'
-expect "fits 412 px: no overflow, nothing clipped, three quotas and two no-meter plans" "$UI_OUT" \
-  "[d['overflow'], d['clipped'], d['quotas'], d['unmetered']]" "[false, 0, 3, 2]"
-check "shows used and remaining percentages" \
-  'grep -q "usado 80%" <<<"$UI_OUT" && grep -q "resta 20%" <<<"$UI_OUT" && grep -q "resta 15%" <<<"$UI_OUT"'
+expect "fits 412 px: no overflow, nothing clipped, one row per executor, three with a quota bar" "$UI_OUT" \
+  "[d['overflow'], d['clipped'], d['rows'], d['bars']]" "[false, 0, 8, 3]"
+check "each quota row shows % used, burn per hour, dry-out and reset" \
+  'grep -q "80%" <<<"$UI_OUT" && grep -q "usado" <<<"$UI_OUT" && grep -qi "ritmo" <<<"$UI_OUT" && grep -qi "seca em" <<<"$UI_OUT" && grep -qi "renova" <<<"$UI_OUT"'
 check "shows the Copilot reset in Brasilia time (UTC -> 31/12 21:00)" \
   'grep -q "31/12 21:00" <<<"$UI_OUT"'
 check "shows the Antigravity and Codex quotas" \

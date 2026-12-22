@@ -5,406 +5,729 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>llms.surf — Agora</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="gui.css" />
-  <style>
-  .ck-section { margin-bottom: 14px; }
-  .ck-body { display: flex; flex-direction: column; gap: 8px; }
-  .ck-detail { font-size: 12px; color: var(--data-secondary); text-decoration: none; white-space: nowrap; }
-  .ck-detail:hover { text-decoration: underline; }
-  .ck-row, .ck-plan, .ck-gpu, .ck-bal {
-    display: flex; flex-direction: column; gap: 3px; padding: 8px 10px;
-    border: 1px solid var(--border-subtle); border-radius: var(--radius);
-    background: var(--bg-default); text-decoration: none; color: inherit;
-  }
-  a.ck-row:hover, a.ck-plan:hover { border-color: var(--data-secondary); }
-  .ck-row-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .ck-row-title { font-size: 14px; font-weight: 600; color: var(--fg-primary); overflow-wrap: anywhere; }
-  .ck-row-sub { font-size: 12px; color: var(--fg-secondary); overflow-wrap: anywhere; word-break: break-word; }
-  .ck-attn-list { display: flex; flex-direction: column; gap: 6px; }
-  .ck-attn { display: flex; align-items: baseline; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
-  .ck-attn-label { min-width: 0; font-size: 13px; overflow-wrap: anywhere; word-break: break-word; }
-  .ck-money { font-size: 1.4rem; font-weight: 700; font-family: var(--font-mono); color: var(--fg-primary); }
-  .ck-group-title { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-tertiary); margin: 6px 0 2px; }
-  .ck-um-list { display: flex; flex-direction: column; gap: 6px; }
-  .ck-um { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border: 1px dashed var(--border-subtle); border-radius: var(--radius); }
-  .ck-nogauge { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg-tertiary); }
-  .ck-note { font-size: 12px; color: var(--fg-tertiary); }
-  .ck-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .ck-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-default); color: var(--fg-secondary); }
-  .ck-bar { display: block; height: 6px; border-radius: 3px; background: var(--bg-surface-hover); overflow: hidden; }
-  .ck-bar > span { display: block; height: 100%; background: var(--data-success); }
-  .ck-stalled { font-size: 12px; color: var(--data-alert-critical); overflow-wrap: anywhere; }
-  .ck-obj { margin: 8px 0 0; }
-  .ck-obj-title { font-size: 13px; font-weight: 600; color: var(--fg-primary); overflow-wrap: anywhere; }
-  .ck-obj-note { font-size: 12px; color: var(--fg-tertiary); margin: 2px 0 4px; overflow-wrap: anywhere; }
-  .ck-task { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; padding: 5px 0 5px 4px;
-             border-top: 1px solid var(--border-default); font-size: 13px; }
-  .ck-task:last-child { padding-bottom: 0; }
-  .ck-task-mark { font-family: var(--font-mono); font-weight: 700; width: 18px; flex: none; text-align: center; }
-  .ck-task-mark.done { color: var(--data-success); }
-  .ck-task-mark.doing, .ck-task-mark.queued { color: var(--data-alert-warning); }
-  .ck-task-mark.blocked { color: var(--data-alert-critical); }
-  .ck-task-mark.todo { color: var(--fg-tertiary); }
-  .ck-task-title { flex: 1; min-width: 50%; overflow-wrap: anywhere; }
-  .ck-task.done .ck-task-title { color: var(--fg-tertiary); text-decoration: line-through; }
-  .ck-task-links a, .ck-task-links span { font-family: var(--font-mono); font-size: 11px; margin-right: 6px; }
-  .ck-task-note { font-size: 12px; color: var(--fg-tertiary); flex-basis: 100%; padding-left: 24px; overflow-wrap: anywhere; }
-  @media (max-width: 768px) {
-    html, body.gui { height: auto; }
-    body.gui { min-height: 100vh; }
-  }
-  </style>
 </head>
 <body class="gui" data-page="home">
   <nav class="sidebar" id="sidebar"></nav>
-  <main class="content">
+  <main class="content" id="main">
     <div class="mc-header">
       <div>
         <h2 class="page-title">Agora</h2>
         <div class="mc-header-meta" id="last-updated">Carregando…</div>
       </div>
+      <a class="btn" href="objectives.html">Objetivos</a>
       <button type="button" class="btn mc-refresh-btn" id="refresh-all">↻ Atualizar</button>
     </div>
 
-    <!-- 1. Precisa de atenção: cotas a partir de 80% e falhas recentes -->
-    <section class="panel ck-section">
-      <div class="panel-header">
-        <h3 class="panel-title">Precisa de atenção</h3>
-        <span>
-          <a class="ck-detail" href="subscriptions.html">Cotas →</a>
-          <a class="ck-detail" href="delegations.html" style="margin-left:10px;">Falhas →</a>
-        </span>
-      </div>
-      <div class="ck-body" id="attention-body"><div class="empty-note">Carregando…</div></div>
+    <!-- 0. Espera por você: mídia sem revisão e tarefa que pede resposta (mesmo bloco das Frentes) -->
+    <section id="waiting-box" class="wt-box"><div class="wt-title">Espera por você</div><div class="empty-note">Conferindo…</div></section>
+
+    <!-- 1. Banner: o que precisa de você -->
+    <section id="needs-carlos" class="mc-need-banner">
+      <div class="mc-need-title">Verificando se algo precisa de você…</div>
     </section>
 
-    <!-- 2. Fazendo agora: executores e a RTX 3090, com duração -->
-    <section class="panel ck-section">
-      <div class="panel-header">
-        <h3 class="panel-title">Fazendo agora</h3>
-        <a class="ck-detail" href="delegations.html">Delegações →</a>
-      </div>
-      <div class="ck-body" id="doing-body"><div class="empty-note">Carregando…</div></div>
+    <!-- 2. Visão por máquina (máquinas ativas primeiro; beelink, omarchy e outras) -->
+    <section id="machines-section" class="mc-machines">
+      <div class="panel"><div class="empty-note">Carregando agentes e cotas…</div></div>
     </section>
 
-    <!-- 3. Cotas e saldo -->
-    <section class="panel ck-section">
+    <!-- 3. Saúde da infra -->
+    <section class="panel" id="infra-panel">
       <div class="panel-header">
-        <h3 class="panel-title">Cotas e saldo</h3>
-        <a class="ck-detail" href="subscriptions.html">Detalhes →</a>
+        <h3 class="panel-title">Saúde da infra</h3>
+        <button type="button" class="btn" id="refresh-health" style="min-height:36px;padding:4px 12px;font-size:12px;">Verificar agora</button>
       </div>
-      <div class="ck-body" id="quotas-body"><div class="empty-note">Carregando…</div></div>
+      <div id="infra-machines" class="mc-health-machines"><div class="empty-note">Verificando máquinas…</div></div>
+      <div id="infra-optional"></div>
+      <div class="mc-group-title" style="margin-top:8px;">Sites</div>
+      <div id="infra-sites" class="mc-sites-grid"><div class="empty-note">Verificando sites…</div></div>
+      <div class="mc-header-meta" id="infra-meta" style="margin-top:8px;"></div>
     </section>
 
-    <!-- 4. Planos e objetivos -->
-    <section class="panel ck-section">
+    <!-- 4. Atalhos rápidos -->
+    <section class="panel">
       <div class="panel-header">
-        <h3 class="panel-title">Planos e objetivos</h3>
-        <a class="ck-detail" href="objectives.html">Objetivos →</a>
+        <h3 class="panel-title">Atalhos</h3>
+        <a class="btn primary" href="delegations.html">Abrir Delegações</a>
       </div>
-      <div class="ck-body" id="plans-body"><div class="empty-note">Carregando…</div></div>
+      <div class="mc-quick-links">
+        <a class="mc-quick-link" href="fronts.html">Frentes</a>
+      <a class="mc-quick-link" href="media.html">Galeria</a>
+      <a class="mc-quick-link" href="passos.html">Passo a passo</a>
+        <a class="mc-quick-link" href="dispatches.html">Despachos</a>
+        <a class="mc-quick-link" href="index.html">Execução ao vivo</a>
+        <a class="mc-quick-link" href="rings.html">Anéis</a>
+        <a class="mc-quick-link" href="hitl.html">Calibração</a>
+        <a class="mc-quick-link" href="incidents.html">Incidentes</a>
+      </div>
     </section>
 
-    <!-- 5. Desperdício recente -->
-    <section class="panel ck-section">
-      <div class="panel-header">
-        <h3 class="panel-title">Desperdício</h3>
-        <a class="ck-detail" href="delegations.html">Delegações →</a>
-      </div>
-      <div class="ck-body" id="waste-body"><div class="empty-note">Carregando…</div></div>
-    </section>
+    <div id="glossary"></div>
   </main>
 
+  <!-- Painel de detalhe da tarefa (pedido, progresso, resposta) -->
+  <div id="task-sheet-backdrop" class="mc-sheet-backdrop" hidden>
+    <div class="mc-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="mc-sheet-head">
+        <h3 class="mc-sheet-title" id="sheet-title">Tarefa</h3>
+        <button type="button" class="mc-sheet-close" id="sheet-close" aria-label="Fechar">✕</button>
+      </div>
+      <div class="mc-sheet-body" id="sheet-body"></div>
+    </div>
+  </div>
+
   <script src="gui.js"></script>
+  <script src="task-tools.js"></script>
   <script>
   "use strict";
 
-  const WASTE_LABEL = {
-    permission: "permissão",
-    timeout: "tempo esgotado",
-    quota: "cota",
-    silent_stop: "parada silenciosa",
-    unidentified: "causa não identificada",
+  const STATE_LABEL = { running: "rodando", queued: "na fila", failed: "falhou", done: "concluída" };
+  const STATE_BADGE = {
+    running: "badge-nominal",
+    queued: "badge-warning",
+    failed: "badge-critical",
+    done: "badge-neutral",
   };
-  const WASTE_BADGE = {
-    permission: "badge-warning",
-    timeout: "badge-warning",
-    quota: "badge-warning",
-    silent_stop: "badge-critical",
-    unidentified: "badge-neutral",
-  };
-  const SECTION_IDS = ["attention", "doing", "quotas", "plans", "waste"];
+  const DONE_INITIAL_CAP = 4;
+  const MACHINE_ORDER = ["beelink", "omarchy"];
+
+  let stateHome = null;
+  let stateDelegations = null;
+  let stateHealth = null;
+  const expandedDone = new Set();
+  const itemCache = new Map();
 
   const byId = (id) => document.getElementById(id);
-  const pctOf = (v) => (v == null || isNaN(v) ? null : Math.round(Number(v) * 100));
 
-  function money(v, cur) {
-    const n = Number(v);
-    if (v == null || isNaN(n)) return "—";
-    return (cur === "USD" ? "US$ " : cur === "CNY" ? "¥ " : (cur ? cur + " " : "")) +
-      n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function fmtShortTs(ts) {
+    return fmtTs(ts);
   }
 
-  function worstWindow(q) {
-    const ws = q.windows || [];
-    if (!ws.length) return null;
-    return ws.reduce((a, b) => ((a.used_pct ?? -1) >= (b.used_pct ?? -1) ? a : b));
+  function fmtTokens(n) {
+    if (n == null || isNaN(n)) return "";
+    n = Number(n);
+    if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M tok`;
+    if (n >= 1e3) return `${Math.round(n / 1e3)}k tok`;
+    return `${n} tok`;
   }
 
-  /* ── 1. Precisa de atenção ─────────────────────────────────────────────── */
-  function quotaAttention(q) {
-    const w = worstWindow(q);
-    const used = pctOf(w && w.used_pct);
-    if (q.agent_blocked) {
-      return { cls: "badge-critical", tag: "cota",
-        text: `${q.label}: agentes cortados (a partir de ${pctOf(q.agent_cutoff_pct)}%)` };
-    }
-    if (q.alert === "exhausted") {
-      return { cls: "badge-critical", tag: "100%",
-        text: `${q.label}: cota esgotada${used != null ? ` (usado ${used}%)` : ""}` +
-          `${w && w.reset_at ? ` · renova ${fmtTs(w.reset_at)}` : ""}` };
-    }
-    if (q.alert === "warning") {
-      const rest = pctOf(w && w.remaining_pct);
-      return { cls: "badge-warning", tag: "80%",
-        text: `${q.label}: usado ${used}%${rest != null ? ` · resta ${rest}%` : ""}` +
-          `${w && w.reset_at ? ` · renova ${fmtTs(w.reset_at)}` : ""}` };
-    }
-    return null;
+  function formatHealthDetail(raw) {
+    if (!raw) return "";
+    return String(raw)
+      .replace(/\bGB free\b/g, "GB livres")
+      .replace(/\bload\b/g, "carga")
+      .replace(/\btimeout\b/g, "tempo esgotado")
+      .replace(/\bunreachable\b/g, "inacessível")
+      .replace(/\bno reply\b/g, "sem resposta")
+      .replace(/\btunnel\b/g, "túnel");
   }
 
-  function failureAttention(d) {
-    return (d.wastes || [])
-      .filter((w) => w.kind !== "silent_stop")
-      .slice(0, 4)
-      .map((w) => ({
-        cls: "badge-critical", tag: WASTE_LABEL[w.kind] || "falha",
-        text: `${w.executor || "executor"}: ${w.event || w.task || "falha"}` +
-          `${w.at ? ` · ${fmtTs(w.at)}` : ""}`,
-      }));
+  function formatMachineLabel(raw) {
+    if (!raw) return "";
+    return String(raw).replace("4090 (rented)", "4090 (alugada)");
   }
 
-  function attentionHtml(d) {
+  function formatStepText(raw) {
+    let text = String(raw || "");
+    text = text.replace(/^queued on ([^ (]+)(?: \(folder ([^)]+)\))?/, (_, m, f) =>
+      `na fila em ${m}${f ? ` (pasta: ${shortPath(f)})` : ""}`);
+    text = text.replace(/^started on ([^ ]+)$/, (_, m) => `iniciada em ${m}`);
+    text = text.replace(/^answered in ([\d.]+)s$/, (_, s) => `respondida em ${s}s`);
+    text = text.replace(/^answered$/, "respondida");
+    text = text.replace(/^failed \(error file written by the queue\)$/, "falhou (erro registrado pela fila)");
+    text = text.replace(/^run started$/, "execução iniciada");
+    text = text.replace(/^state: (running|queued|done|failed)$/, (_, st) => `estado: ${STATE_LABEL[st] || st}`);
+    return text;
+  }
+
+  function quotaLevelClass(pct) {
+    if (pct == null || isNaN(pct)) return "unk";
+    if (pct < 25) return "crit";
+    if (pct < 50) return "warn";
+    return "ok";
+  }
+
+  function renderQuotaBlock(quota) {
+    if (!quota) return "";
+    const pct = quota.left_pct;
+    const cls = quotaLevelClass(pct);
+    const barW = pct == null ? 0 : Math.max(0, Math.min(100, Number(pct)));
+    const barCls = cls === "unk" ? "" : cls;
+    const subParts = [];
+    if (quota.weekly_pct != null) subParts.push(`semana ${quota.weekly_pct}%`);
+    if (quota.five_hour_pct != null) subParts.push(`5h ${quota.five_hour_pct}%`);
+    if (quota.resets_5h) subParts.push(`5h renova ${fmtShortTs(quota.resets_5h)}`);
+    if (quota.max_parallel_now != null) subParts.push(`máx ${quota.max_parallel_now}`);
+    if (quota.tokens_7d) subParts.push(fmtTokens(quota.tokens_7d));
+    if (quota.paused_until) subParts.push(`pausado até ${fmtShortTs(quota.paused_until)}`);
+    if (quota.reason) subParts.push(quota.reason);
+
+    const detailsHtml = subParts.length
+      ? `<details class="mc-quota-details"><summary>Detalhes da cota</summary><div class="mc-quota-sub">${esc(subParts.join(" · "))}</div></details>`
+      : "";
+
+    return `
+      <div class="mc-quota">
+        <div class="mc-quota-top">
+          <span>Cota restante</span>
+          <span class="mc-quota-pct ${cls}">${pct != null ? esc(pct) + "%" : "sem dados"}</span>
+        </div>
+        ${pct != null ? `<div class="mc-bar"><div class="mc-bar-fill ${barCls}" style="width:${barW}%"></div></div>` : ""}
+        ${detailsHtml}
+      </div>`;
+  }
+
+  function renderCountsLine(running, queued, failed, done) {
+    return `
+      <div class="mc-counts-line">
+        <span class="mc-pill running"><strong>${running}</strong> rodando</span>
+        <span class="mc-pill queued"><strong>${queued}</strong> na fila</span>
+        <span class="mc-pill ${failed ? "failed" : ""}"><strong>${failed}</strong> ${failed === 1 ? "falha" : "falhas"}</span>
+        <span class="mc-pill done"><strong>${done}</strong> ${done === 1 ? "concluída" : "concluídas"}</span>
+      </div>`;
+  }
+
+  function renderTaskCard(it) {
+    itemCache.set(it.id, it);
+    const badgeCls = STATE_BADGE[it.state] || "badge-neutral";
+    const lbl = STATE_LABEL[it.state] || it.state;
+    const meta = [];
+    if (it.model) meta.push(`<span class="mc-meta-chip">${esc(it.model)}</span>`);
+    if (it.duration_seconds != null) meta.push(`<span class="mc-meta-chip">${esc(it.duration_seconds)}s</span>`);
+    if (it.folder) meta.push(`<span class="mc-meta-chip">pasta: ${esc(shortPath(it.folder))}</span>`);
+    if (it.updated_at) meta.push(`<span class="mc-meta-date">${esc(fmtShortTs(it.updated_at))}</span>`);
+    return `
+      <button type="button" class="mc-task state-${esc(it.state)}" data-task-id="${esc(it.id)}">
+        <div class="mc-task-top">
+          <span class="${badgeCls}">${esc(lbl)}</span>
+          <span class="mc-task-id tech">${esc(it.task || it.id)}</span>
+        </div>
+        <div class="mc-task-title">${esc(it.title)}</div>
+        <div class="mc-task-meta">${meta.join(`<span aria-hidden="true">·</span>`)}</div>
+        ${it.state === "running" && it.live_tail && it.live_tail.length
+          ? `<div class="mc-task-meta tt-tail">${esc(it.live_tail.map((e) => e.text).join(" · ").slice(0, 220))}</div>` : ""}
+      </button>`;
+  }
+
+  function renderNeedsCarlos() {
+    const box = byId("needs-carlos");
     const items = [];
-    for (const q of (d.quotas || [])) {
-      const it = quotaAttention(q);
-      if (it) items.push(it);
+    let hasCrit = false;
+
+    if (stateHome) {
+      if (stateHome.to_score > 0) {
+        items.push({
+          href: "passos.html",
+          badge: "badge-warning",
+          tag: "nota",
+          text: stateHome.to_score === 1
+            ? "1 anel aguarda sua nota"
+            : `${stateHome.to_score} anéis aguardam sua nota`,
+        });
+      }
+      if (stateHome.disk && stateHome.disk.level !== "ok") {
+        const crit = stateHome.disk.level === "critico";
+        if (crit) hasCrit = true;
+        items.push({
+          href: "#infra-panel",
+          badge: crit ? "badge-critical" : "badge-warning",
+          tag: "disco",
+          text: `beelink com apenas ${stateHome.disk.free_gb} GB livres`,
+        });
+      }
+      if (stateHome.open_rings && stateHome.open_rings.length) {
+        const n = stateHome.open_rings.length;
+        items.push({
+          href: "rings.html",
+          badge: "badge-warning",
+          tag: "anéis",
+          text: n === 1 ? "1 anel aberto" : `${n} anéis abertos`,
+        });
+      }
+      const debts = (stateHome.audit && stateHome.audit.debts) || [];
+      if (debts.length) {
+        const n = debts.length;
+        items.push({
+          href: "incidents.html",
+          badge: "badge-warning",
+          tag: "incidentes",
+          text: n === 1
+            ? "1 incidente recorrente sem proteção"
+            : `${n} incidentes recorrentes sem proteção`,
+        });
+      }
     }
-    for (const f of failureAttention(d)) items.push(f);
-    if (!items.length) return `<div class="empty-note">Nada precisa de atenção agora.</div>`;
-    return `<div class="ck-attn-list">${items.map((it) =>
-      `<div class="ck-attn"><span class="ck-attn-label">${esc(it.text)}</span><span class="${it.cls}">${esc(it.tag)}</span></div>`
-    ).join("")}</div>`;
-  }
 
-  /* ── 2. Fazendo agora ──────────────────────────────────────────────────── */
-  function gpuHtml(g) {
-    if (!g) return "";
-    const dur = g.duration_seconds != null ? fmtDur(g.duration_seconds) : "";
-    const ago = fmtAgo(g.checked_at);
-    let badge, stateTxt;
-    const sub = [];
-    if (g.state === "busy") {
-      badge = "badge-nominal"; stateTxt = "em uso";
-      if (g.utilization_pct != null) sub.push(`utilização ${g.utilization_pct}%`);
-      if (g.processes != null) sub.push(`${g.processes} ${g.processes === 1 ? "processo" : "processos"}`);
-      if (dur) sub.push(`há ${dur}`);
-      if (ago) sub.push(ago);
-    } else if (g.state === "idle") {
-      badge = "badge-neutral"; stateTxt = "parada";
-      if (dur) sub.push(`parada há ${dur}`);
-      if (g.since_lower_bound) sub.push("desde a primeira observação deste painel");
-      if (ago) sub.push(ago);
-    } else {
-      badge = "badge-neutral"; stateTxt = "sem leitura";
-      if (g.stale_reason) sub.push(g.stale_reason);
+    if (stateDelegations && stateDelegations.items) {
+      const failed = stateDelegations.items.filter((x) => x.state === "failed");
+      for (const f of failed.slice(0, 4)) {
+        hasCrit = true;
+        items.push({
+          taskId: f.id,
+          badge: "badge-critical",
+          tag: f.machine || "falhou",
+          text: `Falhou: ${f.title}`,
+        });
+      }
     }
-    return `<div class="ck-gpu"><div class="ck-row-top">` +
-      `<span class="${badge}">${stateTxt}</span><span class="ck-row-title">${esc(g.label)}</span></div>` +
-      `${sub.length ? `<span class="ck-row-sub">${esc(sub.join(" · "))}</span>` : ""}</div>`;
-  }
 
-  function activityHtml(a) {
-    const dur = a.duration_seconds != null ? fmtDur(a.duration_seconds) : "";
-    const meta = [dur ? `há ${dur}` : "", fmtAgo(a.last_activity_at)].filter(Boolean).join(" · ");
-    const badge = a.state === "unknown"
-      ? `<span class="badge-neutral" title="${esc(a.stale_reason || "sem atualização recente")}">sem atualização recente</span>`
-      : `<span class="badge-nominal">rodando</span>`;
-    return `<a class="ck-row" href="delegations.html">` +
-      `<span class="ck-row-top">${badge}<span class="tech">${esc(a.executor)}</span></span>` +
-      `<span class="ck-row-title">${esc(a.title)}</span>` +
-      `${a.doing ? `<span class="ck-row-sub">${esc(a.doing)}</span>` : ""}` +
-      `${meta ? `<span class="ck-row-sub row-meta">${esc(meta)}</span>` : ""}</a>`;
-  }
-
-  function doingHtml(d) {
-    const gpu = gpuHtml(d.gpu);
-    const runs = (d.activity || []).map(activityHtml).join("");
-    const note = (d.activity || []).length
-      ? "" : `<div class="empty-note">Nenhum executor rodando agora.</div>`;
-    return gpu + runs + note;
-  }
-
-  /* ── 3. Cotas e saldo ──────────────────────────────────────────────────── */
-  function balanceHtml(b) {
-    if (b.ok) {
-      const sub = [b.available ? "Disponível para uso" : "Sem saldo disponível"];
-      const ago = fmtAgo(b.checked_at);
-      if (ago) sub.push(ago);
-      if (b.checked_at) sub.push(`lido ${fmtTs(b.checked_at)}`);
-      return `<div class="ck-bal"><span class="ck-row-title">${esc(b.label)}</span>` +
-        `<span class="ck-money">${esc(money(b.total, b.currency))}</span>` +
-        `<span class="ck-row-sub">${esc(sub.join(" · "))}</span></div>`;
+    if (stateHealth) {
+      const om = (stateHealth.machines || []).find((m) => m.id === "omarchy");
+      if (om && !om.online) {
+        hasCrit = true;
+        items.push({
+          href: "#infra-panel",
+          badge: "badge-critical",
+          tag: "infra",
+          text: `omarchy fora do ar (${formatHealthDetail(om.error) || "sem resposta"})`,
+        });
+      }
+      const downSites = (stateHealth.sites || []).filter((s) => !s.online);
+      if (downSites.length) {
+        hasCrit = true;
+        const n = downSites.length;
+        items.push({
+          href: "#infra-panel",
+          badge: "badge-critical",
+          tag: "sites",
+          text: `${n === 1 ? "1 site fora do ar" : `${n} sites fora do ar`}: ${downSites.map((s) => s.label).join(", ")}`,
+        });
+      }
     }
-    return `<div class="ck-bal"><span class="ck-row-title">${esc(b.label)}</span>` +
-      `<span class="ck-row-sub">Não consegui ler o saldo (${esc(b.error || "erro")})</span></div>`;
-  }
 
-  function quotaRow(q) {
-    const w = worstWindow(q);
-    const used = pctOf(w && w.used_pct);
-    const rest = pctOf(w && w.remaining_pct);
-    const cls = used == null ? "unk"
-      : (q.alert === "exhausted" ? "crit" : q.alert === "warning" ? "warn" : "ok");
-    const sub = [];
-    if (used != null) sub.push(`usado ${used}%`);
-    if (rest != null) sub.push(`resta ${rest}%`);
-    if (w && w.reset_at) sub.push(`renova ${fmtTs(w.reset_at)}`);
-    const ago = fmtAgo(q.updated_at);
-    if (ago) sub.push(ago);
-    if (q.stale) sub.push("leitura antiga");
-    return `<div class="mc-quota">` +
-      `<div class="mc-quota-top"><span>${esc(q.label)}</span>` +
-      `<span class="mc-quota-pct ${cls}">${used != null ? used + "%" : "sem leitura"}</span></div>` +
-      `${used != null ? `<div class="mc-bar"><div class="mc-bar-fill ${cls}" style="width:${Math.max(0, Math.min(100, used))}%"></div></div>` : ""}` +
-      `${sub.length ? `<div class="mc-quota-sub">${esc(sub.join(" · "))}</div>` : ""}</div>`;
-  }
-
-  function unmeteredHtml(u) {
-    return `<div class="ck-um"><span class="ck-row-title">${esc(u.label)}</span>` +
-      `<span class="ck-nogauge">sem medidor</span>` +
-      `${u.quota ? `<span class="ck-row-sub">${esc(u.quota)}</span>` : ""}</div>`;
-  }
-
-  function quotaSectionHtml(d) {
-    const parts = [];
-    const bal = (d.balances || []).map(balanceHtml).join("");
-    if (bal) parts.push(bal);
-    const quotas = (d.quotas || []).map(quotaRow).join("");
-    parts.push(quotas || `<div class="empty-note">Nenhuma cota lida ainda.</div>`);
-    const un = (d.unmetered || []).map(unmeteredHtml).join("");
-    if (un) {
-      parts.push(`<div class="ck-group-title">Sem medidor</div><div class="ck-um-list">${un}</div>` +
-        `<div class="ck-note">Sem medidor quer dizer que o plano não informa quanto sobra — não é cota vazia.</div>`);
-    }
-    return parts.join("");
-  }
-
-  /* ── 4. Planos e objetivos ─────────────────────────────────────────────── */
-  const TASK_MARK = { done: "✓", doing: "✱", queued: "◔", todo: "○", blocked: "✗" };
-  const TASK_LABEL = { done: "feito", doing: "fazendo", queued: "na fila", todo: "a fazer", blocked: "travado" };
-
-  function taskLinksHtml(t) {
-    return (t.links || []).map((l) => (l.ids && l.ids.length)
-      ? l.ids.map((id) => `<a href="task.html?id=${encodeURIComponent(id)}">${esc(l.name)}</a>`).join("")
-      : `<span title="não achei essa tarefa na fila">${esc(l.name)}?</span>`).join("");
-  }
-
-  function taskRowHtml(t) {
-    const mark = TASK_MARK[t.state] || "?";
-    const label = TASK_LABEL[t.state] || t.state;
-    return `<div class="ck-task ${esc(t.state)}">` +
-      `<span class="ck-task-mark ${esc(t.state)}" title="${esc(label)}">${mark}</span>` +
-      `<span class="ck-task-title">${esc(t.title)}${t.due ? ` <span class="row-meta">até ${esc(t.due)}</span>` : ""}</span>` +
-      `<span class="ck-task-links">${taskLinksHtml(t)}</span>` +
-      `${t.note ? `<span class="ck-task-note">${esc(t.note)}</span>` : ""}</div>`;
-  }
-
-  function objectiveHtml(o) {
-    return `<div class="ck-obj"><div class="ck-obj-title">${esc(o.title)}</div>` +
-      `${o.note ? `<div class="ck-obj-note">${esc(o.note)}</div>` : ""}` +
-      `${(o.tasks && o.tasks.length)
-        ? o.tasks.map(taskRowHtml).join("")
-        : `<div class="ck-note">Tarefas ainda não definidas.</div>`}</div>`;
-  }
-
-  function planCard(p) {
-    const objs = (p.objectives || []).map(objectiveHtml).join("");
-    return `<div class="ck-plan">` +
-      `<span class="ck-row-top"><span class="ck-row-title">${esc(p.title)}</span>` +
-      `<span class="row-meta">${p.done}/${p.total} · ${p.progress_pct}%</span></span>` +
-      `${p.goal ? `<span class="ck-row-sub">${esc(p.goal)}${p.due ? ` · até ${esc(p.due)}` : ""}</span>` : ""}` +
-      `<span class="ck-bar"><span style="width:${p.progress_pct}%"></span></span>` +
-      `${p.stalled && p.stalled.length ? `<span class="ck-stalled">parado: ${p.stalled.map(esc).join(" · ")}</span>` : ""}` +
-      objs + `</div>`;
-  }
-
-  function plansSectionHtml(d) {
-    const obj = d.objectives || {};
-    if (obj.error) return `<div class="alert-banner">${esc(obj.error)}</div>`;
-    if (obj.present === false) return `<div class="empty-note">${esc(obj.hint || "Sem objetivos definidos ainda.")}</div>`;
-    const plans = obj.plans || [];
-    if (!plans.length) return `<div class="empty-note">Nenhum plano ainda.</div>`;
-    return plans.map(planCard).join("");
-  }
-
-  /* ── 5. Desperdício ────────────────────────────────────────────────────── */
-  function wasteSectionHtml(d) {
-    const items = d.wastes || [];
-    if (!items.length) return `<div class="empty-note">Nenhum desperdício registrado ainda.</div>`;
-    const byKind = d.wastes_by_kind || {};
-    const chips = Object.keys(WASTE_LABEL)
-      .filter((k) => byKind[k] && byKind[k].length)
-      .map((k) => `<span class="ck-chip">${esc(WASTE_LABEL[k])}: ${byKind[k].length}</span>`).join("");
-    const rows = items.slice(0, 6).map((w) =>
-      `<a class="ck-row" href="delegations.html">` +
-      `<span class="ck-row-top"><span class="${WASTE_BADGE[w.kind] || "badge-neutral"}">${esc(WASTE_LABEL[w.kind] || w.kind)}</span>` +
-      `<span class="tech">${esc(w.executor || "")}</span><span class="row-meta">${esc(fmtTs(w.at))}</span></span>` +
-      `${w.task ? `<span class="ck-row-sub">${esc(w.task)}</span>` : ""}` +
-      `${w.event ? `<span class="ck-row-sub">${esc(w.event)}</span>` : ""}</a>`).join("");
-    return (chips ? `<div class="ck-chips">${chips}</div>` : "") + rows +
-      (items.length > 6 ? `<a class="ck-detail" href="delegations.html">ver todos (${items.length}) →</a>` : "");
-  }
-
-  /* ── montagem independente por bloco ───────────────────────────────────── */
-  function renderSection(id, fn) {
-    const el = byId(id + "-body");
-    try { el.innerHTML = fn(); }
-    catch (err) {
-      el.innerHTML = `<div class="alert-banner">Não consegui mostrar este bloco: ${esc(err.message || err)}</div>`;
-    }
-  }
-
-  function updateTimestamp(d) {
-    const ago = fmtAgo(d && d.updated_at);
-    byId("last-updated").textContent =
-      `${ago || "atualizado agora"} · leitura ${d && d.updated_at ? fmtTs(d.updated_at) : "—"}`;
-  }
-
-  let loading = false;
-  async function load() {
-    if (loading) return;
-    loading = true;
-    let d;
-    try { d = await getJSON("/api/gui/cockpit"); }
-    catch (err) {
-      for (const id of SECTION_IDS) renderSection(id, () => { throw err; });
-      byId("last-updated").textContent = "Não consegui ler o cockpit agora.";
-      loading = false;
+    if (!items.length) {
+      box.className = "mc-need-banner";
+      box.innerHTML = `<div class="mc-need-title">Tudo tranquilo — nada precisa de você agora.</div>`;
       return;
     }
-    renderSection("attention", () => attentionHtml(d));
-    renderSection("doing", () => doingHtml(d));
-    renderSection("quotas", () => quotaSectionHtml(d));
-    renderSection("plans", () => plansSectionHtml(d));
-    renderSection("waste", () => wasteSectionHtml(d));
-    updateTimestamp(d);
-    loading = false;
+
+    box.className = `mc-need-banner ${hasCrit ? "has-crit" : "has-action"}`;
+    box.innerHTML =
+      `<div class="mc-need-title">Precisa de você (${items.length})</div>` +
+      `<div class="mc-need-list">` +
+      items.map((it) => {
+        if (it.taskId) {
+          return `<button type="button" class="mc-need-item" style="width:100%;font:inherit;cursor:pointer;text-align:left;" data-task-id="${esc(it.taskId)}">` +
+                 `<span class="mc-need-label">${esc(it.text)}</span>` +
+                 `<span class="${it.badge}">${esc(it.tag)}</span></button>`;
+        }
+        return `<a class="mc-need-item" href="${esc(it.href)}">` +
+               `<span class="mc-need-label">${esc(it.text)}</span>` +
+               `<span class="${it.badge}">${esc(it.tag)}</span></a>`;
+      }).join("") +
+      `</div>`;
   }
 
-  byId("refresh-all").addEventListener("click", load);
-  load();
-  setInterval(load, 15000);
+  function renderMachines() {
+    const host = byId("machines-section");
+    if (!stateDelegations) return;
+
+    const sources = stateDelegations.sources || [];
+    const items = stateDelegations.items || [];
+    const activeRuns = (stateHome && stateHome.active_runs) || [];
+    const machineHealth = new Map();
+    if (stateHealth && stateHealth.machines) {
+      for (const m of stateHealth.machines) machineHealth.set(m.id, m);
+    }
+
+    const groups = new Map();
+    for (const name of MACHINE_ORDER) {
+      groups.set(name, { name, quota: null, present: false, items: [] });
+    }
+    for (const s of sources) {
+      if (s.machine) {
+        if (!groups.has(s.machine)) {
+          groups.set(s.machine, { name: s.machine, quota: null, present: false, items: [] });
+        }
+        const g = groups.get(s.machine);
+        g.quota = s.quota || null;
+        g.present = Boolean(s.present);
+      }
+    }
+
+    const otherItems = [];
+    for (const it of items) {
+      if (it.machine && groups.has(it.machine)) {
+        groups.get(it.machine).items.push(it);
+      } else {
+        otherItems.push(it);
+      }
+    }
+
+    // Include running oracfit runs not already linked via active_delegations.
+    const linkedRunIds = new Set(items.map((x) => x.run_id).filter(Boolean));
+    for (const r of activeRuns) {
+      if (r.run_id && linkedRunIds.has(r.run_id)) continue;
+      const runItem = {
+        id: `run:${r.run_id}`,
+        title: r.task || r.run_id,
+        agent: r.mode || "oracfit",
+        machine: "",
+        model: r.model || "",
+        state: "running",
+        task: r.run_id,
+        updated_at: r.started || "",
+        summary: `Execução ativa (${r.mode || "normal"})`,
+        steps: [{ ts: r.started || "", text: "run started" }],
+        thinking: [],
+        _localOnly: true,
+      };
+      otherItems.unshift(runItem);
+    }
+
+    const homeActiveCount = (stateHome && Array.isArray(stateHome.active_delegations))
+      ? stateHome.active_delegations.length : 0;
+
+    // Sort machines with running/failed/queued tasks first so actionable work leads on mobile.
+    const orderedGroups = Array.from(groups.values()).sort((a, b) => {
+      const aActive = a.items.some((x) => x.state === "running" || x.state === "failed" || x.state === "queued") ? 0 : 1;
+      const bActive = b.items.some((x) => x.state === "running" || x.state === "failed" || x.state === "queued") ? 0 : 1;
+      if (aActive !== bActive) return aActive - bActive;
+      const ai = MACHINE_ORDER.indexOf(a.name);
+      const bi = MACHINE_ORDER.indexOf(b.name);
+      return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+    });
+
+    const cards = [];
+    for (const g of orderedGroups) {
+      const running = g.items.filter((x) => x.state === "running");
+      const queued = g.items.filter((x) => x.state === "queued");
+      const failed = g.items.filter((x) => x.state === "failed");
+      const done = g.items.filter((x) => x.state === "done");
+      const mh = machineHealth.get(g.name);
+      const dotCls = mh ? (mh.online ? "ok" : "crit") : (g.present ? "ok" : "unk");
+      const statusTxt = mh ? (mh.online ? "no ar" : "fora do ar") : (g.present ? "fila ok" : "sem fila");
+      const statusBadge = mh
+        ? (mh.online ? "badge-nominal" : "badge-critical")
+        : "badge-neutral";
+
+      const doneExpanded = expandedDone.has(g.name);
+      const shownDone = doneExpanded ? done : done.slice(0, DONE_INITIAL_CAP);
+      const extraDone = done.length - shownDone.length;
+
+      let tasksHtml = "";
+      if (running.length) {
+        tasksHtml += `<div class="mc-group-title">Rodando agora (${running.length})</div>` +
+                     `<div class="mc-task-list">${running.map(renderTaskCard).join("")}</div>`;
+      } else {
+        tasksHtml += `<div class="empty-note" style="padding:2px 0;">Nenhum agente rodando agora.</div>`;
+      }
+
+      if (queued.length) {
+        tasksHtml += `<div class="mc-group-title">Na fila (${queued.length})</div>` +
+                     `<div class="mc-task-list">${queued.map(renderTaskCard).join("")}</div>`;
+      }
+
+      if (failed.length) {
+        tasksHtml += `<div class="mc-group-title">Falhou (${failed.length})</div>` +
+                     `<div class="mc-task-list">${failed.map(renderTaskCard).join("")}</div>`;
+      }
+
+      const quotaHtml = renderQuotaBlock(g.quota);
+
+      let doneHtml = "";
+      if (done.length) {
+        doneHtml += `<div class="mc-group-title">Concluídas (${done.length})</div>` +
+                    `<div class="mc-task-list">${shownDone.map(renderTaskCard).join("")}</div>`;
+        if (extraDone > 0) {
+          const moreLbl = extraDone === 1 ? "Mostrar mais 1 concluída" : `Mostrar mais ${extraDone} concluídas`;
+          doneHtml += `<button type="button" class="mc-toggle-more" data-expand-done="${esc(g.name)}">${moreLbl}</button>`;
+        } else if (doneExpanded && done.length > DONE_INITIAL_CAP) {
+          doneHtml += `<button type="button" class="mc-toggle-more" data-collapse-done="${esc(g.name)}">Mostrar menos</button>`;
+        }
+      }
+
+      cards.push(`
+        <article class="mc-machine" data-machine="${esc(g.name)}">
+          <div class="mc-machine-head">
+            <h3 class="mc-machine-name"><span class="mc-dot ${dotCls}"></span>${esc(g.name)}</h3>
+            <span class="${statusBadge}">${esc(statusTxt)}</span>
+          </div>
+          ${renderCountsLine(running.length, queued.length, failed.length, done.length)}
+          ${tasksHtml}
+          ${quotaHtml}
+          ${doneHtml}
+        </article>`);
+    }
+
+    if (otherItems.length) {
+      const doneExpanded = expandedDone.has("__other__");
+      const activeOther = otherItems.filter((x) => x.state !== "done");
+      const doneOther = otherItems.filter((x) => x.state === "done");
+      const shownDone = doneExpanded ? doneOther : doneOther.slice(0, DONE_INITIAL_CAP);
+      const extraDone = doneOther.length - shownDone.length;
+      const moreLbl = extraDone === 1 ? "Mostrar mais 1 concluída" : `Mostrar mais ${extraDone} concluídas`;
+      cards.push(`
+        <article class="mc-machine" data-machine="other">
+          <div class="mc-machine-head">
+            <h3 class="mc-machine-name"><span class="mc-dot ok"></span>outros agentes</h3>
+            <span class="badge-neutral">${activeOther.length || homeActiveCount ? "ativo" : "tranquilo"}</span>
+          </div>
+          ${activeOther.length ? `<div class="mc-group-title">Ativas (${activeOther.length})</div><div class="mc-task-list">${activeOther.map(renderTaskCard).join("")}</div>` : ""}
+          ${doneOther.length ? `<div class="mc-group-title">Concluídas (${doneOther.length})</div><div class="mc-task-list">${shownDone.map(renderTaskCard).join("")}</div>` : ""}
+          ${extraDone > 0 ? `<button type="button" class="mc-toggle-more" data-expand-done="__other__">${moreLbl}</button>` : ""}
+        </article>`);
+    }
+
+    host.innerHTML = cards.join("");
+  }
+
+  function renderHealth() {
+    const machEl = byId("infra-machines");
+    const optEl = byId("infra-optional");
+    const sitesEl = byId("infra-sites");
+    const metaEl = byId("infra-meta");
+    if (!stateHealth) return;
+
+    const machines = stateHealth.machines || [];
+    const mainCards = [];
+    const optionalCards = [];
+
+    for (const m of machines) {
+      const label = formatMachineLabel(m.label);
+      if (m.kind === "gpu") {
+        if (m.present) {
+          const details = m.report
+            ? `<details class="ver-mais mc-gpu-details"><summary>Ler RELATORIO.md (${esc(fmtShortTs(m.updated_at))})</summary><pre>${esc(m.report)}</pre></details>`
+            : "";
+          mainCards.push(`
+            <div class="mc-health-card">
+              <div class="mc-health-card-top">
+                <span style="display:flex;align-items:center;gap:6px;"><span class="mc-dot ok"></span>${esc(label)}</span>
+                <span class="badge-nominal">relatório</span>
+              </div>
+              <div class="mc-health-card-sub">${esc(m.summary || "")}</div>
+              ${details}
+            </div>`);
+        } else {
+          optionalCards.push(`
+            <div class="mc-health-card">
+              <div class="mc-health-card-top">
+                <span style="display:flex;align-items:center;gap:6px;"><span class="mc-dot unk"></span>${esc(label)}</span>
+                <span class="badge-neutral">sem dados</span>
+              </div>
+              <div class="mc-health-card-sub">sem dados desta fonte ainda</div>
+            </div>`);
+        }
+        continue;
+      }
+      const badgeCls = m.online ? "badge-nominal" : "badge-critical";
+      const badgeTxt = m.online ? "no ar" : "fora do ar";
+      const dotCls = m.online ? "ok" : "crit";
+      mainCards.push(`
+        <div class="mc-health-card">
+          <div class="mc-health-card-top">
+            <span style="display:flex;align-items:center;gap:6px;"><span class="mc-dot ${dotCls}"></span>${esc(label)}</span>
+            <span class="${badgeCls}">${esc(badgeTxt)}</span>
+          </div>
+          <div class="mc-health-card-sub mono">${esc(formatHealthDetail(m.detail))}</div>
+        </div>`);
+    }
+
+    machEl.innerHTML = mainCards.join("");
+    if (optionalCards.length) {
+      const optTitle = optionalCards.length === 1
+        ? "1 fonte opcional sem dados"
+        : `${optionalCards.length} fontes opcionais sem dados`;
+      optEl.innerHTML = `
+        <details class="dl-absent-group ver-mais">
+          <summary>${esc(optTitle)} <span class="dl-absent-note">(sem dados desta fonte ainda)</span></summary>
+          <div class="mc-health-machines" style="margin-top:6px;">${optionalCards.join("")}</div>
+        </details>`;
+    } else {
+      optEl.innerHTML = "";
+    }
+
+    const sites = stateHealth.sites || [];
+    sitesEl.innerHTML = sites.map((s) => {
+      const dotCls = s.online ? "ok" : "crit";
+      const sub = s.online
+        ? `${s.status_code || "ok"} · ${s.latency_ms}ms`
+        : (formatHealthDetail(s.error) || "fora do ar");
+      return `
+        <a class="mc-site" href="${esc(s.url)}" target="_blank" rel="noopener">
+          <div class="mc-site-top">
+            <span class="mc-dot ${dotCls}"></span>
+            <span class="mc-site-name">${esc(s.label)}</span>
+          </div>
+          <div class="mc-site-meta">${esc(sub)}</div>
+        </a>`;
+    }).join("");
+
+    const sum = stateHealth.summary || {};
+    metaEl.textContent = `${sum.sites_online ?? 0}/${sum.sites_total ?? sites.length} sites no ar · ` +
+      `verificado em ${fmtShortTs(stateHealth.checked_at)}${stateHealth.cached ? " (cache)" : ""}`;
+  }
+
+  function renderTaskSheetContent(it, loadingBody) {
+    const badgeCls = STATE_BADGE[it.state] || "badge-neutral";
+    const lbl = STATE_LABEL[it.state] || it.state;
+    const meta = [
+      `<span class="${badgeCls}">${esc(lbl)}</span>`,
+      it.machine ? `<span>${esc(it.machine)}</span>` : "",
+      it.model ? `<span class="mc-meta-chip">${esc(it.model)}</span>` : "",
+      it.duration_seconds != null ? `<span>${esc(it.duration_seconds)}s</span>` : "",
+      it.updated_at ? `<span class="mc-meta-date">${esc(fmtShortTs(it.updated_at))}</span>` : "",
+      it.folder ? `<span class="mc-meta-chip">pasta: ${esc(shortPath(it.folder))}</span>` : "",
+    ].filter(Boolean).join("");
+    const fullFolderHtml = it.folder
+      ? `<div class="mc-sheet-path">pasta completa: ${esc(it.folder)}</div>` : "";
+
+    const requestText = it.request != null && it.request !== ""
+      ? it.request
+      : (loadingBody ? "Carregando pedido…" : it.title || "—");
+
+    const steps = it.steps || [];
+    const thinking = it.thinking || [];
+    const stepsHtml = steps.length
+      ? `<ul class="mc-steps">${steps.map((s) =>
+          `<li class="mc-step"><span class="mc-step-ts">${esc(fmtShortTs(s.ts))}</span><span>${esc(formatStepText(s.text))}</span></li>`
+        ).join("")}</ul>`
+      : `<div class="empty-note">Nenhum passo registrado ainda.</div>`;
+    const thinkHtml = thinking.length
+      ? `<details class="ver-mais" style="margin-top:8px;"><summary>Raciocínio (${thinking.length})</summary>` +
+        `<pre>${esc(thinking.map((t) => `${fmtShortTs(t.ts)}  ${t.text}`).join("\n"))}</pre></details>`
+      : "";
+
+    const responseText = it.response != null && it.response !== ""
+      ? it.response
+      : (it.summary || (loadingBody ? "Carregando resposta…" : ""));
+    const responseHtml = responseText
+      ? `<pre class="mc-pre">${esc(responseText)}</pre>`
+      : `<div class="empty-note">${it.state === "running" ? "Ainda rodando — sem resposta final ainda." : (it.state === "queued" ? "Aguardando na fila." : "Sem resposta registrada.")}</div>`;
+
+    byId("sheet-title").textContent = it.title || it.id;
+    byId("sheet-body").innerHTML = `
+      <div class="mc-sheet-meta">${meta}</div>
+      ${fullFolderHtml}
+      <div class="mc-sheet-block">
+        <h4>Pedido</h4>
+        <pre class="mc-pre">${esc(requestText)}</pre>
+      </div>
+      <div class="mc-sheet-block">
+        <h4>Progresso (${pluralPt(steps.length, "passo", "passos")})</h4>
+        ${stepsHtml}
+        ${thinkHtml}
+      </div>
+      <div class="mc-sheet-block">
+        <h4>${it.state === "failed" ? "Erro / Resposta" : "Resposta"}</h4>
+        ${responseHtml}
+      </div>`;
+    if (window.TaskTools && !it._localOnly && !loadingBody) TaskTools.mount(byId("sheet-body"), it);
+  }
+
+  let activeSheetId = null;
+  async function openTaskSheet(id) {
+    const baseItem = itemCache.get(id);
+    if (!baseItem) return;
+    activeSheetId = id;
+    const backdrop = byId("task-sheet-backdrop");
+    backdrop.hidden = false;
+    document.body.style.overflow = "hidden";
+    renderTaskSheetContent(baseItem, !baseItem._localOnly);
+    if (baseItem._localOnly) return;
+    try {
+      const data = await getJSON("/api/gui/delegations/" + encodeURIComponent(id));
+      if (activeSheetId === id && data && data.item) {
+        itemCache.set(id, data.item);
+        renderTaskSheetContent(data.item, false);
+      }
+    } catch (err) {
+      if (activeSheetId === id) {
+        renderTaskSheetContent(baseItem, false);
+        byId("sheet-body").insertAdjacentHTML("afterbegin",
+          `<div class="alert-banner" style="margin-bottom:0;">Não foi possível carregar os detalhes: ${esc(err.message || err)}</div>`);
+      }
+    }
+  }
+
+  function closeTaskSheet() {
+    if (window.TaskTools) TaskTools.unmount();
+    activeSheetId = null;
+    byId("task-sheet-backdrop").hidden = true;
+    document.body.style.overflow = "";
+  }
+
+  function updateTimestamp() {
+    byId("last-updated").textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR", {
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+  }
+
+  async function loadCore() {
+    const [hRes, dRes] = await Promise.allSettled([
+      getJSON("/api/gui/home"),
+      getJSON("/api/gui/delegations"),
+    ]);
+    if (hRes.status === "fulfilled") stateHome = hRes.value;
+    if (dRes.status === "fulfilled") {
+      stateDelegations = dRes.value;
+    } else {
+      showError(byId("machines-section"), dRes.reason || new Error("falha ao carregar tarefas"));
+    }
+    renderNeedsCarlos();
+    renderWaiting(byId("waiting-box"), stateHome && stateHome.waiting);
+    renderMachines();
+    updateTimestamp();
+  }
+
+  async function loadHealth(force) {
+    try {
+      stateHealth = await getJSON(force ? "/api/gui/health?refresh=1" : "/api/gui/health");
+      renderHealth();
+      renderNeedsCarlos();
+      renderMachines();
+    } catch (err) {
+      showError(byId("infra-sites"), err);
+    }
+  }
+
+  document.addEventListener("click", (ev) => {
+    const taskBtn = ev.target.closest("[data-task-id]");
+    if (taskBtn) {
+      openTaskSheet(taskBtn.dataset.taskId);
+      return;
+    }
+    const exp = ev.target.closest("[data-expand-done]");
+    if (exp) {
+      expandedDone.add(exp.dataset.expandDone);
+      renderMachines();
+      return;
+    }
+    const col = ev.target.closest("[data-collapse-done]");
+    if (col) {
+      expandedDone.delete(col.dataset.collapseDone);
+      renderMachines();
+      return;
+    }
+  });
+
+  byId("sheet-close").addEventListener("click", closeTaskSheet);
+  byId("task-sheet-backdrop").addEventListener("click", (ev) => {
+    if (ev.target === byId("task-sheet-backdrop")) closeTaskSheet();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !byId("task-sheet-backdrop").hidden) closeTaskSheet();
+  });
+
+  byId("refresh-all").addEventListener("click", () => { loadCore(); loadHealth(true); });
+  byId("refresh-health").addEventListener("click", () => loadHealth(true));
+  document.addEventListener("DOMContentLoaded", () => {
+    const topRefresh = document.getElementById("topbar-refresh");
+    if (topRefresh) {
+      topRefresh.hidden = false;
+      topRefresh.addEventListener("click", () => { loadCore(); loadHealth(true); });
+    }
+  });
+
+  loadCore();
+  loadHealth(false);
+  setInterval(loadCore, 15000);
+  setInterval(() => loadHealth(false), 30000);
   </script>
 </body>
 </html>

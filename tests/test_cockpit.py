@@ -604,5 +604,128 @@ planos:
         self.assertTrue(snap["sources"][0]["stale"])
 
 
+
+class ExecutorRows(unittest.TestCase):
+    """One row per executor joins quota, burn rate, dry-out, reset, model and running tasks."""
+
+    SPECS = [
+        {"id": "glm", "label": "GLM", "model": "glm-5.4", "quota": "glm", "match": ["glm"]},
+        {"id": "deepseek", "label": "DeepSeek API", "model": "deepseek-flash", "balance": "deepseek",
+         "match": ["deepseek", "dsh"]},
+        {"id": "antigravity", "label": "Antigravity", "model": "gemini", "quota": "antigravity-",
+         "match": ["antigravity"]},
+        {"id": "copilot", "label": "Copilot", "model": "auto", "quota": "copilot", "match": ["copilot"]},
+        {"id": "opencode-go", "label": "OpenCode Go", "model": "x", "unmetered": "opencode-go", "match": ["go"]},
+        {"id": "rtx3090", "label": "RTX 3090", "gpu": True, "match": ["3090"]},
+    ]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": self.tmp.name})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def snap(self, total="12.00"):
+        return {
+            "quotas": [{"id": "glm", "label": "GLM", "governing_window": "short_5h", "zone": "red",
+                        "exhausted": False, "updated_at": iso(NOW), "windows": [
+                            {"window_id": "short_5h", "label": "Janela 5h", "limit": 100, "used_pct": 0.6,  # english-ok: UI label
+                             "v_now": 20.0, "eta_hours": 1.5, "reset_at": iso(NOW + timedelta(hours=3)),
+                             "dry_before_reset": True, "estimated_rate": True},
+                            {"window_id": "weekly", "label": "Semanal", "limit": 100, "used_pct": 0.3,  # english-ok: UI label
+                             "v_now": None, "eta_hours": None, "reset_at": iso(NOW + timedelta(days=4))}]},
+                       {"id": "antigravity-beelink", "label": "Antigravity (beelink)", "windows": []},
+                       {"id": "antigravity-omarchy", "label": "Antigravity (omarchy)", "windows": []}],
+            "balances": [{"id": "deepseek", "ok": True, "total": total, "currency": "USD",
+                          "available": True, "checked_at": iso(NOW)}],
+            "unmetered": [{"id": "opencode-go", "quota": "plano mensal"}],  # english-ok: UI text
+            "activity": [{"executor": "glm@beelink", "model": "glm-5.4", "title": "fix cockpit",
+                          "state": "running", "duration_seconds": 60}],
+            "gpu": {"state": "idle", "checked_at": iso(NOW)},
+        }
+
+    def rows(self, snap, now=NOW):
+        return {r["id"] + ":" + str(r.get("source_id") or ""): r for r in cc.executors(snap, now, self.SPECS)}
+
+    def test_quota_row_has_model_pct_burn_dry_out_reset_and_task(self):
+        r = self.rows(self.snap())["glm:glm"]
+        self.assertEqual(r["model"], "glm-5.4")
+        self.assertEqual(r["used_pct"], 60.0)
+        self.assertEqual(r["burn_pct_per_hour"], 20.0)
+        self.assertEqual(r["eta_at"], iso(NOW + timedelta(hours=1.5)))
+        self.assertEqual(r["reset_at"], iso(NOW + timedelta(hours=3)))
+        self.assertTrue(r["dry_before_reset"])
+        self.assertEqual(r["running_count"], 1)
+        self.assertEqual(r["running"][0]["title"], "fix cockpit")
+        self.assertEqual(len(r["windows"]), 2)
+
+    def test_prefix_quota_gives_one_row_per_machine(self):
+        rows = self.rows(self.snap())
+        self.assertIn("antigravity:antigravity-beelink", rows)
+        self.assertIn("antigravity:antigravity-omarchy", rows)
+        self.assertEqual(rows["antigravity:antigravity-omarchy"]["label"], "Antigravity (omarchy)")
+
+    def test_missing_quota_is_no_reading_not_zero(self):
+        r = self.rows(self.snap())["copilot:"]
+        self.assertTrue(r["no_reading"])
+        self.assertNotIn("used_pct", r)
+
+    def test_balance_spend_rate_from_samples_and_reset_by_top_up(self):
+        self.rows(self.snap("12.00"), NOW)
+        r = self.rows(self.snap("11.00"), NOW + timedelta(hours=2))["deepseek:"]
+        self.assertEqual(r["balance"], 11.0)
+        self.assertAlmostEqual(r["spend_per_hour"], 0.5)
+        self.assertEqual(r["eta_at"], iso(NOW + timedelta(hours=2 + 22)))
+        topped = self.rows(self.snap("21.00"), NOW + timedelta(hours=3))["deepseek:"]
+        self.assertIsNone(topped["spend_per_hour"])  # a top-up starts a fresh measurement
+
+    def test_unmetered_and_gpu_rows(self):
+        rows = self.rows(self.snap())
+        self.assertEqual(rows["opencode-go:"]["kind"], "unmetered")
+        self.assertEqual(rows["opencode-go:"]["plan"], "plano mensal")  # english-ok: UI text
+        self.assertEqual(rows["rtx3090:"]["state"], "idle")
+
+    def test_task_matching_does_not_cross_executors(self):
+        snap = self.snap()
+        snap["activity"] = [{"executor": "goose", "title": "x"}, {"executor": "DeepSeek Harness", "title": "y"}]
+        rows = self.rows(snap)
+        self.assertEqual(rows["opencode-go:"]["running_count"], 0)
+        self.assertEqual(rows["deepseek:"]["running_count"], 1)
+
+    def test_broken_specs_file_is_empty_not_a_crash(self):
+        bad = Path(self.tmp.name) / "executors.json"
+        bad.write_text("{not json", encoding="utf-8")
+        self.assertEqual(cc.executor_specs(bad), [])
+
+    def test_shipped_specs_file_parses(self):
+        ids = [s["id"] for s in cc.executor_specs()]
+        self.assertIn("glm", ids)
+        self.assertIn("deepseek", ids)
+
+
+class QueueExecutorHeader(unittest.TestCase):
+    """A queue task names its executor in the header; the title is the first body line, not the header."""
+
+    def test_executor_and_time_headers(self):
+        import lib_delegations as dl
+        with tempfile.TemporaryDirectory() as tmp:
+            q = Path(tmp)
+            # english-ok-begin: the queue's own directory and header names
+            (q / "tarefas").mkdir()
+            (q / "respostas").mkdir()
+            (q / "tarefas" / "001-a.md").write_text(
+                "pasta: ~/x\nexecutor: glm\ntempo: 45m\nFix the cockpit rows\n", encoding="utf-8")
+            (q / "tarefas" / "002-b.md").write_text("pasta: ~/x\nPlain task\n", encoding="utf-8")
+            # english-ok-end
+            items = {i["task"]: i for i in dl.read_agy_queue(q, "beelink")}
+        self.assertEqual(items["001-a"]["title"], "Fix the cockpit rows")
+        self.assertEqual(items["001-a"]["agent"], "glm@beelink")
+        self.assertEqual(items["001-a"]["model"], "glm-5.4")
+        self.assertEqual(items["002-b"]["agent"], "antigravity@beelink")
+        self.assertEqual(items["002-b"]["model"], dl.AGY_DEFAULT_MODEL)
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

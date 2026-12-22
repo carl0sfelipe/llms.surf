@@ -128,6 +128,7 @@ def _entry(item: dict, now: datetime) -> dict:
     return {
         "id": str(item.get("id") or ""),
         "executor": str(item.get("agent") or item.get("model") or "dispatch"),
+        "model": str(item.get("model") or ""),
         "title": str(item.get("title") or item.get("task") or item.get("id") or ""),
         "doing": doing_text, "doing_kind": doing_kind,
         "started_at": started, "last_activity_at": last_activity,
@@ -430,6 +431,161 @@ def wastes(logs_dir: Path, agy_queue: Path | None = None,
     return {"ok": True, "now": _iso(now), "items": items, "by_kind": by_kind}
 
 
+# ── one row per executor: model, % used, burn per hour, when it runs dry, reset, tasks ──────
+# The owner's first question is "who is working, on what model, and how fast is each plan being
+# spent". Each row joins what the readers above already measured; nothing here calls a service.
+EXECUTORS_FILE = Path(__file__).resolve().parent.parent / "data" / "executors.json"
+BALANCE_RATE_LOOKBACK_H = 6.0
+BALANCE_SAMPLE_SOURCE = "balance"
+
+
+def executor_specs(path: Path | None = None) -> list[dict]:
+    """The configured executors; a missing or broken file gives an empty list, never a crash."""
+    try:
+        import json
+        doc = json.loads(Path(path or EXECUTORS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    rows = doc.get("executors") if isinstance(doc, dict) else None
+    return [r for r in rows or [] if isinstance(r, dict) and r.get("id")]
+
+
+def _codex_model() -> str:
+    """The model the Codex CLI is configured to use (~/.codex/config.toml `model = "..."`)."""
+    try:
+        text = (ps.codex_home() / "config.toml").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() == "model" and value.strip():
+            return value.strip().strip('"').strip("'")
+    return ""
+
+
+def _matches(entry: dict, names: list[str]) -> bool:
+    raw = " ".join(str(entry.get(k) or "") for k in ("executor", "agent")).lower()
+    tokens = {raw.strip()} | {t for t in raw.replace("@", " ").replace("/", " ").split() if t}
+    return any(n.lower() in tokens or raw.startswith(n.lower() + "@") for n in names)
+
+
+def _balance_rate(balance: dict, now: datetime) -> float | None:
+    """Money spent per hour, from balance samples taken since the last top-up (estimated)."""
+    total = balance.get("total")
+    try:
+        total = float(total)
+    except (TypeError, ValueError):
+        return None
+    points = ps._record_sample(BALANCE_SAMPLE_SOURCE, str(balance.get("id") or ""), -total, "", now)
+    start = 0
+    for i in range(1, len(points)):
+        if points[i][1] < points[i - 1][1]:  # the balance went up: a top-up starts a new run
+            start = i
+    run = points[start:]
+    if len(run) < 2:
+        return None
+    t_now, spent_now = run[-1]
+    for t, spent in run:
+        hours = (t_now - t).total_seconds() / 3600
+        if hours <= BALANCE_RATE_LOOKBACK_H:
+            return None if hours < 10 / 60 else max(0.0, (spent_now - spent) / hours)
+    return None
+
+
+def _window_row(w: dict) -> dict:
+    limit = w.get("limit") or 0
+    burn = (w["v_now"] / limit * 100) if (w.get("v_now") is not None and limit) else None
+    return {"label": w.get("label"), "used_pct": round(w["used_pct"] * 100, 1) if w.get("used_pct") is not None else None,
+            "burn_pct_per_hour": round(burn, 2) if burn is not None else None,
+            "reset_at": w.get("reset_at"), "eta_hours": w.get("eta_hours"),
+            "dry_before_reset": bool(w.get("dry_before_reset")), "reset_passed": bool(w.get("reset_passed")),
+            "estimated": bool(w.get("estimated_rate"))}
+
+
+def _eta_at(now: datetime, hours) -> str | None:
+    if hours is None:
+        return None
+    from datetime import timedelta
+    return _iso(now + timedelta(hours=float(hours)))
+
+
+def _quota_row(base: dict, sub: dict, now: datetime) -> dict:
+    windows = sub.get("windows") or []
+    gov = next((w for w in windows if w.get("window_id") == sub.get("governing_window")), None)
+    # the row's headline is the window closest to running out: exhausted first, then most used
+    head = max(windows, key=lambda w: (bool(w.get("exhausted")), w.get("used_pct") or -1), default=gov)
+    head = gov if (gov and gov.get("dry_before_reset") and not (head or {}).get("exhausted")) else head
+    row = dict(base)
+    row.update({"kind": "quota", "source_id": sub.get("id"), "label": sub.get("label") if base.get("quota", "").endswith("-") else base["label"],
+                "windows": [_window_row(w) for w in windows],
+                "updated_at": sub.get("updated_at"), "stale": bool(sub.get("stale")),
+                "stale_reason": sub.get("stale_reason"), "zone": sub.get("zone"),
+                "exhausted": bool(sub.get("exhausted")), "alert": sub.get("alert")})
+    if head:
+        h = _window_row(head)
+        row.update({"used_pct": h["used_pct"], "window": h["label"], "burn_pct_per_hour": h["burn_pct_per_hour"],
+                    "reset_at": h["reset_at"], "dry_before_reset": h["dry_before_reset"],
+                    "eta_at": None if head.get("exhausted") else _eta_at(now, head.get("eta_hours")),
+                    "estimated": h["estimated"]})
+    return row
+
+
+def executors(snap: dict, now: datetime | None = None, specs: list[dict] | None = None) -> list[dict]:
+    """One row per configured executor, joining quotas, balances, no-meter plans, the GPU and tasks."""
+    now = now or datetime.now(timezone.utc)
+    specs = executor_specs() if specs is None else specs
+    quotas = snap.get("quotas") or []
+    balances = {str(b.get("id")): b for b in snap.get("balances") or []}
+    unmetered = {str(u.get("id")): u for u in snap.get("unmetered") or []}
+    activity = snap.get("activity") or []
+    rows: list[dict] = []
+    for spec in specs:
+        names = [str(n) for n in spec.get("match") or []] + [str(spec["id"])]
+        running = [a for a in activity if _matches(a, names)]
+        model = str(spec.get("model") or "")
+        if spec["id"] == "codex":
+            model = _codex_model() or model
+        live_models = [str(a.get("model")) for a in running if a.get("model")]
+        base = {"id": str(spec["id"]), "label": str(spec.get("label") or spec["id"]),
+                "model": live_models[-1] if live_models else model,
+                "running": [{"title": a.get("title"), "doing": a.get("doing"), "state": a.get("state"),
+                             "duration_seconds": a.get("duration_seconds")} for a in running],
+                "running_count": len(running), "kind": "none", "quota": str(spec.get("quota") or "")}
+        if spec.get("quota"):
+            qid = str(spec["quota"])
+            subs = [q for q in quotas if (q.get("id") == qid or (qid.endswith("-") and str(q.get("id", "")).startswith(qid)))]
+            if subs:
+                rows.extend(_quota_row(base, s, now) for s in subs)
+                continue
+            base.update({"kind": "quota", "no_reading": True})
+        elif spec.get("balance"):
+            b = balances.get(str(spec["balance"]))
+            if b and b.get("ok"):
+                rate = _balance_rate(b, now)
+                try:
+                    total = float(b.get("total"))
+                except (TypeError, ValueError):
+                    total = None
+                base.update({"kind": "balance", "balance": total, "currency": b.get("currency"),
+                             "available": bool(b.get("available")), "updated_at": b.get("checked_at"),
+                             "spend_per_hour": round(rate, 4) if rate is not None else None,
+                             "eta_at": _eta_at(now, total / rate) if (rate and total is not None) else None,
+                             "estimated": True})
+            else:
+                base.update({"kind": "balance", "no_reading": True,
+                             "stale_reason": (b or {}).get("error") or "sem leitura do saldo"})  # english-ok: UI text
+        elif spec.get("unmetered"):
+            u = unmetered.get(str(spec["unmetered"]))
+            base.update({"kind": "unmetered", "plan": (u or {}).get("quota", "")})
+        elif spec.get("gpu"):
+            g = snap.get("gpu") or {}
+            base.update({"kind": "gpu", "state": g.get("state"), "utilization_pct": g.get("utilization_pct"),
+                         "processes": g.get("processes"), "updated_at": g.get("checked_at"),
+                         "stale": bool(g.get("stale")), "stale_reason": g.get("stale_reason")})
+        rows.append(base)
+    return rows
+
+
 def snapshot(logs_dir: Path, agy_queue: Path | None = None, now: datetime | None = None,
              gpu_reading=None) -> dict:
     """The owner's aggregated read contract: everything the cockpit shows in one payload.
@@ -446,7 +602,7 @@ def snapshot(logs_dir: Path, agy_queue: Path | None = None, now: datetime | None
     act = activity(logs_dir, agy_queue, now, gpu_reading)
     objectives = lib_objectives.build(agy_queue, logs_dir)
     waste = wastes(logs_dir, agy_queue, now)
-    return {
+    snap = {
         "ok": True,
         "updated_at": _iso(now),
         "quotas": pacing["subscriptions"],
@@ -459,3 +615,9 @@ def snapshot(logs_dir: Path, agy_queue: Path | None = None, now: datetime | None
         "wastes_by_kind": waste["by_kind"],
         "sources": pacing["sources"],
     }
+    try:
+        snap["executors"] = executors(snap, now)
+    except Exception as exc:  # noqa: BLE001 - a row bug must not blank the rest of the cockpit
+        snap["executors"] = []
+        snap["executors_error"] = f"{type(exc).__name__}: {exc}"
+    return snap

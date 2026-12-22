@@ -19,7 +19,7 @@ const GUI_PAGES = [
     { href: "objectives.html", label: "Objetivos", id: "objectives" },
     { href: "fronts.html", label: "Frentes", id: "fronts" },
     { href: "media.html", label: "Galeria", id: "media" },
-    { href: "subscriptions.html", label: "Cockpit de cotas", id: "subscriptions" },
+    { href: "subscriptions.html", label: "Cockpit", id: "subscriptions" },
     { href: "keys.html", label: "Planos e chaves", id: "keys" },
     { href: "dispatches.html", label: "Despachos", id: "dispatches" },
     { href: "index.html", label: "Execução ao vivo", id: "live" },
