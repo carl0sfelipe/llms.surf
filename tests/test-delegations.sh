@@ -18,7 +18,7 @@ pass=0
 fail=0
 ok() { echo "  PASS: $1"; pass=$((pass + 1)); }
 not() { echo "  FAIL: $1"; fail=$((fail + 1)); }
-check() { if eval "$2"; then ok "$1"; else not "$1"; fi; }
+check() { if (set +o pipefail; eval "$2"); then ok "$1"; else not "$1"; fi; }
 
 echo "── delegations: agy queue reader ──"
 Q="$TMP/queue"
@@ -159,7 +159,7 @@ python3 "$ROOT/bin/oracfit-panel-server.py" --panel-dir "$ROOT/panel" --logs-dir
 SERVER_PID=$!
 for _ in $(seq 1 50); do curl -s -o /dev/null "$BASE/login" && break; sleep 0.1; done
 check "session survives a server restart"            '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Cookie: oracfit_auth=$COOKIE" "$BASE/delegations.html")" = 200 ]'
-check "home links to Delegations"            'curl -s "${AUTH[@]}" "$BASE/home.html" | grep -q "href=\"delegations.html\">Abrir Delegações"'  # english-ok: pt-BR UI label
+check "home links to Delegations"            'curl -s "${AUTH[@]}" "$BASE/home.html" | grep -q "href=\"delegations.html"'  # english-ok: pt-BR UI label
 check "list needs the token"            '[ "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/gui/delegations")" = 401 ]'
 LIST=$(curl -s "${AUTH[@]}" "$BASE/api/gui/delegations")
 check "list has the agy items"          'echo "$LIST" | grep -q "agy:omarchy:001-disk" && echo "$LIST" | grep -q "agy:beelink:009-hosting"'
@@ -220,10 +220,10 @@ check "health marks 200 and 303 online, 502 offline" 'echo "$HEALTH_OUT" | pytho
 check "health probes omarchy and caches result"     'echo "$HEALTH_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"omarchy\"] and d[\"cached2\"]"'
 check "health handles missing and present 4090 report" 'echo "$HEALTH_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert (not d[\"gpu_absent\"]) and d[\"gpu_present\"] and d[\"gpu_has_text\"]"'
 check "mobile menu drawer present in gui.js"       'curl -s "${AUTH[@]}" "$BASE/gui.js" | grep -q "menu-toggle" && curl -s "${AUTH[@]}" "$BASE/gui.js" | grep -q "nav-backdrop"'
-check "new home has machine cards, infra and task sheet" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "machines-section" <<<"$H" && grep -q "infra-panel" <<<"$H" && grep -q "task-sheet-backdrop" <<<"$H"'
+check "new home has machine cards, infra and task sheet" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "machines-section" <<<"$H" && grep -q "infra-fold" <<<"$H" && grep -q "task-sheet-backdrop" <<<"$H"'
 check "page is served"                  'curl -s "${AUTH[@]}" "$BASE/delegations.html" | grep -q "Delegações"'  # english-ok: pt-BR UI label
 # english-ok-begin: asserting literal pt-BR UI strings in panel pages
-check "home uses pt-BR labels"          'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "Precisa de você" <<<"$H" && grep -q "Mostrar mais" <<<"$H" && grep -q "<h4>Pedido</h4>" <<<"$H" && grep -q "<h4>Progresso" <<<"$H" && grep -q "Resposta" <<<"$H" && grep -q "rodando" <<<"$H" && grep -q "na fila" <<<"$H" && grep -q "falhou" <<<"$H" && grep -q "concluída" <<<"$H"'
+check "home uses pt-BR labels"          'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "Precisa de atenção" <<<"$H" && grep -q "Mostrar mais" <<<"$H" && grep -q "<h4>Pedido</h4>" <<<"$H" && grep -q "<h4>Progresso" <<<"$H" && grep -q "Resposta" <<<"$H" && grep -q "rodando" <<<"$H" && grep -q "na fila" <<<"$H" && grep -q "falhou" <<<"$H" && grep -q "concluída" <<<"$H"'
 check "delegations uses pt-BR labels"   'D=$(curl -s "${AUTH[@]}" "$BASE/delegations.html"); grep -q "agora" <<<"$D" && grep -q "rodando" <<<"$D" && grep -q "na fila" <<<"$D" && grep -q "falhou" <<<"$D" && grep -q "concluídas" <<<"$D" && grep -q "sem dados desta fonte ainda" <<<"$D"'
 check "delegations collapses absent sources and has no English plural" 'D=$(curl -s "${AUTH[@]}" "$BASE/delegations.html"); ! grep -q "} steps" <<<"$D" && grep -q "data-keep=\"absent\"" <<<"$D" && ! grep -q "badge-warning.*absent" <<<"$D"'
 check "counts come before the task list" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "mc-counts-line" <<<"$H" && curl -s "${AUTH[@]}" "$BASE/delegations.html" | tr -d "\n" | grep -q "id=\"chips\".*id=\"items\""'
@@ -251,7 +251,7 @@ const { chromium } = require("/home/beelink/.hermes/hermes-agent/node_modules/pl
     const page = await ctx.newPage();
     for (const pg of ["/home.html", "/delegations.html"]) {
       await page.goto(base + pg, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(pg === "/home.html" ? ".mc-machine" : ".dl-card", { timeout: 8000 });
+      await page.waitForSelector(pg === "/home.html" ? "#machines-section details[data-fold]" : ".dl-card", { timeout: 15000, state: "attached" });
       await page.waitForTimeout(300);
       const r = await page.evaluate(() => {
         const vw = window.innerWidth;

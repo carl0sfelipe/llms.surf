@@ -30,6 +30,33 @@
     .ajuda-preview { display: block; max-width: 100%; margin: 0 0 var(--space-3); border: 1px solid var(--border-default); }
     .ajuda-status { font-size: 16px; font-weight: 600; margin: var(--space-3) 0; color: var(--data-secondary); }
     .ajuda-answer { font-size: 20px; font-weight: 600; line-height: 1.4; margin: 0 0 var(--space-4); white-space: pre-wrap; }
+    /* Done and later steps fold away so the current step leads the first screen. */
+    .steps-fold { border-top: 1px solid var(--border-default); margin: 0 0 var(--space-4); }
+    .steps-fold > summary {
+      min-height: 44px; display: flex; align-items: center; cursor: pointer;
+      font-size: 15px; font-weight: 600; color: var(--fg-primary); list-style: none;
+    }
+    .steps-fold > summary::-webkit-details-marker { display: none; }
+    .steps-fold[open] > summary { color: var(--fg-secondary); }
+    .steps-fold ol { margin: 0 0 var(--space-2); }
+    /* The "why" answer is part of the decision, so it reads at body size. */
+    details.porque > summary { /* english-ok: sizes the existing details.porque class from gui.css */
+      min-height: 44px; display: flex; align-items: center;
+      font-size: 15px; font-weight: 600;
+    }
+    details.porque > p { font-size: 15px; color: var(--fg-primary); line-height: 1.55; } /* english-ok: existing gui.css class */
+    .passo-plain { font-size: 18px; } /* english-ok: sizes the existing .passo-plain class */
+    .option-badge { font-size: 13px; }
+    .option-hint { font-size: 14px; color: var(--fg-primary); }
+    .passos-line.depois { color: var(--fg-secondary); } /* english-ok: classes from the shipped markup */
+    .step-tech { margin: 0 0 var(--space-3); font-size: 14px; }
+    .step-tech summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--fg-secondary); }
+    .step-tech code {
+      font-family: var(--font-mono); font-size: 13px; color: var(--fg-secondary);
+      background: var(--bg-default); border: 1px solid var(--border-subtle);
+      border-radius: var(--radius); padding: var(--space-2) var(--space-3);
+      display: block; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+    }
     @media (max-width: 360px) {
       .passo-title { font-size: 24px; }
       .passo-plain { font-size: 18px; }
@@ -50,9 +77,15 @@
       </div>
     </div>
     <p class="passos-notice" id="passos-notice" role="status" aria-live="polite"></p>
-    <ol class="passos-done" id="passos-feitos"></ol>
     <article class="passo-card" id="passo-agora" aria-current="step"></article>
-    <ol class="passos-later" id="passos-depois"></ol>
+    <details class="steps-fold" id="steps-done-fold">
+      <summary id="steps-done-label">Já feitos</summary> <!-- english-ok: on-screen label stays pt-BR -->
+      <ol class="passos-done" id="passos-feitos"></ol> <!-- english-ok: element id and class already shipped -->
+    </details>
+    <details class="steps-fold" id="steps-later-fold">
+      <summary id="steps-later-label">Depois</summary> <!-- english-ok: on-screen label stays pt-BR -->
+      <ol class="passos-later" id="passos-depois"></ol> <!-- english-ok: element id and class already shipped -->
+    </details>
     <p id="passo-err" class="passo-err" hidden></p>
     <div id="glossary"></div>
   </main>
@@ -76,6 +109,23 @@
     const specs = (cur.specs || []).map((s) => s.path).join(",");
     return [d.current, d.position, d.total, cur.remaining || 0,
             item.run_key || "", item.id || "", specs].join("|");
+  }
+
+  // Queue names arrive raw ("v001-s2-imagens"); read them as words, keep the raw name one tap away.
+  function readableName(raw) {
+    const s = String(raw || "").trim();
+    if (!s || /\s/.test(s)) return s;
+    const tokens = s.split(/[-_.]+/).filter(Boolean);
+    if (tokens.length < 2) return s;
+    const parts = tokens.map((t) => {
+      let m = t.match(/^v(\d+)$/i);
+      if (m) return "vídeo " + m[1]; // english-ok: on-screen text stays pt-BR
+      m = t.match(/^s(\d+)$/i);
+      if (m) return "etapa " + m[1];
+      return t;
+    });
+    const text = parts.join(" · ");
+    return text.charAt(0).toUpperCase() + text.slice(1);
   }
 
   function setNotice(text) {
@@ -454,7 +504,7 @@
       const d = await load({ focus: true, force: true });
       const next = (d.steps || []).find((s) => s.id === body.next)
         || (d.steps || []).find((s) => s.state === "agora");
-      if (next && next.title) setNotice(`Feito. Agora: ${next.title}`);
+      if (next && next.title) setNotice(`Feito. Agora: ${readableName(next.title)}`); // english-ok: on-screen notice stays pt-BR
     } catch (err) {
       setErr(err.message || "Não deu para gravar.");
     }
@@ -473,7 +523,7 @@
       const d = await load({ focus: true, force: true });
       const next = (d.steps || []).find((s) => s.id === body.next)
         || (d.steps || []).find((s) => s.state === "agora");
-      if (next && next.title) setNotice(`Feito. Agora: ${next.title}`);
+      if (next && next.title) setNotice(`Feito. Agora: ${readableName(next.title)}`); // english-ok: on-screen notice stays pt-BR
     } catch (err) {
       setErr(err.message || "Não deu para gravar a decisão.");
     }
@@ -534,13 +584,17 @@
     $("passos-bar").style.width = `${pct}%`;
     $("passos-bar-wrap").setAttribute("aria-valuenow", String(pct));
 
-    const feitos = $("passos-feitos");
-    feitos.innerHTML = (d.steps || []).filter((s) => s.state === "feito").map((s) =>
-      `<li class="passos-line feito">✓ ${esc(s.title)}</li>`).join("");
+    const doneSteps = (d.steps || []).filter((s) => s.state === "feito");
+    $("passos-feitos").innerHTML = doneSteps.map((s) => // english-ok: element id already shipped
+      `<li class="passos-line feito">✓ ${esc(readableName(s.title))}</li>`).join(""); // english-ok: shipped class, pt-BR mark
+    $("steps-done-fold").hidden = !doneSteps.length;
+    $("steps-done-label").textContent = `Já feitos (${doneSteps.length})`; // english-ok: on-screen label stays pt-BR
 
-    const depois = $("passos-depois");
-    depois.innerHTML = (d.steps || []).filter((s) => s.state === "depois").map((s) =>
-      `<li class="passos-line depois">${esc(s.title)}</li>`).join("");
+    const laterSteps = (d.steps || []).filter((s) => s.state === "depois"); // english-ok: state value from the shipped API
+    $("passos-depois").innerHTML = laterSteps.map((s) => // english-ok: element id already shipped
+      `<li class="passos-line depois">${esc(readableName(s.title))}</li>`).join(""); // english-ok: shipped class, pt-BR state
+    $("steps-later-fold").hidden = !laterSteps.length;
+    $("steps-later-label").textContent = `Depois (${laterSteps.length})`; // english-ok: on-screen label stays pt-BR
 
     const step = (d.steps || []).find((s) => s.state === "agora") || {};
     if (step.id === "dono" && step.item && step.item.id) {
@@ -554,19 +608,25 @@
       donoStepId = "";
       donoStepIdx = 0;
     }
+    const rawTitle = String(step.title || "");
+    const title = readableName(rawTitle);
+    const rawHtml = (title !== rawTitle && rawTitle)
+      ? `<details class="step-tech"><summary>Nome técnico da tarefa</summary><code>${esc(rawTitle)}</code></details>` // english-ok: on-screen summary stays pt-BR
+      : "";
     const why = step.why
       ? `<details class="porque"><summary>Por quê?</summary><p>${esc(step.why)}</p></details>`
       : "";
     $("passo-agora").innerHTML = `
       ${askedHTML(step)}
-      <h2 class="passo-title">${esc(step.title || "")}</h2>
+      <h2 class="passo-title">${esc(title)}</h2> <!-- english-ok: h2 class already shipped -->
       <p class="passo-plain">${esc(step.plain || "")}</p>
       ${artifactHTML(step)}
       ${extraHTML(step)}
       ${donoStepsHTML(step)}
       ${actionHTML(step)}
       ${ajudaHTML(step)}
-      ${why}`;
+      ${why}
+      ${rawHtml}`;
     bindActions(step);
   }
 

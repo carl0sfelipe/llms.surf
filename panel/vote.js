@@ -43,6 +43,9 @@ const VT = {
   videoLabel: "Assistir ao vídeo desta opção",
   audioLabel: "Ouvir o áudio desta opção",
   imageAlt: (label) => `Imagem da opção ${label}`,
+  captionTitle: "Fala certa (toque numa palavra para ouvir dali)",
+  captionWeak: "sublinhado: a máquina não reconheceu a palavra no áudio",
+  heard: "A máquina ouviu:",
   seeMore: (n) => `ver mais ${n}`,
   draftNote: "O que você já tocou fica salvo neste navegador se você sair daqui.",
 };
@@ -102,6 +105,33 @@ function mediaHtml(opt) {
   return `<audio controls preload="metadata" src="${src}" aria-label="${esc(VT.audioLabel)}"></audio>`;
 }
 
+/* the script under the media: the word being said lights up, so a wrong sound is easy to catch */
+function captionHtml(opt) {
+  const cap = opt.caption;
+  if (!cap) return "";
+  const weak = cap.words.some((w) => w.weak);
+  return `<div class="vt-cap">
+    <div class="vt-cap-title">${esc(VT.captionTitle)}</div>
+    <p class="vt-cap-words">${cap.words.map((w) =>
+      `<span class="vt-word${w.weak ? " is-weak" : ""}" data-t0="${w.t0}" data-t1="${w.t1}">${esc(w.w)}</span>`).join(" ")}</p>
+    ${cap.heard ? `<p class="vt-cap-heard"><strong>${esc(VT.heard)}</strong> ${esc(cap.heard)}</p>` : ""}
+    ${weak ? `<p class="vt-cap-heard">${esc(VT.captionWeak)}</p>` : ""}
+  </div>`;
+}
+
+function followCaption(media) {
+  const card = media.closest(".vt-option");
+  const words = card ? [...card.querySelectorAll(".vt-word")] : [];
+  if (!words.length) return;
+  const tick = () => {
+    if (!media.isConnected) return;
+    const t = media.currentTime;
+    words.forEach((el) => el.classList.toggle("is-now", !media.ended && t >= Number(el.dataset.t0) && t < Number(el.dataset.t1)));
+    if (!media.paused && !media.ended) requestAnimationFrame(tick);
+  };
+  tick();
+}
+
 function originText(origem) {
   if (!origem) return VT.originNone;
   const parts = Object.entries(VT.originParts)
@@ -126,6 +156,7 @@ function optionHtml(opt) {
       ${isBest ? `<span class="vt-best-chip">${esc(VT.best)}</span>` : ""}
     </div>
     <div class="vt-media">${mediaHtml(opt)}</div>
+    ${captionHtml(opt)}
     <button type="button" class="vt-best" data-best="${esc(opt.id)}" aria-pressed="${isBest ? "true" : "false"}">${esc(VT.best)}</button>
     <div class="vt-scores" role="group" aria-label="${esc(VT.scoreGroup(opt.label))}">${buttons.join("")}</div>
   </article>`;
@@ -396,6 +427,12 @@ async function load() {
 /* ── events ─────────────────────────────────────────────────────────────── */
 
 stage.addEventListener("click", (ev) => {
+  const word = ev.target.closest(".vt-word");
+  if (word) {
+    const media = word.closest(".vt-option").querySelector("video, audio");
+    if (media) { media.currentTime = Number(word.dataset.t0) + 0.01; media.play().catch(() => {}); }
+    return;
+  }
   const score = ev.target.closest(".vt-score");
   if (score && current) { applyScore(score.dataset.option, Number(score.dataset.score)); return; }
   const best = ev.target.closest(".vt-best");
@@ -420,6 +457,7 @@ stage.addEventListener("play", (ev) => {
   const target = ev.target;
   if (!(target instanceof HTMLMediaElement)) return;
   stage.querySelectorAll("video, audio").forEach((m) => { if (m !== target) m.pause(); });
+  followCaption(target);
 }, true);
 
 load();
