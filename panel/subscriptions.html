@@ -162,6 +162,8 @@
         <a class="ck-detail" href="delegations.html">Delegações →</a>
       </div>
       <div class="ck-body" id="waste-body"><div class="empty-note">Carregando…</div></div>
+      <div class="ck-group-title">Desperdício (7 dias) por executor e causa</div>
+      <div class="ck-body" id="waste-groups"><div class="empty-note">Carregando…</div></div>
     </section>
 
     <!-- 6. Velocímetros de ritmo (detalhe por janela) -->
@@ -288,6 +290,27 @@
     const rows = d.executors || [];
     if (!rows.length) return `<div class="empty-note">Nenhum executor configurado (data/executors.json).</div>`;
     return rows.map(exRow).join("");
+  }
+
+
+  const USAGE_CAUSE = { permission: "permissão", timeout: "tempo esgotado", quota: "cota",
+                        silent_stop: "parada silenciosa", empty_output: "saída vazia", other: "outro" };
+  async function loadWasteGroups() {
+    const box = byId("waste-groups");
+    let d;
+    try { d = await getJSON("/api/gui/waste?days=7"); }
+    catch (err) { showError(box, err); return; }
+    const rows = d.waste || [];
+    box.innerHTML = rows.length
+      ? rows.map((r) => {
+          const minutes = Number(r.minutes_lost).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+          return `<div class="ck-row"><span class="ck-row-top">` +
+            `<span class="tech">${esc(r.executor)}</span><span>${esc(USAGE_CAUSE[r.cause] || r.cause)}</span>` +
+            `<span class="row-meta">${esc(pluralPt(r.failures, "falha", "falhas"))} · ${esc(minutes)} min</span>` +
+            `${r.repeat ? '<span class="badge-critical">repetindo</span>' : ""}</span>` +
+            `${r.fix ? `<span class="ck-row-sub">Correção: ${esc(r.fix)}</span>` : ""}</div>`;
+        }).join("")
+      : `<div class="empty-note">Nenhum despacho desperdiçado registrado nos últimos 7 dias.</div>`;
   }
 
   async function loadGauges() {
@@ -551,9 +574,11 @@
     loading = false;
   }
 
-  byId("refresh-all").addEventListener("click", () => { load(); loadGauges(); });
+  byId("refresh-all").addEventListener("click", () => { load(); loadGauges(); loadWasteGroups(); });
   load();
   loadGauges();
+  loadWasteGroups();
+  setInterval(loadWasteGroups, 60000);
   setInterval(load, 10000);
   setInterval(loadGauges, 30000);
   </script>
