@@ -189,14 +189,38 @@ const esc = (s) => String(s == null ? "" : s)
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;");
 
+// Every timestamp in the panel is shown in Brasília time (the owner's timezone),
+// formatted with Intl.DateTimeFormat so resets read "DD/MM HH:MM" in São Paulo.
+const BR_TIME_ZONE = "America/Sao_Paulo";
+
 function fmtTs(ts) {
   if (!ts) return "—";
   try {
     const d = typeof ts === "number" ? new Date(ts * 1000) : new Date(ts);
     if (isNaN(d.getTime())) return String(ts);
-    const pad = (n) => String(n).padStart(2, "0");
-    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const parts = new Intl.DateTimeFormat("pt-BR", {
+      timeZone: BR_TIME_ZONE, day: "2-digit", month: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: false,
+    }).formatToParts(d);
+    const pick = (type) => (parts.find((p) => p.type === type) || {}).value || "";
+    return `${pick("day")}/${pick("month")} ${pick("hour")}:${pick("minute")}`;
   } catch (_) { return String(ts); }
+}
+
+// "atualizado há …" — how long ago a reading happened; empty string when the timestamp is missing.
+function fmtAgo(ts, now) {
+  if (!ts) return "";
+  try {
+    const d = typeof ts === "number" ? new Date(ts * 1000) : new Date(ts);
+    if (isNaN(d.getTime())) return "";
+    const ref = now instanceof Date ? now.getTime() : Date.now();
+    let secs = Math.floor((ref - d.getTime()) / 1000);
+    if (secs < 0) secs = 0;
+    if (secs < 60) return `atualizado há ${secs}s`;
+    if (secs < 3600) return `atualizado há ${Math.floor(secs / 60)}min`;
+    if (secs < 86400) return `atualizado há ${Math.floor(secs / 3600)}h`;
+    return `atualizado há ${Math.floor(secs / 86400)}d`;
+  } catch (_) { return ""; }
 }
 
 function pluralPt(count, singular, plural) {
@@ -214,10 +238,14 @@ function shortPath(raw) {
 
 function fmtDur(s) {
   if (s == null || isNaN(s)) return "—";
-  s = Math.round(Number(s));
-  if (s < 90) return `${s}s`;
-  if (s < 5400) return `${Math.round(s / 60)}min`;
-  return `${(s / 3600).toFixed(1)}h`;
+  s = Math.max(0, Math.round(Number(s)));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d) return h ? `${d}d ${h}h` : `${d}d`;
+  if (h) return m ? `${h}h ${m}min` : `${h}h`;
+  if (m) return `${m}min`;
+  return `${s}s`;
 }
 
 /* Lista com teto de 5 itens + "ver mais N" (regra 9 da skill). */

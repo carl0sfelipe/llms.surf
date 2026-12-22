@@ -65,6 +65,8 @@ GUI (2026-08-13) — endpoints READ-ONLY, exceto /api/ring-score:
   /api/gui/incidents   -> incidents/ + saida do incident.sh audit
   /api/gui/registry    -> model-registry.json + core/usage-limits.json
   /api/gui/corte       -> payload do corte-review.py (revisão do corte público)
+  /api/gui/cockpit     -> one read-only aggregate: quotas, balances, no-meter plans, activity, GPU,
+                          objectives and wastes, with freshness/error per source (bin/lib_cockpit.py)
   /api/gui/fronts      -> one card per plan of objetivos.yml: running queue tasks (last live event),
                           latest answers and media, how many items wait for the owner (bin/lib_fronts.py)
   /api/gui/media       -> every media file of <queue>/respostas*/midia/ and ORACFIT_MEDIA_DIRS, with
@@ -294,6 +296,7 @@ acao_lib = _load_acao_lib()
 if str(BIN_DIR) not in sys.path:
     sys.path.insert(0, str(BIN_DIR))
 import lib_agy_actions  # noqa: E402
+import lib_cockpit  # noqa: E402
 import lib_delegations  # noqa: E402
 import lib_fronts  # noqa: E402
 import lib_media  # noqa: E402
@@ -1554,6 +1557,15 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         data["ok"] = True
         self._json_response(200, data)
 
+    def _handle_gui_cockpit(self) -> None:
+        """One aggregated read for the owner's cockpit; a reader bug must not blank the panel."""
+        try:
+            payload = lib_cockpit.snapshot(self.logs_dir, self.agy_queue)
+        except Exception as exc:  # noqa: BLE001 — a reader bug must not take the whole page down
+            self._json_response(500, {"ok": False, "error": f"cockpit failed: {exc}"})
+            return
+        self._json_response(200, payload)
+
     def _handle_gui_home(self) -> None:
         root = self.oracfit_root
         try:
@@ -2470,6 +2482,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/subscriptions":
             self._json_response(200, lib_pacing_sources.build(self.agy_queue))
+            return
+        if parsed.path == "/api/gui/cockpit":
+            self._handle_gui_cockpit()
             return
         if parsed.path == "/api/gui/keys":
             self._json_response(200, lib_secrets.status())

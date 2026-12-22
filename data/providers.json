@@ -5,6 +5,7 @@
       "label": "DeepSeek API",
       "env": "DEEPSEEK_API_KEY",
       "kind": "api_key",
+      "meter": "balance",
       "note": "Chave da plataforma da DeepSeek (platform.deepseek.com, em API keys), para usar a API direto deles. O DeepSeek Harness é outro item, em Por login.",
       "test_url": "https://api.deepseek.com/models",
       "quota": "Saldo pré-pago, sem janela de reset."
@@ -14,8 +15,9 @@
       "label": "GLM (Z.ai Coding Plan)",
       "env": "ZAI_API_KEY",
       "kind": "api_key",
+      "meter": "quota",
       "note": "Personal Coding Plan da Z.ai. Chave criada em z.ai, em API Keys. O teste faz uma chamada mínima ao endereço do Coding Plan. O opencode e o DeepSeek Harness usam esta mesma chave, com o GLM 5.4.",
-      "quota": "Nenhum comando mostra a cota do plano ainda.",
+      "quota": "Cota real: lida da API do Z.ai Coding Plan.",
       "test_cmd": [
         "sh",
         "-c",
@@ -53,6 +55,7 @@
       "id": "antigravity",
       "label": "Antigravity (agy)",
       "kind": "login",
+      "meter": "quota",
       "note": "Conta Google do agy no Beelink. A cota aparece no Cockpit.",
       "status_cmd": [
         "agy",
@@ -66,6 +69,7 @@
       "id": "codex",
       "label": "Codex (OpenAI)",
       "kind": "login",
+      "meter": "quota",
       "note": "Instalado no Beelink (codex-cli 0.149). A cota aparece no Cockpit depois do primeiro uso.",
       "status_cmd": [
         "codex",

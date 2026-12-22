@@ -2,8 +2,8 @@
 """lib_pacing_sources.py — where the cockpit's subscription telemetry comes from.
 
 1. The owner's JSON (contract in lib_pacing.py): ORACFIT_SUBSCRIPTIONS, else
-   ~/.config/llms-surf/subscriptions.json. Without it, data/subscriptions.example.json is shown and
-   labelled as an example; its times are shifted so the example always looks current.
+   ~/.config/llms-surf/subscriptions.json. Without it there is no reading at all: the cockpit must
+   show "no reading", never fake example accounts.
 2. Real Antigravity quota: each machine queue of the agy-ponte checkout writes _cota.json (percent
    left in the 5-hour and weekly windows, and when each resets). The burn rate is not in that file,
    so it is measured from the file's own git history: the change in percent used over the last hour
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 from datetime import datetime, timedelta, timezone
@@ -23,8 +24,6 @@ from pathlib import Path
 import lib_delegations as dl
 import lib_pacing as lp
 
-ROOT = Path(__file__).resolve().parent.parent
-EXAMPLE = ROOT / "data" / "subscriptions.example.json"
 OVERRIDABLE = ("label", "tier", "policy", "reserve_pct", "agent_cutoff_pct", "provider")
 # english-ok-begin: keys of the queue's _cota.json
 K_WEEKLY_LEFT, K_5H_LEFT, K_RESET_WEEKLY, K_RESET_5H, K_UPDATED = (
@@ -42,41 +41,13 @@ def owner_file() -> Path:
     return Path(env).expanduser() if env else Path.home() / ".config" / "llms-surf" / "subscriptions.json"
 
 
-def _shift_example(doc: dict, now: datetime) -> dict:
-    """Move every time in the example by the same amount, so updated_at is now."""
-    base = lp.parse_time(doc.get("updated_at"))
-    if base is None:
-        return doc
-    delta = now - base
-    doc = json.loads(json.dumps(doc))
-    doc["updated_at"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    for sub in doc.get("subscriptions") or []:
-        for w in sub.get("windows") or []:
-            t = lp.parse_time(w.get("reset_at"))
-            if t is not None:
-                w["reset_at"] = (t + delta).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return doc
-
-
 def read_file_source(now: datetime) -> dict:
     path = owner_file()
-    example = not path.is_file()
-    if example:
-        try:
-            doc = _shift_example(json.loads(EXAMPLE.read_text(encoding="utf-8")), now)
-        except (OSError, ValueError) as exc:
-            return {"name": "example", "path": str(EXAMPLE), "example": True, "subscriptions": [],
-                    "errors": [str(exc)], "stale": True, "stale_reason": str(exc)}
-        subs, errors = lp.validate(doc)
-        for s in subs:
-            s["source"] = "example"
-        return {"name": "example", "path": str(EXAMPLE), "example": True, "subscriptions": subs,
-                "errors": errors, "stale": False, "stale_reason": None, "owner_path": str(path)}
     src = _sources.setdefault(str(path), lp.TelemetrySource(path))
     out = src.read(now)
     for s in out["subscriptions"]:
         s.setdefault("source", "file")
-    return {"name": "file", "path": str(path), "example": False, **out}
+    return {"name": "file", "path": str(path), **out}
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -313,6 +284,98 @@ def codex_subscriptions(overrides: dict[str, dict], now: datetime) -> list[dict]
     return [sub]
 
 
+# ── GitHub Copilot ───────────────────────────────────────────────────────────
+# `gh api copilot_internal/user` reports the account's Copilot quota. The CLI is
+# run by argv (never a shell) with a short timeout; the token stays inside gh and
+# never enters this process. Only the premium bucket's used/remaining percentage
+# and the reset date are kept — never raw stdout, tokens, or headers.
+COPILOT_CACHE_S = 60
+_copilot_cache: dict[str, tuple[float, dict | None]] = {}
+_copilot_good: dict | None = None
+
+
+def _copilot_used(premium: dict) -> float | None:
+    """Used percent from the premium bucket; None when unlimited or unreadable."""
+    if not isinstance(premium, dict) or premium.get("unlimited"):
+        return None
+    used = premium.get("used_percent")
+    if isinstance(used, (int, float)) and not isinstance(used, bool):
+        return float(used)
+    remaining = premium.get("percent_remaining")
+    if isinstance(remaining, (int, float)) and not isinstance(remaining, bool):
+        return 100.0 - float(remaining)
+    entitlement = premium.get("entitlement")
+    left = premium.get("remaining")
+    if isinstance(entitlement, (int, float)) and not isinstance(entitlement, bool) \
+            and isinstance(left, (int, float)) and not isinstance(left, bool) and entitlement > 0:
+        return 100.0 * (float(entitlement) - float(left)) / float(entitlement)
+    return None
+
+
+def _copilot_reset(doc: dict, premium: dict) -> datetime | None:
+    reset = doc.get("quota_reset_date_utc") or doc.get("quota_reset_date")
+    if isinstance(reset, str):
+        t = lp.parse_time(reset)
+        if t is not None:
+            return t
+    at = premium.get("quota_reset_at") if isinstance(premium, dict) else None
+    if isinstance(at, (int, float)) and not isinstance(at, bool) and at > 0:
+        return datetime.fromtimestamp(at, timezone.utc)
+    return None
+
+
+def _copilot_read(now: datetime) -> dict | None:
+    """Fetch the Copilot quota once per cache window; None on error or absent login/field."""
+    hit = _copilot_cache.get("copilot")
+    if hit and time.monotonic() - hit[0] < COPILOT_CACHE_S:
+        return hit[1]
+    reading = None
+    try:
+        proc = subprocess.run(["gh", "api", "copilot_internal/user"],
+                              capture_output=True, text=True, timeout=10,
+                              encoding="utf-8", errors="replace")
+    except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
+        proc = None
+    if proc is not None and proc.returncode == 0:
+        try:
+            doc = json.loads(proc.stdout)
+        except ValueError:
+            doc = None
+        if isinstance(doc, dict):
+            snapshots = doc.get("quota_snapshots")
+            premium = snapshots.get("premium_interactions") if isinstance(snapshots, dict) else None
+            premium = premium if isinstance(premium, dict) else doc  # older flat shape
+            used = _copilot_used(premium)
+            reset_at = _copilot_reset(doc, premium)
+            if used is not None and reset_at is not None:
+                reading = {"used": min(max(used, 0.0), 100.0), "reset_at": reset_at,
+                           "checked_at": now.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    _copilot_cache["copilot"] = (time.monotonic(), reading)
+    return reading
+
+
+def copilot_subscriptions(now: datetime) -> list[dict]:
+    """The Copilot quota as one monthly window; keeps the last good reading as stale."""
+    global _copilot_good
+    reading = _copilot_read(now)
+    if reading is None:
+        if _copilot_good is None:
+            return []
+        reading = _copilot_good
+        stale, stale_reason = True, "não consegui ler a cota do Copilot agora"  # english-ok: UI text
+    else:
+        _copilot_good = reading
+        stale, stale_reason = False, None
+    window = {"window_id": "monthly", "label": "Mensal", "limit": 100,  # english-ok: UI label
+              "used": round(reading["used"], 2),
+              "reset_at": reading["reset_at"].strftime("%Y-%m-%dT%H:%M:%SZ")}
+    return [{"id": "copilot", "label": "GitHub Copilot", "provider": "github",
+             "tier": "TIER_2_WORK", "policy": "PACE_TO_RESET", "unit": "pct",
+             "reserve_pct": 0.05, "agent_cutoff_pct": 0.95, "windows": [window],
+             "source": "gh-copilot", "updated_at": reading["checked_at"],
+             "stale": stale, "stale_reason": stale_reason}]
+
+
 # ── prepaid balances (no reset window, so no pace gauge) ────────────────────
 # DeepSeek's API reports the account balance at /user/balance. The key comes from the panel's
 # secrets file and is sent only to DeepSeek's own HTTPS address; only the amounts are kept.
@@ -490,7 +553,12 @@ def glm_subscriptions(now: datetime) -> list[dict]:
 
 
 def unmetered_providers(sub_ids: list[str], skip: tuple[str, ...] = ()) -> list[dict]:
-    """Providers from data/providers.json with no subscription in the cockpit yet."""
+    """Plans with no meter at all (OpenCode Go, Cursor, custom plans) — never a zero quota.
+
+    A provider whose `meter` key is "quota" or "balance" has a reading of its own in the cockpit;
+    when that reading is missing the cockpit reports "no reading" for that source, so it must not
+    show up here as "no meter". Plans without a `meter` key genuinely have no meter.
+    """
     try:
         import lib_secrets
         provs = lib_secrets.providers()
@@ -499,13 +567,155 @@ def unmetered_providers(sub_ids: list[str], skip: tuple[str, ...] = ()) -> list[
     out = []
     for p in provs:
         pid = str(p.get("id", ""))
-        if pid in skip or any(sid == pid or sid.startswith(pid + "-") for sid in sub_ids):
+        if p.get("meter") or pid in skip \
+                or any(sid == pid or sid.startswith(pid + "-") for sid in sub_ids):
             continue
         quota = p.get("quota", "")
         if not quota and (p.get("limit") or p.get("renews")):
             quota = " · ".join(x for x in (p.get("limit"), ("renova " + p["renews"]) if p.get("renews") else "") if x)  # english-ok: UI text
         out.append({"id": pid, "label": p.get("label", pid), "quota": quota})
     return out
+
+
+# ── RTX 3090 (noel-gpu) ────────────────────────────────────────────────────
+# The remote GPU is probed over SSH: `ssh -F ~/.ssh/config.d/noel-gpu noel-gpu
+# nvidia-smi`, run by argv (never a shell) with a short timeout. Only the
+# derived state is kept — gpu model, utilization, memory and a process count —
+# never the raw nvidia-smi text. A stopped GPU (confirmed idle) is a real
+# state; an SSH failure or timeout is "no reading", never "stopped".
+GPU_SSH_CONFIG = "~/.ssh/config.d/noel-gpu"
+GPU_SSH_HOST = "noel-gpu"
+GPU_SSH_CMD = "nvidia-smi"
+GPU_SSH_TIMEOUT_S = 10
+GPU_CACHE_S = 15
+GPU_STALE_AFTER_S = 15 * 60
+_gpu_cache: dict[str, tuple[float, dict | None, str | None]] = {}
+_gpu_good: dict | None = None
+
+_PROC_ROW = re.compile(r"^\|\s*\d+\s+(?:N/A|\d+)\s+(?:N/A|\d+)\s+\d+\s+[CG]\s+")
+
+
+def gpu_ssh_argv() -> list[str]:
+    """The SSH invocation as an argv list: `-F` config, host, then nvidia-smi."""
+    return ["ssh", "-F", os.path.expanduser(GPU_SSH_CONFIG), GPU_SSH_HOST, GPU_SSH_CMD]
+
+
+def _gpu_probe() -> tuple[str | None, str | None]:
+    """Run nvidia-smi over SSH by argv with a timeout; (stdout, error). Raw stderr is never kept."""
+    try:
+        proc = subprocess.run(gpu_ssh_argv(), capture_output=True, text=True,
+                              timeout=GPU_SSH_TIMEOUT_S, encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return None, "ssh not found"
+    except subprocess.TimeoutExpired:
+        return None, "ssh timed out"
+    except OSError as exc:
+        return None, f"ssh failed ({type(exc).__name__})"
+    if proc.returncode != 0:
+        return None, f"ssh exited {proc.returncode}"
+    return proc.stdout, None
+
+
+def _parse_processes(stdout: str) -> int | None:
+    """Count processes in nvidia-smi's table; None when no table was reported."""
+    if "Processes:" not in stdout:
+        return None
+    if re.search(r"No running processes", stdout):
+        return 0
+    return sum(1 for line in stdout.splitlines() if _PROC_ROW.match(line))
+
+
+def _parse_gpu(stdout: str) -> dict | None:
+    """Derived GPU state from nvidia-smi's default text; None when it cannot be read."""
+    if not isinstance(stdout, str) or "NVIDIA-SMI" not in stdout:
+        return None
+    gpu = None
+    for line in stdout.splitlines():
+        m = re.match(r"\|\s*\d+\s+(.+?)\s+(?:Off|On)\s*\|", line)
+        if m and "NVIDIA" in m.group(1):
+            gpu = m.group(1).strip()
+            break
+    if gpu is None:
+        return None
+    utilization = memory_used = memory_total = None
+    for line in stdout.splitlines():
+        mm = re.search(r"(\d+)\s*MiB\s*/\s*(\d+)\s*MiB", line)
+        if not mm:
+            continue
+        memory_used, memory_total = int(mm.group(1)), int(mm.group(2))
+        cells = [c.strip() for c in line.split("|")]
+        if len(cells) >= 4:
+            um = re.search(r"(\d+(?:\.\d+)?)\s*%", cells[3])
+            if um:
+                utilization = float(um.group(1))
+        break
+    processes = _parse_processes(stdout)
+    if (utilization is not None and utilization > 0) or (processes is not None and processes > 0):
+        busy = True
+    elif utilization == 0 or processes == 0:
+        busy = False
+    else:
+        busy = None
+    return {"gpu": gpu, "utilization_pct": utilization, "memory_used_mib": memory_used,
+            "memory_total_mib": memory_total, "processes": processes, "busy": busy}
+
+
+def _gpu_fetch(now: datetime) -> tuple[dict | None, str | None]:
+    """One probe (cached briefly) -> (reading, error); never returns raw output."""
+    hit = _gpu_cache.get("rtx3090")
+    if hit and time.monotonic() - hit[0] < GPU_CACHE_S:
+        return hit[1], hit[2]
+    stdout, error = _gpu_probe()
+    if stdout is None:
+        _gpu_cache["rtx3090"] = (time.monotonic(), None, error)
+        return None, error
+    reading = _parse_gpu(stdout)
+    if reading is None:
+        error = "nvidia-smi output not parseable"
+        _gpu_cache["rtx3090"] = (time.monotonic(), None, error)
+        return None, error
+    reading["checked_at"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    _gpu_cache["rtx3090"] = (time.monotonic(), reading, None)
+    return reading, None
+
+
+def gpu_reading(now: datetime | None = None) -> dict:
+    """The RTX 3090's derived state: busy/stopped, utilization, processes and freshness.
+
+    A confirmed-idle observation (busy False) is a real state, never confused with a failed
+    probe; an SSH failure or timeout returns ok False with an error and no busy value.
+    """
+    global _gpu_good
+    now = now or datetime.now(timezone.utc)
+    fresh, error = _gpu_fetch(now)
+    if fresh is not None:
+        _gpu_good = fresh
+    base = _gpu_good
+    stale = fresh is None
+    stale_reason = error if fresh is None else None
+    if not stale and base is not None:
+        checked = lp.parse_time(base.get("checked_at"))
+        if checked is None or (now - checked).total_seconds() > GPU_STALE_AFTER_S:
+            stale, stale_reason = True, "GPU reading is old"
+
+    def pick(key: str):
+        return base.get(key) if base else None
+
+    return {
+        "id": "rtx3090", "label": "RTX 3090 (noel-gpu)",
+        "ok": base is not None,
+        "available": base is not None,
+        "gpu": pick("gpu"),
+        "utilization_pct": pick("utilization_pct"),
+        "memory_used_mib": pick("memory_used_mib"),
+        "memory_total_mib": pick("memory_total_mib"),
+        "processes": pick("processes"),
+        "busy": pick("busy"),
+        "checked_at": pick("checked_at"),
+        "stale": stale,
+        "stale_reason": stale_reason,
+        "error": error,
+    }
 
 
 def build(repo: Path | None, now: datetime | None = None,
@@ -515,7 +725,8 @@ def build(repo: Path | None, now: datetime | None = None,
     file_subs = file_src["subscriptions"]
     overrides = {s["id"]: s for s in file_subs
                  if str(s.get("id", "")).startswith("antigravity-") or s.get("id") == "codex"}
-    real = agy_subscriptions(repo, overrides, now) + codex_subscriptions(overrides, now) + glm_subscriptions(now)
+    real = agy_subscriptions(repo, overrides, now) + codex_subscriptions(overrides, now) \
+        + glm_subscriptions(now) + copilot_subscriptions(now)
     real_ids = {s["id"] for s in real}
     subs = real + [s for s in file_subs if s["id"] not in real_ids]
     evaluated = lp.evaluate(subs, now)
@@ -539,18 +750,20 @@ def build(repo: Path | None, now: datetime | None = None,
             ev["stale"] = age is None or age > CODEX_STALE_AFTER_S
             ev["stale_reason"] = None if not ev["stale"] else (
                 f"última leitura do Codex há {int((age or 0) // 3600)} h (só muda quando o Codex roda)")  # english-ok: UI text
+        elif raw.get("source") == "gh-copilot":
+            ev["updated_at"] = raw.get("updated_at")
+            ev["stale"] = bool(raw.get("stale"))
+            ev["stale_reason"] = raw.get("stale_reason")
         else:
             ev["stale"] = bool(file_src.get("stale"))
             ev["stale_reason"] = file_src.get("stale_reason")
-            ev["updated_at"] = file_src.get("updated_at") if not file_src.get("example") else None
-        ev["example"] = raw.get("source") == "example"
+            ev["updated_at"] = file_src.get("updated_at")
     return {
         "ok": True, "now": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "subscriptions": evaluated,
         "balances": bal,
         "unmetered": unmetered_providers([s["id"] for s in subs], tuple(b["id"] for b in bal if b.get("ok"))),
-        "sources": [{k: file_src.get(k) for k in ("name", "path", "example", "stale", "stale_reason",
-                                                    "errors", "owner_path")}] +
+        "sources": [{k: file_src.get(k) for k in ("name", "path", "stale", "stale_reason", "errors")}] +
                    [{"name": s["source"], "subscription": s["id"]} for s in real],
         "zones": {"blue_max": lp.ZONE_BLUE_MAX, "green_max": lp.ZONE_GREEN_MAX,
                   "yellow_max": lp.ZONE_YELLOW_MAX},
