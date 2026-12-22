@@ -10,169 +10,181 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="gui.css" />
   <style>
-  /* Only what the to-do list needs on top of gui.css — tokens only, no new colors. */
-  .dl-mark { font-family: var(--font-mono); font-size: 14px; font-weight: 700; width: 20px;
-             text-align: center; flex: none; line-height: 1.4; }
-  .dl-mark.done { color: var(--data-success); }
-  .dl-mark.running { color: var(--data-alert-warning); }
-  .dl-mark.queued { color: var(--fg-tertiary); }
-  .dl-mark.failed { color: var(--data-alert-critical); }
-  .row.dl-done .dl-title-text { color: var(--fg-secondary); }
-  .row.dl-running { border-color: var(--border-default); background: var(--bg-surface-hover); }
-  .dl-steps, .dl-think, .dl-summary {
-    font-size: 12px;
-    margin: 6px 0 0 28px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    word-break: break-word;
-    max-width: 100%;
+  /* Local styles for the delegation cards — tokens from gui.css only, no new colors. */
+  main a { color: var(--data-secondary); }
+  .dl-search {
+    width: 100%; box-sizing: border-box; font: inherit; font-size: 16px;
+    color: var(--fg-primary); background: var(--bg-default);
+    border: 1px solid var(--border-default); border-radius: var(--radius);
+    padding: 10px 12px; min-height: 44px; margin-bottom: 10px;
   }
-  .dl-steps { font-family: var(--font-mono); color: var(--fg-secondary); }
-  .dl-think { color: var(--fg-tertiary); font-style: italic; }
-  .dl-summary { font-size: 13px; }
-  .dl-filter { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-  .dl-filter button {
-    font: inherit;
-    font-size: 12px;
-    min-height: 40px;
-    padding: 4px 10px;
-    border-radius: 6px;
-    cursor: pointer;
-    border: 1px solid var(--border-default);
-    background: transparent;
-    color: var(--fg-secondary);
-    white-space: nowrap;
+  .dl-search:focus { outline: none; border-color: var(--data-secondary); }
+  .dl-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .dl-chips button {
+    font: inherit; font-size: 13px; min-height: 44px; padding: 8px 12px;
+    border-radius: var(--radius); cursor: pointer;
+    border: 1px solid var(--border-default); background: transparent;
+    color: var(--fg-secondary); white-space: nowrap;
   }
-  .dl-filter button.active { background: var(--bg-surface-hover); color: var(--fg-primary); border-color: var(--data-secondary); }
-  .dl-row-details {
-    flex-basis: 100%;
-    min-width: 0;
-    max-width: 100%;
-    padding-left: 28px;
+  .dl-chips button.active { background: var(--bg-surface-hover); color: var(--fg-primary); border-color: var(--data-secondary); }
+  .dl-card {
+    display: block; padding: 10px 12px; margin-bottom: 8px;
+    border: 1px solid var(--border-default); border-radius: var(--radius);
+    background: var(--bg-surface); color: var(--fg-primary); text-decoration: none;
+    min-height: 44px; overflow-wrap: anywhere; word-break: break-word;
+    max-width: 100%; box-sizing: border-box;
+  }
+  .dl-card:active { background: var(--bg-surface-hover); }
+  .dl-card.dl-running { border-color: var(--data-alert-warning); }
+  .dl-card.dl-failed { border-color: var(--data-alert-critical); }
+  .dl-card-top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+  .dl-state { font-weight: 600; }
+  .dl-state.running { color: var(--data-alert-warning); }
+  .dl-state.queued { color: var(--fg-secondary); }
+  .dl-state.failed { color: var(--data-alert-critical); }
+  .dl-state.done { color: var(--data-success); }
+  .dl-when { color: var(--fg-secondary); }
+  .dl-name { display: block; font-size: 15px; font-weight: 600; color: var(--fg-primary); margin: 2px 0; }
+  .dl-who { display: block; font-size: 13px; color: var(--fg-secondary); }
+  .dl-more, .dl-retry {
+    font: inherit; font-size: 14px; min-height: 44px; padding: 8px 14px;
+    border-radius: var(--radius); cursor: pointer; width: 100%;
+    border: 1px solid var(--border-default); background: transparent; color: var(--data-secondary);
+  }
+  .dl-retry { border-color: var(--data-secondary); margin-top: 8px; }
+  .dl-page-details > summary, .dl-keep > summary {
+    min-height: 44px; display: flex; align-items: center; cursor: pointer;
+    font-size: 13px; color: var(--data-secondary);
+  }
+  .dl-path, .dl-tech {
+    font-family: var(--font-mono); font-size: 13px; color: var(--fg-secondary);
+    overflow-wrap: anywhere; word-break: break-word; white-space: pre-wrap; max-width: 100%;
   }
   .dl-source-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 8px;
-    padding: 6px 4px;
-    border-bottom: 1px solid var(--border-subtle);
-    min-width: 0;
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px;
+    padding: 8px 4px; border-bottom: 1px solid var(--border-subtle);
+    min-width: 0; font-size: 13px;
   }
   .dl-source-row:last-child { border-bottom: none; }
-  .dl-source-name {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--fg-primary);
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .dl-source-short {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--fg-secondary);
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  @media (max-width: 768px) {
-    .dl-steps, .dl-think, .dl-summary, .dl-row-details { margin-left: 0; padding-left: 0; }
-    .dl-filter button { min-height: 36px; padding: 4px 9px; }
-  }
+  .dl-source-name { font-size: 13px; color: var(--fg-primary); min-width: 0; overflow-wrap: anywhere; }
+  .dl-source-extra { font-size: 13px; color: var(--fg-secondary); min-width: 0; overflow-wrap: anywhere; }
   </style>
 </head>
 <body class="gui" data-page="delegations">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
     <h2 class="page-title">Delegações</h2>
-    <p class="page-plain">Cada trabalho entregue a um agente, em formato de lista: o que está rodando
-      agora, o que aguarda na fila e o que já terminou. Toque em uma linha para ver os passos e o
-      raciocínio. Atualiza a cada 3 segundos.</p>
+    <p class="page-plain">Trabalhos entregues a robôs. Começa pelo que está rodando agora; o resto fica nos filtros.</p>
+    <details class="dl-page-details" data-keep="about">
+      <summary>Sobre esta tela</summary>
+      <p class="page-plain">Toque em um cartão para abrir a tarefa com pedido, passos e resposta.
+        A lista mostra 15 por vez. Atualiza sozinha a cada 3 segundos, sem fechar nada nem apagar a busca.</p>
+    </details>
 
-    <div class="mc-counts-line" id="tiles" style="margin-bottom:10px;"></div>
-
+    <input id="search" class="dl-search" type="search" placeholder="Buscar pelo nome…" aria-label="Buscar tarefa pelo nome" />
+    <div class="dl-chips" id="chips"></div>
     <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Tarefas</h3></div>
-      <div class="dl-filter" id="filter"></div>
       <div id="items"><div class="empty-note">Carregando…</div></div>
     </section>
 
     <section class="panel">
       <div class="panel-header"><h3 class="panel-title">Fontes</h3></div>
-      <div id="sources"></div>
+      <div id="sources"><div class="empty-note">Carregando…</div></div>
     </section>
   </main>
   <script src="gui.js"></script>
   <script>
   "use strict";
-  const MARK = { done: "✓", running: "✱", queued: "○", failed: "✗" };
   const LABEL = { running: "rodando", queued: "na fila", failed: "falhou", done: "concluída" };
-  const FILTER_LABEL = { all: "todas", running: "rodando", queued: "na fila", failed: "falhou", done: "concluídas" };
-  let filter = "all";
-  const open = new Set();
+  const CHIP_LABEL = { now: "agora", running: "rodando", queued: "na fila", failed: "falhou", done: "concluídas" };
+  const EMPTY_TEXT = {
+    now: "Nada rodando nem na fila agora. Toque em concluídas acima para ver o histórico.",
+    running: "Nada rodando agora.",
+    queued: "A fila está vazia.",
+    failed: "Nenhuma falha registrada.",
+    done: "Nada concluído ainda.",
+  };
+  const PAGE = 15;
+  let filter = "now";
+  let search = "";
+  let shown = PAGE;
+  let lastSig = null;
+  let lastData = null;
 
-  function formatStepText(raw) {
-    let text = String(raw || "");
-    text = text.replace(/^queued on ([^ (]+)(?: \(folder ([^)]+)\))?/, (_, m, f) =>
-      `na fila em ${m}${f ? ` (pasta: ${shortPath(f)})` : ""}`);
-    text = text.replace(/^started on ([^ ]+)$/, (_, m) => `iniciada em ${m}`);
-    text = text.replace(/^answered in ([\d.]+)s$/, (_, s) => `respondida em ${s}s`);
-    text = text.replace(/^answered$/, "respondida");
-    text = text.replace(/^failed \(error file written by the queue\)$/, "falhou (erro registrado pela fila)");
-    text = text.replace(/^state: (running|queued|done|failed)$/, (_, st) => `estado: ${LABEL[st] || st}`);
-    return text;
+  const itemsEl = document.getElementById("items");
+  const chipsEl = document.getElementById("chips");
+  const sourcesEl = document.getElementById("sources");
+  const searchEl = document.getElementById("search");
+
+  // Keep the open/closed state of <details data-keep> across auto-refresh renders.
+  function snapshotOpen(root) {
+    const m = {};
+    root.querySelectorAll("details[data-keep]").forEach((d) => { m[d.dataset.keep] = d.open; });
+    return m;
+  }
+  function restoreOpen(root, m) {
+    root.querySelectorAll("details[data-keep]").forEach((d) => {
+      if (Object.prototype.hasOwnProperty.call(m, d.dataset.keep)) d.open = m[d.dataset.keep];
+    });
   }
 
-  function stepLines(list) {
-    return list.map((s) => `${fmtTs(s.ts)}  ${formatStepText(s.text)}`).join("\n");
+  function executorOf(it) {
+    return it.executor || it.agent || (it.machine ? "agy · " + it.machine : (it.source || "mcp"));
   }
 
-  function itemRow(it) {
-    const sourceLabel = it.machine ? `agy · ${it.machine}` : (it.source || "mcp");
-    const sourceBadge = `<span class="badge-neutral">${esc(sourceLabel)}</span>`;
-    const stateLabel = LABEL[it.state] || it.state;
-    const isOpen = open.has(it.id) ? " open" : "";
-    const stepsCount = (it.steps || []).length;
-    const thinkCount = (it.thinking || []).length;
-    const think = thinkCount
-      ? `<div class="dl-think">${esc(stepLines(it.thinking.slice(-12)))}</div>` : "";
-    const summary = it.summary ? `<div class="dl-summary">${esc(it.summary)}</div>` : "";
-    const folderLine = it.folder
-      ? `<div class="dl-source-path">pasta completa: ${esc(it.folder)}</div>` : "";
-    const metaChips = [
-      it.agent ? `<span class="dl-chip">${esc(it.agent)}</span>` : "",
-      it.model ? `<span class="dl-chip">${esc(it.model)}</span>` : "",
-      it.folder ? `<span class="dl-chip">pasta: ${esc(shortPath(it.folder))}</span>` : "",
-      it.updated_at ? `<span class="dl-date">${esc(fmtTs(it.updated_at))}</span>` : "",
-    ].filter(Boolean).join(`<span aria-hidden="true">·</span>`);
-    const summaryLabel = pluralPt(stepsCount, "passo", "passos") +
-      (thinkCount ? ` · ${pluralPt(thinkCount, "raciocínio", "raciocínios")}` : "");
+  function ordered(items) {
+    const rank = { running: 0, queued: 1, failed: 2, done: 3 };
+    return items.slice().sort((a, b) =>
+      ((rank[a.state] ?? 9) - (rank[b.state] ?? 9)) ||
+      String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
+  }
 
+  function visibleItems(data) {
+    let list = data.items || [];
+    if (filter === "now") list = list.filter((it) => it.state !== "done");
+    else list = list.filter((it) => it.state === filter);
+    if (search) list = list.filter((it) => String(it.title || "").toLowerCase().includes(search));
+    return ordered(list);
+  }
+
+  function card(it) {
+    const who = executorOf(it);
+    const when = it.updated_at ? fmtAgo(it.updated_at) : "";
     return `
-      <div class="row dl-${esc(it.state)}" style="flex-wrap:wrap;gap:6px 8px;">
-        <div class="dl-title-line">
-          <span class="dl-mark ${esc(it.state)}" title="${esc(stateLabel)}">${MARK[it.state] || "?"}</span>
-          ${sourceBadge}
-          <a class="dl-title-text" href="task.html?id=${encodeURIComponent(it.id)}">${esc(it.title)}</a>
-        </div>
-        <div class="dl-meta-wrap">${metaChips}</div>
-        <details class="ver-mais dl-row-details" data-id="${esc(it.id)}"${isOpen}>
-          <summary>${esc(summaryLabel)}</summary>
-          ${folderLine}
-          <div class="dl-steps">${esc(stepLines(it.steps || []))}</div>
-          ${think}
-          ${summary}
-          ${it.live_tail && it.live_tail.length ? `<div class="dl-think">${esc(it.live_tail.map((e) => e.text).join("\n"))}</div>` : ""}
-          <a href="task.html?id=${encodeURIComponent(it.id)}">Abrir tarefa: ao vivo e ações →</a>
-        </details>
-      </div>`;
+      <a class="dl-card dl-${esc(it.state)}" href="task.html?id=${encodeURIComponent(it.id)}">
+        <span class="dl-card-top">
+          <span class="dl-state ${esc(it.state)}">${esc(LABEL[it.state] || it.state)}</span>
+          ${when ? `<span class="dl-when">${esc(when)}</span>` : ""}
+        </span>
+        <span class="dl-name">${esc(it.title || it.id)}</span>
+        ${who ? `<span class="dl-who">por ${esc(who)}</span>` : ""}
+      </a>`;
   }
 
-  function renderFilter(counts) {
-    const keys = ["all", "running", "queued", "failed", "done"];
-    document.getElementById("filter").innerHTML = keys.map((k) => {
-      const n = k === "all" ? Object.values(counts).reduce((a, b) => a + b, 0) : counts[k] || 0;
-      return `<button type="button" data-f="${k}" class="${k === filter ? "active" : ""}">${FILTER_LABEL[k]} (${n})</button>`;
-    }).join("");
+  function renderChips(counts) {
+    const keys = ["now", "running", "queued", "failed", "done"];
+    const n = (k) => k === "now"
+      ? (counts.running || 0) + (counts.queued || 0) + (counts.failed || 0)
+      : counts[k] || 0;
+    chipsEl.innerHTML = keys.map((k) =>
+      `<button type="button" data-f="${k}" class="${k === filter ? "active" : ""}">${CHIP_LABEL[k]} (${n(k)})</button>`
+    ).join("");
+  }
+
+  function renderList(keepView) {
+    const list = visibleItems(lastData);
+    const y = keepView ? window.scrollY : 0;
+    const openMap = keepView ? snapshotOpen(document.querySelector("main")) : {};
+    const slice = list.slice(0, shown);
+    let html = slice.map(card).join("");
+    if (list.length > shown) {
+      html += `<button type="button" class="dl-more" id="more-btn">ver mais ${Math.min(PAGE, list.length - shown)}</button>`;
+    } else if (!list.length) {
+      html = `<div class="empty-note">${esc(search ? "Nenhuma tarefa com esse nome." : (EMPTY_TEXT[filter] || "Nada por aqui ainda."))}</div>`;
+    }
+    itemsEl.innerHTML = html;
+    restoreOpen(document.querySelector("main"), openMap);
+    if (keepView) window.scrollTo(0, y);
   }
 
   function quotaText(q) {
@@ -185,88 +197,103 @@
       q.reason || "");
   }
 
-  function renderSourceRow(s, isAbsent) {
+  function sourceRow(s, isAbsent, idx) {
     const badge = isAbsent
       ? `<span class="badge-neutral">sem dados</span>`
       : `<span class="badge-nominal">ativa</span>`;
-    const shortLoc = s.path ? shortPath(s.path) : "";
-    const explanation = isAbsent ? "sem dados desta fonte ainda" : quotaText(s.quota);
-    const hasDetails = Boolean(s.path || s.hint || (!isAbsent && s.quota));
+    const extra = isAbsent ? "sem dados desta fonte ainda" : quotaText(s.quota);
     const detailLines = [];
-    if (s.path) detailLines.push(`<div class="dl-source-path">${esc(s.path)}</div>`);
-    if (s.hint) detailLines.push(`<div class="dl-source-short" style="margin-top:4px;">${esc(s.hint)}</div>`);
-    const detailsHtml = hasDetails
-      ? `<details class="dl-source-details"><summary>Ver caminho completo</summary>${detailLines.join("")}</details>`
+    if (s.path) detailLines.push(`<div class="dl-path">${esc(s.path)}</div>`);
+    if (s.hint) detailLines.push(`<div class="dl-source-extra">${esc(s.hint)}</div>`);
+    const detailsHtml = detailLines.length
+      ? `<details class="dl-keep" data-keep="src-${idx}"><summary>Ver caminho completo</summary>${detailLines.join("")}</details>`
       : "";
     return `
       <div class="dl-source-row">
         ${badge}
         <span class="dl-source-name">${esc(s.name)}</span>
-        ${shortLoc ? `<span class="dl-source-short">· ${esc(shortLoc)}</span>` : ""}
-        ${explanation ? `<span class="dl-source-short">${esc(explanation)}</span>` : ""}
+        ${extra ? `<span class="dl-source-extra">${esc(extra)}</span>` : ""}
         ${detailsHtml}
       </div>`;
   }
 
-  async function load() {
+  function renderSources(keepView) {
+    const sources = lastData.sources || [];
+    const present = sources.filter((s) => s.present);
+    const absent = sources.filter((s) => !s.present);
+    const y = keepView ? window.scrollY : 0;
+    const openMap = keepView ? snapshotOpen(sourcesEl) : {};
+    let html = present.length
+      ? present.map((s, i) => sourceRow(s, false, i)).join("")
+      : '<div class="empty-note">Nenhuma fonte ativa ainda.</div>';
+    if (absent.length) {
+      const label = absent.length === 1
+        ? "1 fonte ainda sem dados"
+        : `${absent.length} fontes ainda sem dados`;
+      html += `
+        <details class="dl-keep" data-keep="absent">
+          <summary>${esc(label)}</summary>
+          ${absent.map((s, i) => sourceRow(s, true, `a${i}`)).join("")}
+        </details>`;
+    }
+    sourcesEl.innerHTML = html;
+    restoreOpen(sourcesEl, openMap);
+    if (keepView) window.scrollTo(0, y);
+  }
+
+  function renderError(err) {
+    itemsEl.innerHTML = `
+      <div class="empty-note">Não deu para carregar as delegações agora.</div>
+      <button type="button" class="dl-retry" id="retry-btn">Tentar de novo</button>
+      <details class="dl-page-details"><summary>Detalhe técnico</summary>
+        <div class="dl-tech">${esc(err.message || err)}</div></details>`;
+    sourcesEl.innerHTML = "";
+  }
+
+  async function load(keepView) {
     let data;
     try {
       data = await getJSON("/api/gui/delegations");
     } catch (err) {
-      showError(document.getElementById("items"), err);
+      lastSig = null;
+      lastData = null;
+      renderError(err);
       return;
     }
-    const c = data.counts || {};
-    const quotaPills = (data.sources || []).filter((s) => s.quota && s.quota.left_pct != null).map((s) => {
-      const cls = s.quota.left_pct < 25 ? "crit" : (s.quota.left_pct < 50 ? "warn" : "ok");
-      return `<span class="mc-pill ${cls}">cota ${esc(s.machine)} <strong>${esc(s.quota.left_pct)}%</strong></span>`;
-    });
-    const countPills = [
-      `<span class="mc-pill running"><strong>${c.running || 0}</strong> rodando</span>`,
-      `<span class="mc-pill queued"><strong>${c.queued || 0}</strong> na fila</span>`,
-      `<span class="mc-pill ${c.failed ? "failed" : ""}"><strong>${c.failed || 0}</strong> ${c.failed === 1 ? "falha" : "falhas"}</span>`,
-      `<span class="mc-pill done"><strong>${c.done || 0}</strong> ${c.done === 1 ? "concluída" : "concluídas"}</span>`,
-    ];
-    document.getElementById("tiles").innerHTML = countPills.concat(quotaPills).join("");
-
-    renderFilter(c);
-    const items = (data.items || []).filter((it) => filter === "all" || it.state === filter);
-    document.getElementById("items").innerHTML = items.length
-      ? items.map(itemRow).join("")
-      : '<div class="empty-note">Nada por aqui ainda.</div>';
-
-    const sources = data.sources || [];
-    const presentSources = sources.filter((s) => s.present);
-    const absentSources = sources.filter((s) => !s.present);
-    let srcHtml = presentSources.length
-      ? presentSources.map((s) => renderSourceRow(s, false)).join("")
-      : '<div class="empty-note">Nenhuma fonte ativa ainda.</div>';
-    if (absentSources.length) {
-      const label = absentSources.length === 1
-        ? "1 fonte ainda sem dados"
-        : `${absentSources.length} fontes ainda sem dados`;
-      srcHtml += `
-        <details class="dl-absent-group ver-mais" id="absent-sources">
-          <summary>${esc(label)} <span class="dl-absent-note">(sem dados desta fonte ainda)</span></summary>
-          ${absentSources.map((s) => renderSourceRow(s, true)).join("")}
-        </details>`;
-    }
-    document.getElementById("sources").innerHTML = srcHtml;
+    lastData = data;
+    const counts = data.counts || {};
+    const list = visibleItems(data);
+    const sig = JSON.stringify([
+      counts,
+      list.map((it) => [it.id, it.state, it.updated_at, it.title, executorOf(it)]),
+      data.sources,
+    ]);
+    if (keepView && sig === lastSig) return;
+    lastSig = sig;
+    renderChips(counts);
+    renderList(keepView);
+    renderSources(keepView);
   }
 
   document.addEventListener("click", (ev) => {
-    const b = ev.target.closest("button[data-f]");
-    if (b) { filter = b.dataset.f; load(); }
-  });
-  document.addEventListener("toggle", (ev) => {
-    const d = ev.target;
-    if (d.matches && d.matches("details[data-id]")) {
-      if (d.open) open.add(d.dataset.id); else open.delete(d.dataset.id);
+    const chip = ev.target.closest("button[data-f]");
+    if (chip) {
+      filter = chip.dataset.f;
+      shown = PAGE;
+      if (lastData) { renderChips(lastData.counts || {}); renderList(false); }
+      return;
     }
-  }, true);
+    if (ev.target.closest("#more-btn")) { shown += PAGE; if (lastData) renderList(false); return; }
+    if (ev.target.closest("#retry-btn")) load(false);
+  });
+  searchEl.addEventListener("input", () => {
+    search = searchEl.value.trim().toLowerCase();
+    shown = PAGE;
+    if (lastData) renderList(false);
+  });
 
-  load();
-  setInterval(load, 3000);
+  load(false);
+  setInterval(() => load(true), 3000);
   </script>
 </body>
 </html>

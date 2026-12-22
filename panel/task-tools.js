@@ -34,18 +34,18 @@ window.TaskTools = (() => {
                  border: 1px solid var(--border-default); border-radius: 8px; padding: 8px; }
       .tt-ev { display: flex; gap: 8px; align-items: baseline; font-size: 13px; line-height: 1.4;
                word-break: break-word; }
-      .tt-ev .tt-ts { font-family: var(--font-mono); font-size: 10px; color: var(--fg-tertiary);
+      .tt-ev .tt-ts { font-family: var(--font-mono); font-size: 13px; color: var(--fg-secondary);
                       flex: none; min-width: 42px; }
       .tt-ev .tt-ic { flex: none; width: 18px; text-align: center; }
       .tt-ev.thinking { background: var(--bg-surface-hover); border-left: 3px solid var(--data-alert-warning);
                         padding: 6px 8px; border-radius: 4px; font-style: italic; color: var(--fg-primary); }
-      .tt-ev.tool, .tt-ev.command, .tt-ev.file { font-family: var(--font-mono); font-size: 12px;
+      .tt-ev.tool, .tt-ev.command, .tt-ev.file { font-family: var(--font-mono); font-size: 13px;
                         color: var(--fg-secondary); white-space: pre-wrap; }
       .tt-ev.error { color: var(--data-alert-critical); }
-      .tt-ev.result { font-family: var(--font-mono); font-size: 11px; color: var(--fg-tertiary);
-                      white-space: pre-wrap; max-height: 5.5em; overflow: hidden; padding-left: 26px; }
-      .tt-ev.plan { white-space: pre-wrap; font-size: 12px; color: var(--fg-secondary); }
-      .tt-ev.start, .tt-ev.end { font-size: 12px; color: var(--fg-tertiary); }
+      .tt-ev.result { font-family: var(--font-mono); font-size: 13px; color: var(--fg-secondary);
+                      white-space: pre-wrap; max-height: 7em; overflow: hidden; padding-left: 26px; }
+      .tt-ev.plan { white-space: pre-wrap; font-size: 13px; color: var(--fg-secondary); }
+      .tt-ev.start, .tt-ev.end { font-size: 13px; color: var(--fg-secondary); }
       .tt-live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
                      background: var(--data-success); margin-right: 6px; animation: tt-pulse 1.2s infinite; }
       @keyframes tt-pulse { 50% { opacity: .3; } }
@@ -58,8 +58,13 @@ window.TaskTools = (() => {
       .tt-msg textarea { font: inherit; min-height: 90px; padding: 10px; border-radius: 8px; width: 100%;
                      box-sizing: border-box; border: 1px solid var(--border-default);
                      background: var(--bg-default); color: var(--fg-primary); }
-      .tt-note { font-size: 12px; color: var(--fg-tertiary); margin-top: 6px; }
-      .tt-result { font-size: 13px; margin-top: 8px; }`;
+      .tt-note { font-size: 13px; color: var(--fg-secondary); margin-top: 6px; }
+      .tt-result { font-size: 13px; margin-top: 8px; }
+      .tt-details > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
+                     font-size: 13px; color: var(--data-secondary); }
+      .tt-retry { font: inherit; font-size: 14px; min-height: 44px; padding: 8px 14px; margin-top: 8px;
+                     border-radius: 8px; cursor: pointer; border: 1px solid var(--data-secondary);
+                     background: transparent; color: var(--data-secondary); }`;
     document.head.appendChild(st);
   }
 
@@ -84,7 +89,9 @@ window.TaskTools = (() => {
     try {
       d = await getJSON("/api/gui/live?id=" + encodeURIComponent(id) + "&offset=" + offset);
     } catch (err) {
-      status.textContent = "Não foi possível ler o fluxo ao vivo: " + (err.message || err);
+      status.textContent = "Não deu para ler o fluxo ao vivo agora.";
+      feed.innerHTML = '<div class="empty-note">Não deu para ler o fluxo ao vivo agora.</div>' +
+        '<button type="button" class="tt-retry" data-tt="retry">Tentar de novo</button>';
       return;
     }
     if (!current || current.id !== id) return;
@@ -148,6 +155,9 @@ window.TaskTools = (() => {
     container.appendChild(live);
     const feed = live.querySelector('[data-tt="feed"]');
     const status = live.querySelector('[data-tt="status"]');
+    feed.addEventListener("click", (ev) => {
+      if (ev.target.closest('[data-tt="retry"]')) poll(feed, status);
+    });
     poll(feed, status);
     if (item.state === "running" || item.state === "queued") {
       timer = setInterval(() => poll(feed, status), POLL_MS);
@@ -162,7 +172,9 @@ window.TaskTools = (() => {
     try { t = await token(); } catch (err) { body.textContent = "Ações indisponíveis: " + (err.message || err); return; }
     if (!current || current.id !== item.id) return;
     if (!t.actions_enabled) {
-      body.innerHTML = '<div class="tt-note">Ações desligadas neste painel (ORACFIT_AGY_ACTIONS=1 no serviço liga).</div>';
+      body.innerHTML = '<div class="tt-note">Ações desligadas neste painel: dá para ler, mas não agir daqui.</div>' +
+        '<details class="tt-details"><summary>Como ligar as ações</summary>' +
+        '<div class="tt-note">Suba o painel com a opção de ações ligada (ORACFIT_AGY_ACTIONS=1 no serviço).</div></details>';
       return;
     }
     const canDiscard = item.state !== "running";

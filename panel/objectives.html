@@ -7,75 +7,195 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="gui.css" />
   <style>
+  /* Local styles for the plans page — tokens from gui.css only, no new colors. */
+  main a { color: var(--data-secondary); }
   .ob-plan { margin-bottom: 14px; }
   .ob-bar { height: 8px; border-radius: 4px; background: var(--bg-surface-hover); overflow: hidden; margin: 6px 0 4px; }
   .ob-bar > span { display: block; height: 100%; background: var(--data-success); }
-  .ob-goal { font-size: 13px; color: var(--fg-secondary); margin: 4px 0; }
+  .ob-goal { font-size: 13px; color: var(--fg-secondary); margin: 4px 0; overflow-wrap: anywhere; }
   .ob-obj { margin: 10px 0 0; }
   .ob-obj h4 { margin: 0 0 4px; font-size: 14px; }
-  .ob-task { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; font-size: 14px;
-             border-top: 1px solid var(--border-default); flex-wrap: wrap; }
-  .ob-mark { font-family: var(--font-mono); font-weight: 700; width: 20px; flex: none; text-align: center; }
+  .ob-next {
+    border: 1px solid var(--data-alert-warning); border-left-width: 4px;
+    background: var(--bg-surface-hover); border-radius: var(--radius);
+    padding: 10px 12px; margin: 10px 0; overflow-wrap: anywhere; word-break: break-word;
+  }
+  .ob-next-label { display: block; font-size: 13px; font-weight: 600; color: var(--data-alert-warning); }
+  .ob-next-title { display: block; font-size: 15px; font-weight: 600; color: var(--fg-primary); margin: 2px 0; }
+  .ob-task {
+    display: flex; gap: 8px; align-items: flex-start; padding: 8px 0;
+    font-size: 14px; border-top: 1px solid var(--border-default); flex-wrap: wrap;
+  }
+  .ob-mark { font-family: var(--font-mono); font-weight: 700; font-size: 14px; width: 20px; flex: none; text-align: center; }
   .ob-mark.done { color: var(--data-success); }
   .ob-mark.doing, .ob-mark.queued { color: var(--data-alert-warning); }
   .ob-mark.blocked { color: var(--data-alert-critical); }
-  .ob-mark.todo { color: var(--fg-tertiary); }
-  .ob-task.done .ob-title { color: var(--fg-tertiary); text-decoration: line-through; }
-  .ob-title { flex: 1; min-width: 60%; }
-  .ob-links a, .ob-links span { font-family: var(--font-mono); font-size: 11px; margin-right: 6px; }
-  .ob-note { font-size: 12px; color: var(--fg-tertiary); flex-basis: 100%; padding-left: 28px; }
-  .ob-stalled { color: var(--data-alert-critical); font-size: 13px; }
+  .ob-mark.todo { color: var(--fg-secondary); }
+  .ob-title { flex: 1; min-width: 60%; color: var(--fg-primary); overflow-wrap: anywhere; word-break: break-word; }
+  .ob-links { display: flex; gap: 4px 8px; flex-wrap: wrap; }
+  .ob-link {
+    display: inline-flex; align-items: center; min-height: 44px;
+    font-size: 13px; color: var(--data-secondary); overflow-wrap: anywhere;
+  }
+  .ob-meta { flex-basis: 100%; font-size: 13px; color: var(--fg-secondary); overflow-wrap: anywhere; }
+  .ob-done-list > summary {
+    min-height: 44px; display: flex; align-items: center; cursor: pointer;
+    font-size: 13px; color: var(--data-secondary);
+  }
+  .ob-about > summary {
+    min-height: 44px; display: flex; align-items: center; cursor: pointer;
+    font-size: 13px; color: var(--data-secondary);
+  }
+  .ob-retry {
+    font: inherit; font-size: 14px; min-height: 44px; padding: 8px 14px;
+    margin-top: 8px; border-radius: var(--radius); cursor: pointer;
+    border: 1px solid var(--data-secondary); background: transparent; color: var(--data-secondary);
+  }
+  .ob-tech { font-size: 13px; color: var(--fg-secondary); overflow-wrap: anywhere; word-break: break-word; }
+  .ob-stalled { color: var(--data-alert-critical); font-size: 13px; overflow-wrap: anywhere; }
   </style>
 </head>
 <body class="gui" data-page="objectives">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
     <h2 class="page-title">Objetivos</h2>
-    <p class="page-plain">Cada plano, os objetivos dele e as tarefas que levam até lá. Uma tarefa ligada a
-      uma delegação segue o estado dela: erro vira travada, rodando vira fazendo, feita vira feita.
-      Atualiza sozinha a cada 15 segundos.</p>
+    <p class="page-plain">Planos e as tarefas de cada um. O próximo passo de cada plano vem em destaque; o feito fica recolhido.</p>
     <div class="telemetry-strip" id="tiles"></div>
     <div id="plans"><div class="empty-note">Carregando…</div></div>
-    <p class="page-sub" id="source"></p>
+    <details class="ob-about" data-keep="about">
+      <summary>Sobre esta tela</summary>
+      <p class="page-plain">Uma tarefa ligada a uma delegação segue o estado dela: erro vira travada,
+        rodando vira fazendo, feita vira feita. Atualiza sozinha a cada 15 segundos.</p>
+      <p class="page-sub" id="source"></p>
+    </details>
   </main>
   <script src="gui.js"></script>
   <script>
   "use strict";
   const MARK = { done: "✓", doing: "✱", queued: "◔", todo: "○", blocked: "✗" };
   const LABEL = { done: "feito", doing: "fazendo", queued: "na fila", todo: "a fazer", blocked: "travado" };
+  let lastSig = null;
 
-  function taskRow(t) {
-    const links = (t.links || []).map((l) => l.ids.length
-      ? l.ids.map((id) => `<a href="task.html?id=${encodeURIComponent(id)}">${esc(l.name)}</a>`).join("")
-      : `<span title="não achei essa tarefa na fila">${esc(l.name)}?</span>`).join("");
-    return `<div class="ob-task ${esc(t.state)}">
+  // Keep the open/closed state of <details data-keep> across auto-refresh renders.
+  function snapshotOpen(root) {
+    const m = {};
+    root.querySelectorAll("details[data-keep]").forEach((d) => { m[d.dataset.keep] = d.open; });
+    return m;
+  }
+  function restoreOpen(root, m) {
+    root.querySelectorAll("details[data-keep]").forEach((d) => {
+      if (Object.prototype.hasOwnProperty.call(m, d.dataset.keep)) d.open = m[d.dataset.keep];
+    });
+  }
+
+  function taskRow(t, key, i) {
+    const links = (t.links || []).map((l, j) => l.ids.length
+      ? l.ids.map((id, k) => `<a class="ob-link" href="task.html?id=${encodeURIComponent(id)}">${esc(l.name)}</a>`).join("")
+      : `<span class="ob-link" title="não achei essa tarefa na fila">${esc(l.name)}?</span>`).join("");
+    const note = joinMeta(t.due ? `até ${t.due}` : "", t.note || "");
+    return `<div class="ob-task">
       <span class="ob-mark ${esc(t.state)}" title="${esc(LABEL[t.state] || t.state)}">${MARK[t.state] || "?"}</span>
-      <span class="ob-title">${esc(t.title)}${t.due ? ` <span class="row-meta">até ${esc(t.due)}</span>` : ""}</span>
-      <span class="ob-links">${links}</span>
-      ${t.note ? `<span class="ob-note">${esc(t.note)}</span>` : ""}
+      <span class="ob-title">${esc(t.title)}</span>
+      ${links ? `<span class="ob-links">${links}</span>` : ""}
+      ${note ? `<span class="ob-meta">${esc(note)}</span>` : ""}
     </div>`;
   }
 
-  function planCard(p) {
-    const objs = p.objectives.map((o) => `<div class="ob-obj"><h4>${esc(o.title)}</h4>
-        ${o.note ? `<div class="ob-goal">${esc(o.note)}</div>` : ""}
-        ${o.tasks.length ? o.tasks.map(taskRow).join("") : '<div class="empty-note">Tarefas ainda não definidas.</div>'}
-      </div>`).join("");
+  function objectiveBlock(o, tasks, key) {
+    return `<div class="ob-obj"><h4>${esc(o.title)}</h4>
+      ${o.note ? `<div class="ob-goal">${esc(o.note)}</div>` : ""}
+      ${tasks.length ? tasks.map((t, i) => taskRow(t, key, i)).join("")
+        : '<div class="empty-note">Tarefas ainda não definidas.</div>'}
+    </div>`;
+  }
+
+  function planCard(p, pi) {
+    const pending = [];
+    const doneTasks = [];
+    for (const o of p.objectives) {
+      for (const t of o.tasks) {
+        if (t.state === "done") doneTasks.push({ o, t });
+        else pending.push({ o, t });
+      }
+    }
+    const next = pending[0] || null;
+    let nextHtml = "";
+    if (next) {
+      const l = (next.t.links || []).find((x) => x.ids && x.ids.length);
+      const link = l ? `<a class="ob-link" href="task.html?id=${encodeURIComponent(l.ids[0])}">abrir tarefa</a>` : "";
+      nextHtml = `<div class="ob-next">
+        <span class="ob-next-label">Próximo passo${next.t.state === "blocked" ? " (travado)" : ""}</span>
+        <span class="ob-next-title">${esc(next.t.title)}</span>
+        ${link}
+      </div>`;
+    }
+    const restHtml = p.objectives.map((o, oi) => {
+      const rows = o.tasks.filter((t) => t.state !== "done" && t !== (next && next.t));
+      if (!rows.length) return "";
+      return objectiveBlock(o, rows, `r${oi}`);
+    }).join("");
+    const doneHtml = doneTasks.length
+      ? `<details class="ob-done-list" data-keep="done-${pi}"><summary>Já feito (${doneTasks.length})</summary>
+          ${p.objectives.map((o, oi) => {
+            const rows = o.tasks.filter((t) => t.state === "done");
+            return rows.length ? objectiveBlock(o, rows, `d${oi}`) : "";
+          }).join("")}
+        </details>`
+      : "";
     return `<section class="panel ob-plan">
       <div class="panel-header"><h3 class="panel-title">${esc(p.title)}</h3>
         <span class="row-meta">${p.done}/${p.total} · ${p.progress_pct}%</span></div>
       ${p.goal ? `<div class="ob-goal">Objetivo final: ${esc(p.goal)}${p.due ? ` · até ${esc(p.due)}` : ""}</div>` : ""}
       <div class="ob-bar"><span style="width:${p.progress_pct}%"></span></div>
       ${p.stalled.length ? `<div class="ob-stalled">Parado: ${p.stalled.map(esc).join(" · ")}</div>` : ""}
-      ${objs}
+      ${nextHtml}
+      ${restHtml}
+      ${doneHtml}
     </section>`;
   }
 
-  async function load() {
+  function renderPlans(d, keepView) {
+    const plansEl = document.getElementById("plans");
+    const plans = d.plans || [];
+    if (d.error) {
+      plansEl.innerHTML = `
+        <div class="empty-note">Não deu para ler os planos agora.</div>
+        <button type="button" class="ob-retry" id="ob-retry">Tentar de novo</button>
+        <details class="ob-about"><summary>Detalhe técnico</summary>
+          <div class="ob-tech">${esc(d.error)}</div></details>`;
+      return;
+    }
+    if (!plans.length) {
+      plansEl.innerHTML = `
+        <div class="empty-note">Nenhum plano ainda.</div>
+        ${d.path || d.hint ? `<details class="ob-about"><summary>Onde os planos ficam</summary>
+          <div class="ob-tech">${esc(d.path || "")}${d.hint ? `<br>${esc(d.hint)}` : ""}</div></details>` : ""}`;
+      return;
+    }
+    const y = keepView ? window.scrollY : 0;
+    const openMap = keepView ? snapshotOpen(plansEl) : {};
+    plansEl.innerHTML = plans.map((p, pi) => planCard(p, pi)).join("");
+    restoreOpen(plansEl, openMap);
+    if (keepView) window.scrollTo(0, y);
+  }
+
+  async function load(keepView) {
     let d;
     try { d = await getJSON("/api/gui/objectives"); }
-    catch (err) { showError(document.getElementById("plans"), err); return; }
+    catch (err) {
+      lastSig = null;
+      document.getElementById("plans").innerHTML = `
+        <div class="empty-note">Não deu para carregar os objetivos agora.</div>
+        <button type="button" class="ob-retry" id="ob-retry">Tentar de novo</button>
+        <details class="ob-about"><summary>Detalhe técnico</summary>
+          <div class="ob-tech">${esc(err.message || err)}</div></details>`;
+      return;
+    }
     const plans = d.plans || [];
+    const sig = JSON.stringify([d.error, plans, d.path, d.hint]);
+    if (keepView && sig === lastSig) return;
+    lastSig = sig;
+
     const total = plans.reduce((a, p) => a + p.total, 0);
     const done = plans.reduce((a, p) => a + p.done, 0);
     const stalled = plans.reduce((a, p) => a + p.stalled.length, 0);
@@ -83,14 +203,16 @@
       <div class="data-tile"><div class="data-tile-label">planos</div><div class="data-tile-value">${plans.length}</div></div>
       <div class="data-tile"><div class="data-tile-label">tarefas feitas</div><div class="data-tile-value ok">${done}/${total}</div></div>
       <div class="data-tile"><div class="data-tile-label">paradas</div><div class="data-tile-value ${stalled ? "crit" : "ok"}">${stalled}</div></div>`;
-    document.getElementById("plans").innerHTML = d.error
-      ? `<div class="alert-banner">${esc(d.error)}</div>`
-      : (plans.length ? plans.map(planCard).join("")
-        : `<div class="empty-note">Nenhum plano ainda. ${d.path ? "Crie " + esc(d.path) + "." : esc(d.hint || "")}</div>`);
+    renderPlans(d, keepView);
     document.getElementById("source").textContent = d.path ? "Fonte: " + d.path : "";
   }
-  load();
-  setInterval(load, 15000);
+
+  document.addEventListener("click", (ev) => {
+    if (ev.target.closest("#ob-retry")) load(false);
+  });
+
+  load(false);
+  setInterval(() => load(true), 15000);
   </script>
 </body>
 </html>
