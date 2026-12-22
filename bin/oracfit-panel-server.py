@@ -1594,7 +1594,13 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
 
     def _handle_rings(self) -> None:
         if self.ring_target is None:
-            self._json_response(404, {"ok": False, "error": "GUI subiu sem --ring-target (rode: oracfit hitl <target-dir>)"})
+            # No project linked to this panel is a normal state, not an error
+            # (the HITL page explains it and teaches how to link one).
+            self._json_response(200, {
+                "ok": True,
+                "configured": False,
+                "reason": "panel started without --ring-target: no project is linked to this GUI",
+            })
             return
         try:
             data = extract_target_rings(self.ring_target)
@@ -2242,6 +2248,17 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         # /api/gui/corte — payload do bin/corte-review.py --json (read-only:
         # o apply é do publish-cut no CLI, AD-14). Corte vem do env
         # ORACFIT_CORTE_DIR (default do próprio corte-review). Teto: regra 12.
+        raw_corte = os.environ.get("ORACFIT_CORTE_DIR") or str(Path.home() / "oracfit-public")
+        corte_dir = Path(raw_corte).resolve()
+        if not corte_dir.is_dir():
+            # No public cut folder on this machine is a normal state, not an
+            # error (the page explains it and teaches how to set one up).
+            self._json_response(200, {
+                "ok": True,
+                "configured": False,
+                "reason": f"public cut folder not found: {corte_dir}",
+            })
+            return
         cmd = ["python3", str(self.oracfit_root / "bin" / "corte-review.py"), "--json"]
         try:
             proc = subprocess.run(
