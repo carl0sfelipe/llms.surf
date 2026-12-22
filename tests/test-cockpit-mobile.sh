@@ -200,6 +200,13 @@ const { chromium } = require(process.env.PW);
   }, { timeout: 15000 });
   await page.waitForSelector("#executors-body .ex-row", { timeout: 15000 });
   await page.waitForTimeout(600);
+  // The cockpit folds everything below the first screen into <details> blocks.
+  // Open them so the capture reads the same content the owner sees after
+  // tapping (every assertion below stays exactly as it is).
+  await page.evaluate(() => {
+    document.querySelectorAll("details").forEach((d) => { d.open = true; });
+  });
+  await page.waitForTimeout(600);
   const m = await measure();
   await page.screenshot({ path: process.env.SHOT, fullPage: true });
   const out = Object.assign({}, m, {
