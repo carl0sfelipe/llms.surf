@@ -224,9 +224,9 @@ check "new home has machine cards, infra and task sheet" 'H=$(curl -s "${AUTH[@]
 check "page is served"                  'curl -s "${AUTH[@]}" "$BASE/delegations.html" | grep -q "Delegações"'  # english-ok: pt-BR UI label
 # english-ok-begin: asserting literal pt-BR UI strings in panel pages
 check "home uses pt-BR labels"          'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "Precisa de você" <<<"$H" && grep -q "Mostrar mais" <<<"$H" && grep -q "<h4>Pedido</h4>" <<<"$H" && grep -q "<h4>Progresso" <<<"$H" && grep -q "Resposta" <<<"$H" && grep -q "rodando" <<<"$H" && grep -q "na fila" <<<"$H" && grep -q "falhou" <<<"$H" && grep -q "concluída" <<<"$H"'
-check "delegations uses pt-BR labels"   'D=$(curl -s "${AUTH[@]}" "$BASE/delegations.html"); grep -q "todas" <<<"$D" && grep -q "rodando" <<<"$D" && grep -q "na fila" <<<"$D" && grep -q "falhou" <<<"$D" && grep -q "concluídas" <<<"$D" && grep -q "sem dados desta fonte ainda" <<<"$D"'
-check "delegations fixes plural and hides absent sources" 'D=$(curl -s "${AUTH[@]}" "$BASE/delegations.html"); grep -q "pluralPt(" <<<"$D" && ! grep -q "} steps" <<<"$D" && grep -q "id=\"absent-sources\"" <<<"$D" && ! grep -q "badge-warning.*absent" <<<"$D"'
-check "compact counts precede task list on mobile" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "mc-counts-line" <<<"$H" && curl -s "${AUTH[@]}" "$BASE/delegations.html" | grep -q "mc-counts-line"'
+check "delegations uses pt-BR labels"   'D=$(curl -s "${AUTH[@]}" "$BASE/delegations.html"); grep -q "agora" <<<"$D" && grep -q "rodando" <<<"$D" && grep -q "na fila" <<<"$D" && grep -q "falhou" <<<"$D" && grep -q "concluídas" <<<"$D" && grep -q "sem dados desta fonte ainda" <<<"$D"'
+check "delegations collapses absent sources and has no English plural" 'D=$(curl -s "${AUTH[@]}" "$BASE/delegations.html"); ! grep -q "} steps" <<<"$D" && grep -q "data-keep=\"absent\"" <<<"$D" && ! grep -q "badge-warning.*absent" <<<"$D"'
+check "counts come before the task list" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "mc-counts-line" <<<"$H" && curl -s "${AUTH[@]}" "$BASE/delegations.html" | tr -d "\n" | grep -q "id=\"chips\".*id=\"items\""'
 # english-ok-end
 if [ -x /usr/bin/chromium ] && [ -d /home/beelink/.hermes/hermes-agent/node_modules/playwright ]; then
   # Separate server with no store/events files so missing sources are exercised end-to-end.
@@ -251,7 +251,7 @@ const { chromium } = require("/home/beelink/.hermes/hermes-agent/node_modules/pl
     const page = await ctx.newPage();
     for (const pg of ["/home.html", "/delegations.html"]) {
       await page.goto(base + pg, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(pg === "/home.html" ? ".mc-machine" : ".dl-title-line", { timeout: 8000 });
+      await page.waitForSelector(pg === "/home.html" ? ".mc-machine" : ".dl-card", { timeout: 8000 });
       await page.waitForTimeout(300);
       const r = await page.evaluate(() => {
         const vw = window.innerWidth;
@@ -265,7 +265,7 @@ const { chromium } = require("/home/beelink/.hermes/hermes-agent/node_modules/pl
           if (rect.right > vw + 1) clipped++;
         }
         const txt = document.body.innerText;
-        const absentEl = document.getElementById("absent-sources");
+        const absentEl = document.querySelector("details[data-keep=absent]");
         return {
           overflow: docSw > vw,
           clipped,
@@ -290,9 +290,9 @@ const { chromium } = require("/home/beelink/.hermes/hermes-agent/node_modules/pl
 ')
   kill "$UI_PID" 2>/dev/null; wait "$UI_PID" 2>/dev/null
   check "no horizontal overflow or clipping at 360/400px" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert all((not v[\"overflow\"]) and v[\"clipped\"]==0 for v in d.values()), d"'
-  check "rendered plural is 1 passo / 2 passos, never 1 steps" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/delegations.html\"]; assert v[\"hasOneStep\"] and v[\"hasTwoSteps\"] and not v[\"hasWrongPlural\"], v"'  # english-ok: pt-BR test description
+  check "cards leave the step count to the task page, never 1 steps" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/delegations.html\"]; assert not v[\"hasOneStep\"] and not v[\"hasWrongPlural\"], v"'  # english-ok: pt-BR test description
   check "rendered absent sources stay collapsed without warning/red" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/delegations.html\"]; assert v[\"absentCollapsed\"] is True and not v[\"absentBadBadge\"], v"'
-  check "rendered long paths shorten and dates stay complete" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/delegations.html\"]; assert v[\"hasShortFolder\"] and not v[\"hasFullFolderVisible\"] and v[\"hasCompleteDate\"] and not v[\"hasCutDate\"], v"'
+  check "cards never show the full folder nor a cut date" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/delegations.html\"]; assert not v[\"hasFullFolderVisible\"] and not v[\"hasCutDate\"], v"'
 fi
 check "mcp without token is refused"    '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/mcp" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")" = 401 ]'
 check "mcp with a wrong path token"     '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/mcp/wrong-token-1234567" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")" = 401 ]'

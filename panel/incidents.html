@@ -17,6 +17,12 @@
     details.ver-mais.setup-note pre { font-size: 13px; }
     .setup-note .ctx-value, .setup-note .ctx-value.mono { font-size: 13px; }
     .retry-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+    #list .row { flex-wrap: wrap; }
+    #list .row-main { flex: 1 1 100%; }
+    #list .row-meta { overflow-wrap: anywhere; }
+    .auto-row { padding: var(--space-3) 0; border-top: 1px solid var(--border-subtle); font-size: 14px; }
+    .auto-row:first-child { border-top: 0; }
+    .auto-line { font-size: 13px; color: #a9b7cc; margin-top: 4px; overflow-wrap: anywhere; }
   </style>
 </head>
 <body class="gui" data-page="incidents">
@@ -37,6 +43,10 @@
         <summary id="audit-old-label">Avisos antigos do audit</summary> <!-- english-ok: panel UI, pt-BR -->
         <div id="audit-old-list" class="row-list"></div>
       </details>
+    </section>
+    <section class="panel" id="auto-panel" hidden>
+      <div class="panel-header"><h3 class="panel-title">Registrados sozinhos</h3></div> <!-- english-ok: panel UI, pt-BR -->
+      <div id="auto"></div>
     </section>
     <section class="panel">
       <div class="panel-header"><h3 class="panel-title">Incidentes recentes</h3> <!-- english-ok: panel UI, pt-BR -->
@@ -128,6 +138,16 @@
         }
       }
     }
+
+    // One entry per cause; the watcher adds a line each time it happens again.
+    const auto = d.auto || [];
+    document.getElementById("auto-panel").hidden = !auto.length;
+    document.getElementById("auto").innerHTML = auto.map((a) => `
+      <div class="auto-row"><strong>${esc(a.title)}</strong>
+        <div class="auto-line">${a.count} ${a.count === 1 ? "vez" : "vezes"} · última em ${esc(fmtTs(a.last))}</div> <!-- english-ok: panel UI, pt-BR -->
+        <details class="ver-mais setup-note"><summary>ver as últimas</summary> <!-- english-ok: panel UI, pt-BR -->
+          ${a.recent.map((ln) => `<div class="auto-line">${esc(ln)}</div>`).join("")}</details>
+      </div>`).join("");  // english-ok: panel UI, pt-BR
 
     document.getElementById("total").textContent = `${d.total} no total`;  // english-ok: panel UI, pt-BR
     renderCapped(listEl, d.incidents, (i) => `
