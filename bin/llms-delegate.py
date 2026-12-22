@@ -36,6 +36,11 @@ ENGINES = {
     "ds": {"label": "DeepSeek API", "env": "DEEPSEEK_API_KEY", "model": "deepseek/deepseek-flash"},
     "go": {"label": "OpenCode Go", "env": "OPENCODE_GO_API_KEY", "model": "opencode-go-key/deepseek-v4.1-flash"},
     "glm": {"label": "GLM Coding Plan", "env": "ZAI_API_KEY", "model": "zai-coding/glm-5.4"},
+    # DSH and Copilot sign in through their own programs: no key from the panel, text output.
+    "dsh": {"label": "DeepSeek Harness", "env": "", "model": "deepseek-flash",
+            "cmd": ["{home}/.local/bin/dsh-run"], "model_env": "DSH_MODEL"},
+    "copilot": {"label": "GitHub Copilot", "env": "", "model": "",
+                "cmd": ["copilot", "--allow-all-tools", "-p"], "model_flag": "--model"},
 }
 MAX_STEPS = 60
 STEP_EVERY_S = 20
@@ -78,6 +83,8 @@ def describe(event: dict) -> str | None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument("--engine", required=True, choices=sorted(ENGINES))
+    ap.add_argument("--preamble", type=Path, default=None,
+                    help="fixed text sent before every task (same bytes each time, for the model's prompt cache)")
     ap.add_argument("--title", required=True)
     ap.add_argument("--spec", required=True, type=Path)
     ap.add_argument("--workdir", required=True, type=Path)
@@ -88,24 +95,35 @@ def main() -> int:
     a = ap.parse_args()
 
     eng = ENGINES[a.engine]
-    model = a.model or eng["model"]
+    chosen = a.model or eng["model"]
+    model = chosen or "default"
     spec = a.spec.read_text(encoding="utf-8")
+    if a.preamble and a.preamble.is_file():
+        spec = a.preamble.read_text(encoding="utf-8").rstrip("\n") + "\n\n---\n\n" + spec
     did = dl.create(a.logs_dir, a.title, eng["label"], model, source="llms-delegate", state="running")["id"]
     dl.add_step(a.logs_dir, did, f"engine {eng['label']}, model {model}, workdir {a.workdir}")
     if a.oracle:
         dl.add_step(a.logs_dir, did, f"oracle: {a.oracle}")
 
-    key = lib_secrets._read(lib_secrets.secrets_path()).get(eng["env"], "")
+    key = lib_secrets._read(lib_secrets.secrets_path()).get(eng["env"], "") if eng["env"] else ""
     env = dict(os.environ)
     if key:
         env[eng["env"]] = key
-    elif not os.environ.get("ENGINE_CMD"):
+    elif eng["env"] and not os.environ.get("ENGINE_CMD"):
         dl.set_state(a.logs_dir, did, "failed", f"no {eng['env']} in the panel's keys page")
         print(did)
         return 3
 
-    cmd = shlex.split(os.environ["ENGINE_CMD"]) if os.environ.get("ENGINE_CMD") else \
-        ["opencode", "run", "--format", "json", "-m", model]
+    if os.environ.get("ENGINE_CMD"):
+        cmd = shlex.split(os.environ["ENGINE_CMD"])
+    elif eng.get("cmd"):
+        cmd = [c.replace("{home}", str(Path.home())) for c in eng["cmd"]]
+        if chosen and eng.get("model_env"):
+            env[eng["model_env"]] = chosen
+        if chosen and eng.get("model_flag"):
+            cmd = cmd[:-1] + [eng["model_flag"], chosen] + cmd[-1:]
+    else:
+        cmd = ["opencode", "run", "--format", "json", "-m", model]
     cmd = cmd + [spec]
     totals: dict = {}
     steps = 0
