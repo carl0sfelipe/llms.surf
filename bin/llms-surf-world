@@ -1,7 +1,9 @@
 #!/bin/bash
-# llms-surf-world — open the surf world over the dispatch runs on this machine.
+# llms-surf-world — open the playable world over the dispatch runs on this machine:
+# / is the live surf session, /bay.html is the city that the whole history built.
 #
-#   bin/llms-surf-world [--root DIR]... [--addr 127.0.0.1:9940] [--streamer] [other surf-bus flags]
+#   bin/llms-surf-world [--root DIR]... [--addr 127.0.0.1:9940] [--streamer]
+#                       [--ledger FILE]... [--redact WORD]... [other surf-bus flags]
 #
 # Builds kernel/surf-bus once (offline, no new crates), then serves the world
 # on loopback. With no --root it watches the current directory. --streamer
@@ -12,4 +14,20 @@ BIN="$REPO_ROOT/kernel/target/release/surf-bus"
 if [ ! -x "$BIN" ] || [ -n "$(find "$REPO_ROOT/kernel/surf-bus/src" -newer "$BIN" -name '*.rs' 2>/dev/null | head -1)" ]; then
   (cd "$REPO_ROOT/kernel" && cargo build --release -p surf-bus --offline -q)
 fi
-exec "$BIN" --web "$REPO_ROOT/kernel/surf-bus/web" "$@"
+# The bay (/bay.html) needs the whole history, so its map is rebuilt from the same roots each start.
+# --ledger FILE adds an external queue's log and --redact WORD hides a word; both are for the map only.
+ATLAS="${XDG_STATE_HOME:-$HOME/.local/state}/llms-surf/atlas.json"
+MAP_ARGS=() BUS_ARGS=() ADDR=127.0.0.1:9940
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ledger|--redact) MAP_ARGS+=("$1" "${2:?$1 needs a value}"); shift 2 ;;
+    --root) MAP_ARGS+=("$1" "${2:?--root needs a folder}"); BUS_ARGS+=("$1" "$2"); shift 2 ;;
+    --addr) ADDR="${2:?--addr needs HOST:PORT}"; BUS_ARGS+=("$1" "$2"); shift 2 ;;
+    *) BUS_ARGS+=("$1"); shift ;;
+  esac
+done
+if python3 "$REPO_ROOT/bin/world-atlas.py" "${MAP_ARGS[@]}" --out "$ATLAS" >&2; then
+  BUS_ARGS+=(--atlas "$ATLAS")
+  echo "bay: http://$ADDR/bay.html" >&2
+fi
+exec "$BIN" --web "$REPO_ROOT/kernel/surf-bus/web" "${BUS_ARGS[@]}"

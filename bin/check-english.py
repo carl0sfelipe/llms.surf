@@ -34,7 +34,8 @@ SHEBANG = re.compile(rb"^#!.*\b(bash|sh|python3?|node)\b")
 # blog posts written for Portuguese readers,
 # translation files, and dispatch specs that were already sent (they are what the executor received).
 EXEMPT_PREFIXES = ("incidents/", "tests/fixtures/", "docs/stories/", "logs/", "locales/", "site/blog/",
-                   "gui/locales/")
+                   "gui/locales/", "kernel/surf-bus/web/bay/locales/",
+                   "kernel/surf-bus/web/vendor/")
 
 LATIN_ACCENTED = "\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff"
 ACCENTED = re.compile(f"[{LATIN_ACCENTED}]")

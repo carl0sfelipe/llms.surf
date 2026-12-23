@@ -1,0 +1,21 @@
+{
+  "_about": "Boxes of the Living Specs Library. First match wins, top to bottom. The seven with seed=true are the founding boxes and are shown even while empty; every other box appears by itself once it holds `spawn_at` runs or lessons.",
+  "spawn_at": 3,
+  "domains": [
+    {"id": "gamedev-qa", "seed": true, "title": "Game QA", "match": ["surfboot", "tiny-?world", "\\btw-\\d", "free-surf", "gamedev", "playtest", "simulator", "simclick", "\\bgame\\b", "\\bjogo"]},
+    {"id": "mobile-physics", "seed": true, "title": "Mobile & physics", "match": ["mobile", "celular", "android", "\\bios\\b", "physics", "\\bapp-", "aplicativo"]},
+    {"id": "voice-video", "title": "Voice & video", "match": ["lip-?sync", "\\bvoz", "vozes", "\\btts\\b", "audio", "video", "\\bsons\\b", "\\bfala", "recort", "foto-vestida"]},
+    {"id": "gpu-ops", "note": "english-ok: reads Portuguese task names", "title": "GPU & local models", "match": ["\\bgpu", "3090", "comfyui", "vllm", "llama", "cuda", "modelo-local", "\\blsc-"]},
+    {"id": "nextjs-auth", "seed": true, "title": "Next.js & auth", "match": ["next-?js", "\\bauth", "login", "passphrase", "senha", "auto-web"]},
+    {"id": "postgres-tuning", "seed": true, "title": "Postgres & data", "match": ["postgres", "\\bsql\\b", "banco", "migrat", "migrac", "data-map", "seed", "catalog"]},
+    {"id": "blender-automation", "seed": true, "title": "Maps & 3D", "match": ["blender", "\\b3d\\b", "\\btb-s", "tinybh", "tinymap", "\\bmv-\\d", "maquete"]},
+    {"id": "image-qa", "title": "Image & vision gates", "match": ["vision", "visao", "blogimg", "imagen", "screenshot", "image", "canvas", "criativo", "pecas-prontas"]},
+    {"id": "i18n", "title": "Languages", "match": ["i18n", "english", "\\ben-pass", "mensagens", "traduc", "-br\\b"]},
+    {"id": "commerce", "title": "Shops & payments", "match": ["medusa", "\\borbe", "checkout", "\\bpix\\b", "frete", "decimais", "recomendac", "loja", "planos", "proposta", "oferta", "afiliad", "reviews-loyalty", "meili", "stripe", "reembolso", "quiz", "funil", "natal", "cartao"]},
+    {"id": "content-seo", "title": "Content & search", "match": ["\\baeo", "\\bseo", "blog", "landing", "llms-totals", "artigo", "content", "origem", "conteudo", "scrap", "instaloader", "followup", "anuncio", "publicar", "redirects", "pesquisa", "levantar", "bestmodel", "scent", "speechbaby"]},
+    {"id": "frontend-ui", "seed": true, "title": "Screens & UI", "match": ["\\bui\\b", "\\bux\\b", "painel", "panel", "cockpit", "pagina", "\\bgui\\b", "votacao", "frontend", "viewer", "semantype", "-ux", "\\bcss\\b", "guard", "idle", "wall", "tui"]},
+    {"id": "deploy-ops", "title": "Deploy & servers", "match": ["deploy", "\\bdns\\b", "nonprod", "producao", "omarchy", "venv", "ssh", "e-?mail", "resend", "publicad", "portao", "monitor", "vigia", "diagnostic", "copia", "\\bcommit"]},
+    {"id": "oracle-design", "note": "english-ok: reads Portuguese task names", "title": "Oracles & specs", "match": ["oracul", "oracle", "\\bspec", "gate", "veredito", "judge", "gauntlet", "check-", "\\bprova", "distil", "destilador", "prescric", "promessa", "frontmatter", "template", "suite"]},
+    {"id": "api-orchestration", "note": "english-ok: reads Portuguese task names", "seed": true, "title": "Agents & orchestration", "match": ["dispatch", "despach", "opencode", "runner", "provider", "registry", "fila", "loop", "timeout", "stage", "modelo", "model", "api", "chave", "cotas", "copilot", "deepseek", "\\bglm\\b", "cursor", "hermes", "harness", "agente", "ledger", "\\bauto-", "delega", "sup-", "llmssurf", "elevate", "rsi", "funcionario", "browser-use", "aion", "sessao", "run"]}
+  ]
+}

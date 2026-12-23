@@ -119,6 +119,7 @@ fn start(dir: &std::path::Path) -> (String, Arc<Mutex<State>>) {
         energy_path: "/nonexistent".into(),
         streamer: false,
         git: false,
+        atlas: None,
     };
     let st = state.clone();
     std::thread::spawn(move || http::serve(listener, st, cfg));

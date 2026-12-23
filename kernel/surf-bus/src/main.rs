@@ -2,7 +2,7 @@
 //!
 //!   surf-bus [--addr 127.0.0.1:9940] [--root DIR]... [--events FILE]...
 //!            [--depth 5] [--since-hours 24] [--tick-ms 5] [--streamer]
-//!            [--energy FILE] [--qa-dir DIR] [--web DIR] [--no-git]
+//!            [--energy FILE] [--qa-dir DIR] [--web DIR] [--atlas FILE] [--no-git]
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -12,7 +12,7 @@ use surf_bus::http::{self, Config};
 
 fn usage() -> ! {
     eprintln!(
-        "usage: surf-bus [--addr HOST:PORT] [--root DIR]... [--events FILE]... [--depth N] [--since-hours H] [--tick-ms MS] [--streamer] [--energy FILE] [--qa-dir DIR] [--web DIR] [--no-git]"
+        "usage: surf-bus [--addr HOST:PORT] [--root DIR]... [--events FILE]... [--depth N] [--since-hours H] [--tick-ms MS] [--streamer] [--energy FILE] [--qa-dir DIR] [--web DIR] [--atlas FILE] [--no-git]"
     );
     std::process::exit(2)
 }
@@ -30,6 +30,7 @@ fn main() {
     let mut energy = "/data/inference/usage/latest.json".to_string();
     let mut qa_dir = home.join(".local/state/llms-surf/qa");
     let mut web = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web");
+    let mut atlas: Option<PathBuf> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut val = || args.next().unwrap_or_else(|| usage());
@@ -42,6 +43,7 @@ fn main() {
             "--tick-ms" => tick_ms = val().parse().unwrap_or_else(|_| usage()),
             "--energy" => energy = val(),
             "--qa-dir" => qa_dir = PathBuf::from(val()),
+            "--atlas" => atlas = Some(PathBuf::from(val())),
             "--web" => web = PathBuf::from(val()),
             "--streamer" => streamer = true,
             "--no-git" => git = false,
@@ -64,5 +66,5 @@ fn main() {
         std::process::exit(1)
     });
     eprintln!("surf-bus: world at http://{addr}/  (roots={roots:?}, files={}, streamer={streamer})", files.len());
-    http::serve(listener, state, Config { web_dir: web, qa_dir, energy_path: energy, streamer, git });
+    http::serve(listener, state, Config { web_dir: web, qa_dir, energy_path: energy, streamer, git, atlas });
 }

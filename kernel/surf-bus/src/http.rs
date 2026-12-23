@@ -21,6 +21,7 @@ pub struct Config {
     pub energy_path: String,
     pub streamer: bool,
     pub git: bool,
+    pub atlas: Option<PathBuf>,
 }
 
 pub struct Request {
@@ -90,6 +91,7 @@ fn content_type(path: &str) -> &'static str {
         Some("json") => "application/json",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
+        Some("glb") => "model/gltf-binary",
         _ => "application/octet-stream",
     }
 }
@@ -218,6 +220,10 @@ fn handle(mut stream: TcpStream, state: Shared, cfg: Config) {
             json_out(&mut stream, "200 OK", &serde_json::to_value(e).unwrap_or(Value::Null), &cfg);
         }
         ("GET", "/runs") => json_out(&mut stream, "200 OK", &runs(&state), &cfg),
+        ("GET", "/atlas.json") => match cfg.atlas.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+            Some(v) => json_out(&mut stream, "200 OK", &v, &cfg),
+            None => respond(&mut stream, "404 Not Found", "text/plain", b"no atlas: start with bin/llms-surf-world"),
+        },
         ("GET", "/health") => {
             let st = state.lock().unwrap_or_else(|p| p.into_inner());
             let v = json!({"ok": true, "sources": st.source_count(), "events": st.history.len(), "streamer": cfg.streamer});
