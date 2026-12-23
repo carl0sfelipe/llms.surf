@@ -212,7 +212,8 @@ checkpoint() {
 
 rollback() {
   local dir="$1" head="$2" stash="$3"
-  ( cd "$dir" && git reset --hard -q "$head" && git clean -fdq )
+  ( cd "$dir" && git reset --hard -q "$head" && git clean -fdq ) \
+    || echo "     ⚠️  rollback of $dir failed: look at the folder before trusting the next item" >&2
   # -fd sem -x: arquivos ignorados (node_modules, dist) ficam. Só o que o
   # modelo criou e não está no snapshot é removido.
   if [ -n "$stash" ]; then
@@ -262,8 +263,7 @@ for i in $(seq 0 $((TOTAL - 1))); do
        "${ESC_ENV[@]}" \
        bash "$REPO_ROOT/bin/dispatch-escalate.sh" "$RUN_SPEC" "$task" \
        "${ESC_ARGS[@]}" 2>&1 | sed 's/^/  │ /'
-  ESC_EXIT=${PIPESTATUS[0]}
-  set -e
+  ESC_EXIT=${PIPESTATUS[0]}  # no "set -e" here: one failed command would end the whole batch
   ITEM_DUR=$(( $(date +%s) - ITEM_START ))
 
   if [ "$ESC_EXIT" -eq 124 ]; then

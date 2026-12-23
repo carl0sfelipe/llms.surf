@@ -56,7 +56,9 @@ echo
 echo "── 3. Sessões criadas no período ──"
 SESSOES=$(sqlite3 "$DB" "SELECT COUNT(DISTINCT session_id) FROM message WHERE time_created > (strftime('%s','now')-${MINUTOS}*60)*1000;" 2>/dev/null || echo "?")
 echo "  sessões com mensagem: $SESSOES"
-if [ "$SESSOES" = "0" ]; then
+if ! [[ "$SESSOES" =~ ^[0-9]+$ ]]; then
+  echo "  ⚠️  could not read the database $DB: no verdict about sessions or stored errors"
+elif [ "$SESSOES" = "0" ]; then
   echo "  ⚠️  NENHUMA sessão criada → travou ANTES de falar com o provider (modo opaco)"
   echo "     Checar: id do modelo existe? (bin/audit-registry-ids.sh) · rede · estado do opencode"
 else
@@ -84,7 +86,8 @@ for linha in sys.stdin:
         continue
     total += 1
     mid = d.get("modelID", "?")
-    if alvo and alvo not in mid:
+    # the argument may come as provider/model; the database keeps the two apart
+    if alvo and alvo not in mid and alvo not in "%s/%s" % (d.get("providerID", ""), mid):
         continue
     err = d.get("error") or {}
     if not err:

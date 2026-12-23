@@ -70,7 +70,7 @@ mkdir -p "$LOG_DIR"
 GAUNTLET_ACCUM="$LOG_DIR/${TASK_NAME}.gauntlet-feedback.md"
 : >"$GAUNTLET_ACCUM"
 
-ORACLE_CMD=$(grep -iE '^- (comando|command):' "$SPEC_FILE" | head -1 | sed -E 's/^- (comando|command): *//I' | sed 's/^`//' | sed 's/`$//')
+ORACLE_CMD=$(grep -iE '^[-*][[:space:]]*(comando|command):' "$SPEC_FILE" | head -1 | sed -E 's/^[-*][[:space:]]*(comando|command):[[:space:]]*//I' | sed 's/^`//' | sed 's/`$//')
 if [ -z "$ORACLE_CMD" ]; then
   echo "dispatch-escalate: spec sem oráculo (linha '- comando:'). Use check-spec.sh." >&2
   exit 3
@@ -326,6 +326,8 @@ for tier_idx in "${!TIERS[@]}"; do
   echo "── Tier $((tier_idx+1)): $label ($model) ──"
   CONSECUTIVE_SAME_GAP=0
   PREV_GAP=""
+  CONSECUTIVE_SIMILAR=0  # each tier earns its own attempts
+  LAST_SIG="$PREV_SIG"; PREV_SIG=""
 
   for attempt in $(seq 1 "$MAX_PER_TIER"); do
     ATTEMPT_START=$(date +%s)
@@ -467,6 +469,7 @@ TOTAL_END=$(date +%s)
 TOTAL_DUR=$((TOTAL_END - TOTAL_START))
 echo "══════════════════════════════════════════════════════════"
 echo " BLOQUEADO | todos os tiers falharam | total=${TOTAL_DUR}s"
+: "${PREV_SIG:=${LAST_SIG:-}}"  # the last tier may have stopped before a new error
 echo " último erro: $PREV_SIG"
 echo "══════════════════════════════════════════════════════════"
 echo "{\"task_name\":\"$TASK_NAME\",\"mode\":$MODE,\"result\":\"blocked\",\"tiers_used\":${#TIERS[@]},\"total_s\":$TOTAL_DUR,\"last_error\":\"$(echo "$PREV_SIG" | head -1 | tr '"' "'")\"}" >> "$LOG_DIR/escalate-ledger.jsonl"

@@ -23,7 +23,7 @@ if [ ! -f "$TASKS_FILE" ]; then
   exit 3
 fi
 
-TOTAL=$(wc -l < "$TASKS_FILE" | tr -d ' ')
+TOTAL=$(grep -c . "$TASKS_FILE" || true)
 echo "═══ Parallel Fork Dispatch ═══"
 echo "  Base: $BASE_SESSION"
 echo "  Modelo: $MODEL"
@@ -31,7 +31,7 @@ echo "  Tasks: $TOTAL"
 echo ""
 
 N=0
-while IFS= read -r task; do
+while IFS= read -r task || [ -n "$task" ]; do  # the last line may have no newline
   [ -z "$task" ] && continue
   N=$((N + 1))
   TS=$(date +%s)
@@ -58,7 +58,8 @@ while IFS= read -r task; do
     exit 1
   fi
 
-  if ! git diff --quiet 2>/dev/null; then
+  # new and staged files count too: the next fork would build on work nobody committed
+  if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
     echo "  ⚠️  Uncommitted changes após fork $N — commit necessário antes do próximo"
     git status --short | head -5 | sed 's/^/  /'
     echo "  ABORTANDO — commit ou stash antes de continuar"
