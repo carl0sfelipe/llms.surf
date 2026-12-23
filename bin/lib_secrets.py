@@ -11,6 +11,8 @@ only the HTTP status (or the CLI's exit code), never the response body.
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -153,9 +155,10 @@ def remove_plan(pid: str) -> dict:
         raise ValueError("only a plan added in the panel can be removed")
     if target.get("env"):
         path = secrets_path()
-        values = _read(path)
-        if values.pop(target["env"], None) is not None:
-            _write(path, values, HEADER)
+        with _locked(path):
+            values = _read(path)
+            if values.pop(target["env"], None) is not None:
+                _write(path, values, HEADER)
     _save_plans([p for p in plans if p["id"] != pid])
     return {"ok": True, "id": pid, "removed": True}
 
@@ -197,8 +200,8 @@ def _read(path: Path) -> dict[str, str]:
     out: dict[str, str] = {}
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError:
-        return out
+    except FileNotFoundError:
+        return out  # any other failure must reach the caller: saving over it would erase every key
     for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -206,6 +209,25 @@ def _read(path: Path) -> dict[str, str]:
         k, _, v = line.partition("=")
         out[k.strip()] = v.strip()
     return out
+
+
+@contextlib.contextmanager
+def _locked(path: Path):
+    """One writer at a time, across threads and processes: read, change and write are one step."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path.with_name(path.name + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would carry the key to another address: the 3xx itself is the answer."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 def _meta_path(path: Path) -> Path:
@@ -275,17 +297,18 @@ def set_key(pid: str, value: str) -> dict:
     if not VALUE_RE.match(value):
         raise ValueError("the key must be 8 to 512 printable characters, without spaces")
     path = secrets_path()
-    values = _read(path)
-    values[p["env"]] = value
-    _write(path, values, HEADER)
-    meta_path = _meta_path(path)
-    try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        meta = {}
-    meta[p["env"]] = {"saved_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-    meta_path.write_text(json.dumps(meta), encoding="utf-8")
-    os.chmod(meta_path, 0o600)
+    with _locked(path):
+        values = _read(path)
+        values[p["env"]] = value
+        _write(path, values, HEADER)
+        meta_path = _meta_path(path)
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = {}
+        meta[p["env"]] = {"saved_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        meta_path.write_text(json.dumps(meta), encoding="utf-8")
+        os.chmod(meta_path, 0o600)
     return {"ok": True, "id": pid, "configured": True}
 
 
@@ -294,9 +317,10 @@ def delete_key(pid: str) -> dict:
     if p is None or not p.get("env"):
         raise ValueError("this provider takes no key here")
     path = secrets_path()
-    values = _read(path)
-    if values.pop(p["env"], None) is not None:
-        _write(path, values, HEADER)
+    with _locked(path):
+        values = _read(path)
+        if values.pop(p["env"], None) is not None:
+            _write(path, values, HEADER)
     return {"ok": True, "id": pid, "configured": False}
 
 
@@ -344,7 +368,7 @@ def test_key(pid: str) -> dict:
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {val}",
                                                "User-Agent": "llms-surf-panel"})
     try:
-        with urllib.request.urlopen(req, timeout=TEST_TIMEOUT_S) as resp:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=TEST_TIMEOUT_S) as resp:
             code = resp.status
     except urllib.error.HTTPError as exc:
         code = exc.code

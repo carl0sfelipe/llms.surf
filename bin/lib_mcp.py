@@ -191,11 +191,15 @@ class McpServer:
             return {"ok": True, "counts": data["counts"], "items": slim, "sources": data["sources"]}
         if name == "events":
             item = self._item(_req(args, "id"))
-            limit = args.get("limit") if isinstance(args.get("limit"), int) else 50
+            limit = args.get("limit", 50)
+            if isinstance(limit, bool) or not isinstance(limit, int):
+                limit = 50
+            if limit < 0:
+                raise ToolError("limit must be zero or more")
             merged = sorted([{"kind": "step", **s} for s in item["steps"]] +
                             [{"kind": "thinking", **t} for t in item["thinking"]],
-                            key=lambda e: e.get("ts") or "")
-            return {"ok": True, "id": item["id"], "state": item["state"], "events": merged[-limit:]}
+                            key=lambda e: (e.get("ts") or "", e.get("seq") or float("inf")))
+            return {"ok": True, "id": item["id"], "state": item["state"], "events": merged[-limit:] if limit else []}
         if name == "delegate":
             return self._delegate(args)
         raise ToolError(f"unknown tool: {name}")
@@ -214,12 +218,15 @@ class McpServer:
         created = dl.create(self.logs_dir, title, adapter, model, source="mcp", state="queued")
         did = created["id"]
         task = did.replace("d-", "dlg-", 1)
-        self.spec_dir.mkdir(parents=True, exist_ok=True)
         spec_path = self.spec_dir / f"{task}.md"
-        spec_path.write_text(spec, encoding="utf-8")
         # the task name links the dispatch run back to this item (lib_delegations.merge_dispatch_events)
         dl.append(self.logs_dir, {"op": "link", "id": did, "task": task})
-        answer = self.dispatch_fn(adapter, mode, spec_path, task, model) or {}
+        try:
+            self.spec_dir.mkdir(parents=True, exist_ok=True)
+            spec_path.write_text(spec, encoding="utf-8")
+            answer = self.dispatch_fn(adapter, mode, spec_path, task, model) or {}
+        except Exception as exc:  # noqa: BLE001 — whatever broke, the item must not stay queued for ever
+            answer = {"error": f"{type(exc).__name__}: {exc}"}
         if not answer.get("ok"):
             dl.set_state(self.logs_dir, did, "failed", f"dispatch did not start: {answer.get('error')}")
             raise ToolError(f"dispatch did not start: {answer.get('error')}")

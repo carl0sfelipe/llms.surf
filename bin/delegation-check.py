@@ -62,8 +62,10 @@ def mean_attempts(workdir, executor):
         try:
             row = json.loads(line)
             if row.get("model_id") == executor and "attempt" in row:
-                values.append(float(row["attempt"]))
-        except (ValueError, TypeError, AttributeError):
+                value = float(row["attempt"])
+                if math.isfinite(value) and value > 0:
+                    values.append(value)
+        except (ValueError, TypeError, AttributeError, OverflowError):
             continue
     return sum(values) / len(values) if len(values) >= 3 else DEFAULT_ATTEMPTS
 
@@ -113,7 +115,7 @@ def main():
             fail(3, f"delegation-check: {e}")
         spec_tok = math.ceil(len(text) * TOKENS_PER_CHAR)
         budgets = [int(n) for n in LINE_BUDGET.findall(section(text, DELIVERABLES))]
-        if not budgets:
+        if sum(budgets) <= 0:
             fail(3, 'delegation-check: declare a line budget under DELIVERABLES (e.g. "file.py (<= 80 lines)")')
         output_tok = sum(budgets) * TOKENS_PER_LINE
         context_files = BACKTICKED.findall(section(text, VERIFIED_DATA))

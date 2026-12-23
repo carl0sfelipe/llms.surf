@@ -570,7 +570,7 @@ def glm_subscriptions(now: datetime) -> list[dict]:
         rate = _sampled_rate(points, 1.0 if short else 24.0)
         w = {"window_id": wid, "label": label, "limit": 100, "used": round(float(pct), 2),
              "reset_at": reset_iso, "rate_estimated": True}
-        if wid == "weekly":
+        if wid in ("weekly", "short_5h"):  # the owner may spend a reset on either window
             w["extra_resets"] = extra_resets("glm")
         if rate is not None:
             if short:

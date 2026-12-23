@@ -21,6 +21,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import threading
+import signal
+import atexit
 import os
 import re
 import shlex
@@ -178,12 +181,30 @@ def main() -> int:
     started = time.monotonic()
     try:
         proc = subprocess.Popen(cmd, cwd=a.workdir, env=env, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, bufsize=1)
+                                stderr=subprocess.STDOUT, text=True, bufsize=1, start_new_session=True)
     except FileNotFoundError:
         dl.set_state(a.logs_dir, did, "failed", f"{cmd[0]} is not installed")
         _emit_usage(a, eng, model, False, 3, 0.0, {}, [f"{cmd[0]} is not installed"])
         print(did)
         return 3
+    # A clock of its own: an engine that prints nothing must be stopped too, with everything it started.
+    timed_out = threading.Event()
+
+    def stop_group() -> None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    def expire() -> None:
+        timed_out.set()
+        stop_group()
+
+    clock = threading.Timer(max(0.0, a.timeout), expire)
+    clock.daemon = True
+    clock.start()
+    atexit.register(lambda: proc.poll() is None and stop_group())
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     tail: list[str] = []
     assert proc.stdout is not None
     for line in proc.stdout:
@@ -205,11 +226,11 @@ def main() -> int:
             dl.add_step(a.logs_dir, did, text)
             steps += 1
             last_step = now
-        if now - started > a.timeout:
-            proc.kill()
-            dl.add_step(a.logs_dir, did, f"stopped after {a.timeout} s")
-            break
     rc = proc.wait()
+    clock.cancel()
+    if timed_out.is_set():
+        dl.add_step(a.logs_dir, did, f"stopped after {a.timeout} s")
+        rc = rc or 124
     seconds = time.monotonic() - started
     minutes = seconds / 60
     usage = []

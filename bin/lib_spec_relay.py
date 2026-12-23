@@ -266,7 +266,10 @@ def open_bundle(bundle: bytes, passphrase: str) -> str:
 def _passphrase_from_file(path: Path) -> str:
     if not path.is_file():
         raise RelayError(f"passphrase file not found: {path}")
-    secret = path.read_bytes().decode("utf-8", "replace").rstrip("\r\n")
+    try:
+        secret = path.read_bytes().decode("utf-8").rstrip("\r\n")
+    except UnicodeDecodeError:  # replacing the bytes would let two different files open the same bundle
+        raise RelayError(f"passphrase file is not text: {path.name} (make one with: openssl rand -base64 32)") from None
     if not secret:
         raise RelayError(f"passphrase file is empty: {path.name}")
     return secret

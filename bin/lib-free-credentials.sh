@@ -54,7 +54,7 @@ free_cred_has_provider() {
 import json, sys
 try:
     auth = json.load(open(sys.argv[1], encoding="utf-8"))
-except (json.JSONDecodeError, OSError):
+except (ValueError, OSError):  # ValueError covers broken JSON and broken UTF-8
     sys.exit(3)
 sys.exit(0 if isinstance(auth, dict) and sys.argv[2] in auth else 1)
 PYAUTH
@@ -77,10 +77,13 @@ PYAUTH
 import json, sys
 try:
     cfg = json.load(open(sys.argv[1], encoding="utf-8"))
-except (json.JSONDecodeError, OSError):
+except (ValueError, OSError):  # ValueError covers broken JSON and broken UTF-8
     sys.exit(3)
-prov = (cfg.get("provider") or {}).get(sys.argv[2]) if isinstance(cfg, dict) else None
-has_base = bool(prov and isinstance(prov, dict) and (prov.get("options") or {}).get("baseURL"))
+provs = cfg.get("provider") if isinstance(cfg, dict) else None
+if not isinstance(cfg, dict) or not isinstance(provs or {}, dict):
+    sys.exit(3)
+prov = (provs or {}).get(sys.argv[2])
+has_base = bool(prov and isinstance(prov, dict) and isinstance(prov.get("options"), dict) and prov["options"].get("baseURL"))
 sys.exit(0 if has_base else 1)
 PYCFG
     then
@@ -105,14 +108,14 @@ auth_p, cfg_p = sys.argv[1], sys.argv[2]
 try:
     auth = json.load(open(auth_p, encoding="utf-8"))
     names += [k for k in auth if isinstance(auth, dict)]
-except (json.JSONDecodeError, OSError, TypeError):
+except (ValueError, OSError, TypeError):
     pass
 try:
     cfg = json.load(open(cfg_p, encoding="utf-8"))
     provs = cfg.get("provider") or {}
     names += [k for k, v in provs.items()
               if isinstance(v, dict) and (v.get("options") or {}).get("baseURL")]
-except (json.JSONDecodeError, OSError, AttributeError):
+except (ValueError, OSError, AttributeError):
     pass
 for n in sorted(set(names)):
     print(n)

@@ -133,6 +133,7 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 def fold_store(records: list[dict]) -> dict[str, dict]:
     items: dict[str, dict] = {}
+    order = 0
     for rec in records:
         did = str(rec.get("id", ""))
         op = rec.get("op")
@@ -152,14 +153,16 @@ def fold_store(records: list[dict]) -> dict[str, dict]:
         if op == "link":
             item["task"] = str(rec.get("task", ""))
         elif op == "step":
-            entry = {"ts": ts, "text": rec.get("text", "")}
+            order += 1  # several notes may share one second: keep the order they were written in
+            entry = {"ts": ts, "seq": order, "text": rec.get("text", "")}
             if rec.get("kind") == "thinking":
                 item["thinking"].append(entry)
             else:
                 item["steps"].append(entry)
         elif op == "state" and rec.get("state") in STATES:
             if rec["state"] != item["state"]:
-                item["steps"].append({"ts": ts, "text": f"state: {rec['state']}"})
+                order += 1
+                item["steps"].append({"ts": ts, "seq": order, "text": f"state: {rec['state']}"})
             item["state"] = rec["state"]
             if rec.get("summary"):
                 item["summary"] = rec["summary"]
