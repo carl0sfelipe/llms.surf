@@ -70,6 +70,9 @@ CLAIM = re.compile(
     r'hoje|atualmente|não\s+existe|tem\s+\d|contém|aponta\s+para|'
     r'está\s+em|ficaram|continua)\b', re.I)
 
+# A sentence that says the thing is absent: asking for it on disk would block a true spec.
+ABSENT = re.compile(r'\b(não\s+existem?|ainda\s+não\s+há|do(?:es)?\s+not\s+exist)\b', re.I)  # english-ok: spec text
+
 # Literais que não valem checar: prosa curta, comandos de shell, nome de campo
 # JSON, número solto. Cada exclusão aqui é uma fonte de falso positivo medida.
 SKIP_EXACT = {"main", "dist", "src", "exports", "main:", "types", "declare const",
@@ -192,7 +195,7 @@ def claim_literals(text: str, skip: str) -> dict[str, str]:
     flat = unwrap(text)
     skip_flat = unwrap(skip)
     for sent in re.split(r'(?<=[.:;])\s+|\n{2,}', flat):
-        if not sent or not CLAIM.search(sent):
+        if not sent or ABSENT.search(sent) or not CLAIM.search(sent):
             continue
         if sent in skip_flat:
             continue  # já coberta pela seção 'Dados verificados'
@@ -240,7 +243,8 @@ def main() -> int:
 
     # origem de cada literal, para a mensagem de erro apontar onde corrigir
     origem: dict[str, str] = {}
-    for lit in BACKTICK.findall(m.group(1)):
+    stated = [s for s in re.split(r'(?<=[.:;])\s+|\n{2,}|\n(?=\s*[-*])', unwrap(m.group(1))) if not ABSENT.search(s)]
+    for lit in (lit for s in stated for lit in BACKTICK.findall(s)):
         lit = lit.strip()
         if interesting(lit):
             origem.setdefault(lit, "seção 'Dados verificados'")

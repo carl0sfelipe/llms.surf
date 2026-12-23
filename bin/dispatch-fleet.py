@@ -43,6 +43,7 @@ import os
 import queue
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -92,13 +93,14 @@ def oracle_of(spec: str) -> str | None:
 
 
 def run(cmd: list[str], cwd: Path, timeout: int, env: dict | None = None) -> tuple[int, str]:
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, text=True, errors="replace", start_new_session=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
-        done = subprocess.run(cmd, cwd=cwd, env=env, text=True, timeout=timeout, errors="replace",
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        return done.returncode, done.stdout
-    except subprocess.TimeoutExpired as err:
-        out = err.stdout or ""
-        return 124, out if isinstance(out, str) else out.decode(errors="replace")
+        out = proc.communicate(timeout=timeout)[0]
+        return proc.returncode, out
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)  # what the command started must not outlive it
+        return 124, proc.communicate()[0] or ""
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -108,7 +110,9 @@ def git(cwd: Path, *args: str) -> str:
 def clone(source: Path, target: Path) -> None:
     """A private copy with one base commit. Uncommitted work in the source is part of the base."""
     shutil.rmtree(target, ignore_errors=True)
-    shutil.copytree(source, target, symlinks=True, ignore=shutil.ignore_patterns(".git", ".dispatch", "__pycache__"))
+    # The source may hold fleet.json and its fleet-out: the copy must not meet itself.
+    skip = shutil.ignore_patterns(".git", ".dispatch", "__pycache__", *(["fleet-out"] if target.is_relative_to(source) else []))
+    shutil.copytree(source, target, symlinks=True, ignore=skip)
     git(target, "init", "-q")
     # Untracked files of our own tooling must not look like the model's work.
     (target / ".git/info").mkdir(exist_ok=True)
@@ -252,6 +256,10 @@ def dispatch(item: dict, lane: dict, env: dict, attempt: int, spec: Path) -> tup
             time.sleep(2)  # the exit file is written right after the process ends
             break
         time.sleep(2)
+    # The finalizer runs the same oracle for the ledger, in the same folder: let it end before we judge.
+    meta, limit = done.with_suffix(".meta"), time.time() + item["oracle_timeout"] + 60
+    while meta.exists() and time.time() < limit:
+        time.sleep(0.5)
     try:
         return int(done.read_text()), log
     except (OSError, ValueError):
@@ -345,8 +353,10 @@ def work_on(item: dict, lanes: dict, closed: dict, env: dict) -> dict:
         spec = item["spec_path"] if attempt == 1 else retry_spec(item, attempt, words)
         code, log = dispatch(item, lanes[lane_name], env, attempt, spec)
         result.update(attempts=attempt, lane=lane_name, log=str(log))
+        spent = result.setdefault("by_lane", {}).setdefault(lane_name, dict.fromkeys(used, 0))
         for key, value in tokens(log).items():
             used[key] += value
+            spent[key] += value
         passed, words = judge(item)
         if passed:
             result["passed"] = True
@@ -404,7 +414,8 @@ def keeps(item: dict, newest: dict[str, dict]) -> bool:
 
 def load(path: Path, only: str | None) -> tuple[dict, list[dict]]:
     doc, base = json.loads(path.read_text()), path.resolve().parent
-    out, run_id, items = base / "fleet-out", "f" + time.strftime("%d%H%M%S"), []
+    # Two fleets may start in the same second: the process id keeps their logs and pid files apart.
+    out, run_id, items = base / "fleet-out", f"f{time.strftime('%d%H%M%S')}p{os.getpid()}", []
     names = [i["name"] for i in doc["items"]]
     if len(set(names)) != len(names):
         raise ValueError("two items have the same name")
@@ -425,6 +436,8 @@ def load(path: Path, only: str | None) -> tuple[dict, list[dict]]:
                       "reference": (base / Path(reference).expanduser()).resolve() if reference else None,
                       "oracle": oracle, "base": base, "protected": {}, "dir": folder, "work": folder / "work", "run": run_id,
                       "source": (base / Path(raw["workdir"]).expanduser()).resolve()})
+    if not items:
+        raise ValueError(f"no item named {only}" if only else "no items")
     out.mkdir(exist_ok=True)
     return doc["lanes"], items
 

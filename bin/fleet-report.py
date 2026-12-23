@@ -57,23 +57,28 @@ def read_results(paths: list[Path]) -> tuple[list[dict], int, int, list[dict]]:
 def build_report(paths: list[Path]) -> dict:
     rows, no_lane, unreadable, failed = read_results(paths)
     grouped: dict[str, list[dict]] = {}
+    spent: dict[str, int] = {}  # an item that changed plans charges each one only for its own tokens
     for rec in rows:
         grouped.setdefault(rec["lane"], []).append(rec)
+        for lane, used in (rec.get("by_lane") or {rec["lane"]: rec.get("tokens") or {}}).items():
+            grouped.setdefault(lane, [])
+            spent[lane] = spent.get(lane, 0) + used.get("output", 0)
 
     lanes = []
     for name, items in grouped.items():
         passed = sum(1 for r in items if r.get("passed"))
         first_try = sum(1 for r in items if r.get("passed") and r.get("attempts") == 1)
         seconds = [r.get("seconds", 0) for r in items]
-        outputs = [(r.get("tokens") or {}).get("output", 0) for r in items]
+        outputs = [((r.get("by_lane") or {}).get(name) or r.get("tokens") or {}).get("output", 0) for r in items]
         lanes.append({
             "lane": name,
             "items": len(items),
             "passed": passed,
             "first_try": first_try,
-            "median_seconds": statistics.median(seconds),
-            "median_output": statistics.median(outputs),
-            "output_per_pass": round(sum(outputs) / passed) if passed else None,
+            "median_seconds": statistics.median(seconds) if items else None,
+            "median_output": statistics.median(outputs) if items else None,
+            "output": spent[name],
+            "output_per_pass": round(spent[name] / passed) if passed else None,
         })
     lanes.sort(key=lambda s: (-s["items"], str(s["lane"])))
     return {"lanes": lanes, "no_lane": no_lane, "unreadable": unreadable, "failed": failed}

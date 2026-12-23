@@ -117,8 +117,9 @@ def tokenize(cmd: str) -> list[str] | None:
 class Invocation:
     """Uma chamada de grep já resolvida: modo, padrão, arquivos, cwd."""
 
-    def __init__(self, tool: str, cwd: Path):
+    def __init__(self, tool: str, cwd: Path, root: Path):
         self.tool = tool
+        self.root = root.resolve()
         self.cwd = cwd
         self.flags: list[str] = []
         self.pattern: str | None = None
@@ -164,7 +165,7 @@ def parse_invocations(tokens: list[str], workdir: Path) -> list[Invocation]:
             i += 2
             continue
         if tok in GREPS:
-            inv = Invocation(tok, cwd)
+            inv = Invocation(tok, cwd, workdir)
             only_operands = False
             i += 1
             while i < len(tokens) and tokens[i] not in SEPARATORS:
@@ -308,6 +309,10 @@ def skeleton_probe(inv: Invocation) -> list[str]:
 
         for f in targets:
             path = inv.cwd / f
+            if path.is_dir():
+                continue  # grep -r over a folder: nothing to probe in one file
+            if not path.exists() and path.resolve().is_relative_to(inv.root):
+                continue  # the file can be the work itself; running the oracle tells
             if not path.is_file():
                 bad.append(
                     f"esqueleto `({g})` aponta para arquivo que não existe: "
