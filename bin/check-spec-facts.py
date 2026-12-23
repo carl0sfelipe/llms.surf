@@ -72,7 +72,7 @@ CLAIM = re.compile(
 
 # A sentence that says the thing is absent: asking for it on disk would block a true spec.
 # english-ok-begin: verbs that open a task line in a spec
-ORDER = re.compile(r'\s*(?:#+[^\n]*\n\s*)?(?:[-*]|\d+[.)])?\s*(?:crie|criar|gere|gerar|implemente|adicione|escreva|grave|troque|'
+ORDER = re.compile(r'\s*(?:#+ [^\n]*?\s)?(?:[-*]|\d+[.)])?\s*(?:crie|criar|gere|gerar|implemente|adicione|escreva|grave|troque|'
                    r'create|generate|implement|add|write|replace)\b', re.I)
 # english-ok-end
 ABSENT = re.compile(r'\b(não\s+existem?|ainda\s+não\s+há|do(?:es)?\s+not\s+exist)\b', re.I)  # english-ok: spec text
