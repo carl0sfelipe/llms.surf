@@ -1,7 +1,7 @@
 #!/bin/bash
 # tests/test-dispatch-fleet.sh — bin/dispatch-fleet.py end to end without a model: a fake opencode first
-# in PATH answers every lane, so gates, retries, closed lanes, read-only restore, hidden keys and lanes
-# running at the same time are all checked offline.
+# in PATH answers every lane, so gates, retries, closed lanes, read-only restore, hidden keys, lanes
+# running at the same time, --resume and stop_at are all checked offline.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d /tmp/llms-surf-fleet.XXXXXX)"
@@ -25,6 +25,7 @@ calls() { grep -c "^$1 " "$FAKE_CALLS"; }
 model_calls() { grep -c " $1 " "$FAKE_CALLS"; }
 words_of() { awk -v item="$1" '$1==item{printf "%s ", $5}' "$FAKE_CALLS"; }
 overlap() { awk -v x="$1" -v y="$2" '$1==x{xs=$3;xe=$4} $1==y{ys=$3;ye=$4} END{exit !(ys<xe && xs<ye)}' "$FAKE_CALLS"; }
+sha() { python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
 
 echo "── setup ──"
 SECRET_VALUE="sk-fleet-$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
@@ -33,6 +34,8 @@ printf 'FAKE_PROVIDER_KEY=%s\n' "$SECRET_VALUE" > "$TMP/secrets.env"
 # Everything the chain writes goes to the temp folder, and no run announces itself over the network.
 export PATH="$TMP/bin:$PATH" HOME="$TMP/home" FAKE_CALLS="$TMP/calls.log"
 export LLMS_SURF_SECRETS="$TMP/secrets.env" LOG_DIR="$TMP/logs" PID_DIR="$TMP/pids" LEDGER_DIR="$TMP/ledger"
+# No Z.ai key anywhere: the one plan reader (bin/lib_pacing_sources.py) finds nothing and stays offline.
+export ORACFIT_SECRETS_FILE="$TMP/none"
 export ORACFIT_USAGE_DIR="$TMP/usage" ORACFIT_USO_DIR="$TMP/uso" ORACFIT_USAGE_OBS="$TMP/observations.jsonl"
 export ORACFIT_NTFY_TOPIC=""
 
@@ -49,7 +52,7 @@ while [ $# -gt 0 ]; do
 done
 item="$(basename "$(dirname "$PWD")")"
 start="$(date +%s.%N)"
-words=no; grep -q "oracle: greeting.txt" <<<"$prompt" && words=yes
+reason=stop; words=no; grep -q "oracle: greeting.txt" <<<"$prompt" && words=yes
 case "${model##*/}" in
   dry)   echo "provider error: rate limit exceeded (HTTP 429) modelID=dry" >&2; rc=1 ;;
   broke) echo "provider error: insufficient balance modelID=broke" >&2; rc=1 ;;
@@ -60,14 +63,21 @@ case "${model##*/}" in
            echo "hello PINEAPPLE" > greeting.txt
          fi
          rc=0 ;;
+  cut)   rc=0; if [ "$(grep -c "^$item " "$FAKE_CALLS")" -lt 2 ]; then reason=unknown; else echo "hello PINEAPPLE" > greeting.txt; fi ;;
+  dead)  rc=0; reason=unknown ;;
+  long)  rc=0; if grep -q "reached the output limit" <<<"$prompt"; then echo "hello PINEAPPLE" > greeting.txt; else reason=length; fi ;;
   *)     echo "hello PINEAPPLE" > greeting.txt; rc=0 ;;
 esac
-# The starts are spaced on purpose, so a run has to last longer than the gap for two lanes to overlap.
-case "${model##*/}" in good) sleep 4 ;; *) sleep 0.5 ;; esac
+# These two items wait for each other, so they overlap only when two lanes really run at once.
+case "$item" in
+  plain|alpha) : > "$FAKE_CALLS.$item"
+               for _ in $(seq 60); do [ -e "$FAKE_CALLS.plain" ] && [ -e "$FAKE_CALLS.alpha" ] && break; sleep 0.5; done ;;
+esac
+sleep 0.5
 end="$(date +%s.%N)"
 printf '%s %s %s %s %s %s\n' "$item" "$model" "$start" "$end" "$words" \
   "$([ -n "${FAKE_PROVIDER_KEY:-}" ] && echo yes || echo no)" >> "$FAKE_CALLS"
-echo '{"type":"step_finish","part":{"tokens":{"input":12,"output":7,"reasoning":0,"cache":{"read":0}}}}'
+echo '{"type":"step_finish","part":{"reason":"'"$reason"'","tokens":{"input":12,"output":7,"reasoning":0,"cache":{"read":0}}}}'
 exit "$rc"
 SH
 chmod +x "$TMP/bin/opencode"
@@ -185,6 +195,103 @@ python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/d/fleet.json" --gate-only >"$TMP/d.o
 check "the gate accepts an oracle that passes on the reference answer" 'grep -q "^ready   solvable" "$TMP/d.out"'
 check "the gate blocks an oracle that rejects the reference answer" 'grep -q "^BLOCKED unsolvable" "$TMP/d.out"'
 check "the model starts from the base, without the reference answer" '[ ! -e "$TMP/d/fleet-out/solvable/work/greeting.txt" ]'
+
+echo "── --resume ──"
+mkdir -p "$TMP/e/specs"
+cp -r "$TMP/src" "$TMP/e/src"
+cp "$TMP/specs/good.md" "$TMP/e/specs/good.md"
+cat > "$TMP/e/fleet.json" <<'JSON'
+{"lanes": {"good": {"model": "fake/quick"}, "never": {"model": "fake/never"}},
+ "items": [{"name": "again", "spec": "specs/good.md", "workdir": "src", "lane": "never", "attempts": 1},
+           {"name": "kept", "spec": "specs/good.md", "workdir": "src", "lane": "good", "attempts": 1}]}
+JSON
+python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/e/fleet.json" >"$TMP/e1.out" 2>&1
+rc_e1=$?
+E="$TMP/e/fleet-out/results.jsonl"
+check "without --resume a passing item passes and a failing one fails" '[ "$rc_e1" -eq 1 ] && [ "$(jget "$E" kept passed)" = True ] && [ "$(jget "$E" again passed)" = False ]'
+check "every result carries the fingerprint of its spec text" '[ "$(jget "$E" kept fingerprint)" = "$(sha "$TMP/e/specs/good.md")" ] && [ "$(jget "$E" again fingerprint)" = "$(sha "$TMP/e/specs/good.md")" ]'
+# The fix between the two runs: the failing item moves to the lane that delivers.
+cat > "$TMP/e/fleet.json" <<'JSON'
+{"lanes": {"good": {"model": "fake/quick"}, "never": {"model": "fake/never"}},
+ "items": [{"name": "again", "spec": "specs/good.md", "workdir": "src", "lane": "good", "attempts": 1},
+           {"name": "kept", "spec": "specs/good.md", "workdir": "src", "lane": "good", "attempts": 1}]}
+JSON
+# No model writes these files: one must survive in the clone that is kept, the other must not in a fresh one.
+echo stale > "$TMP/e/fleet-out/again/work/stale.txt"
+echo mine > "$TMP/e/fleet-out/kept/work/marker.txt"
+cp "$TMP/e/fleet-out/kept/change.patch" "$TMP/kept.patch"
+BEFORE=$(wc -l < "$FAKE_CALLS")
+python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/e/fleet.json" --resume >"$TMP/e2.out" 2>&1
+rc_e2=$?
+tail -n 1 "$E" > "$TMP/e2.results"
+check "--resume runs only the item that had not passed, and it passes" '[ "$rc_e2" -eq 0 ] && [ "$(jget "$TMP/e2.results" again name passed lane)" = "again True good" ] && [ "$(wc -l < "$FAKE_CALLS")" -eq $((BEFORE + 1)) ]'
+check "one line per kept item starts with kept and its name, and it is not gated" '[ "$(grep -cx "kept    kept" "$TMP/e2.out")" -eq 1 ] && ! grep -q "^ready   kept" "$TMP/e2.out"'
+# .dispatch is the chain's own folder, and its finalizer writes there a few seconds after a run: not the clone.
+check "the clone, the patch and the results of a kept item stay as they are" '[ -e "$TMP/e/fleet-out/kept/work/marker.txt" ] && cmp -s "$TMP/e/fleet-out/kept/change.patch" "$TMP/kept.patch" && [ -z "$(find "$TMP/e/fleet-out/kept" -name .dispatch -prune -o -newer "$TMP/kept.patch" -print)" ] && [ "$(wc -l < "$E")" -eq 3 ]'
+check "an item that failed starts from a fresh clone" '[ ! -e "$TMP/e/fleet-out/again/work/stale.txt" ]'
+BEFORE=$(wc -l < "$FAKE_CALLS")
+python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/e/fleet.json" --resume >"$TMP/e3.out" 2>&1
+rc_e3=$?
+check "nothing left to do: exit 0 and no model is called" '[ "$rc_e3" -eq 0 ] && [ "$(wc -l < "$FAKE_CALLS")" -eq "$BEFORE" ] && [ "$(grep -c "^kept " "$TMP/e3.out")" -eq 2 ]'
+printf '\n' >> "$TMP/e/specs/good.md"
+python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/e/fleet.json" --resume >"$TMP/e4.out" 2>&1
+rc_e4=$?
+tail -n 2 "$E" > "$TMP/e4.results"
+check "an item whose spec changed since it passed runs again, with the new fingerprint" '[ "$rc_e4" -eq 0 ] && ! grep -q "^kept " "$TMP/e4.out" && [ "$(wc -l < "$FAKE_CALLS")" -eq $((BEFORE + 2)) ] && [ "$(jget "$TMP/e4.results" kept fingerprint)" = "$(sha "$TMP/e/specs/good.md")" ]'
+python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/e/fleet.json" >"$TMP/e5.out" 2>&1
+rc_e5=$?
+check "without --resume every item runs again, passed or not" '[ "$rc_e5" -eq 0 ] && ! grep -q "^kept " "$TMP/e5.out" && [ "$(wc -l < "$FAKE_CALLS")" -eq $((BEFORE + 4)) ]'
+
+echo "── stop_at ──"
+mkdir -p "$TMP/f/specs"
+cp -r "$TMP/src" "$TMP/f/src"
+cp "$TMP/specs/good.md" "$TMP/f/specs/good.md"
+cat > "$TMP/f/fleet.json" <<'JSON'
+{"lanes": {"full": {"model": "fake/quick", "parallel": 2, "stop_at": 80, "fallback": "spare"},
+            "spare": {"model": "fake/other"}},
+ "items": [{"name": "early", "spec": "specs/good.md", "workdir": "src", "lane": "full", "attempts": 1},
+           {"name": "late", "spec": "specs/good.md", "workdir": "src", "lane": "full", "attempts": 1}]}
+JSON
+# DISPATCH_FLEET_USAGE gives the use of each lane by name, in place of the readers: nothing touches the network.
+for case in over under unknown; do cp -r "$TMP/f" "$TMP/f-$case"; done
+QUICK=$(model_calls fake/quick)
+DISPATCH_FLEET_USAGE='{"full": 81}' python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/f-over/fleet.json" >"$TMP/f-over.out" 2>&1
+rc_f1=$?
+F="$TMP/f-over/fleet-out/results.jsonl"
+check "a plan at its stop_at loses its lane before any item starts there" '[ "$rc_f1" -eq 0 ] && [ "$(jget "$F" early passed lane)" = "True spare" ] && [ "$(jget "$F" late passed lane)" = "True spare" ] && [ "$(model_calls fake/quick)" -eq "$QUICK" ]'
+check "the lane and the percentage are said once, even with two workers" '[ "$(grep -cx "lane full stopped: its plan is at 81%, stop_at 80" "$TMP/f-over.out")" -eq 1 ]'
+check "a plan stopped at stop_at is not reported as run out" '! grep -q "plans that ran out" "$TMP/f-over.out"'
+DISPATCH_FLEET_USAGE='{"full": 79}' python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/f-under/fleet.json" >"$TMP/f-under.out" 2>&1 &
+RUN_UNDER=$!
+DISPATCH_FLEET_USAGE='{}' python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/f-unknown/fleet.json" >"$TMP/f-unknown.out" 2>&1 &
+RUN_UNKNOWN=$!
+mkdir -p "$TMP/h"; cp -r "$TMP/f/src" "$TMP/f/specs" "$TMP/h/"
+cat > "$TMP/h/fleet.json" <<'JSON'
+{"lanes": {"cut": {"model": "fake/cut"}, "dead": {"model": "fake/dead"}, "long": {"model": "fake/long"}},
+ "items": [{"name": "dropped", "spec": "specs/good.md", "workdir": "src", "lane": "cut", "attempts": 1},
+           {"name": "gone", "spec": "specs/good.md", "workdir": "src", "lane": "dead", "attempts": 1},
+           {"name": "wordy", "spec": "specs/good.md", "workdir": "src", "lane": "long", "attempts": 2}]}
+JSON
+python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/h/fleet.json" >"$TMP/h.out" 2>&1
+H="$TMP/h/fleet-out/results.jsonl"
+check "an answer the provider dropped does not use up the only attempt" '[ "$(jget "$H" dropped passed attempts)" = "True 3" ]'
+check "a provider that always drops the answer is given up after two extra tries" '[ "$(jget "$H" gone passed attempts)" = "False 3" ]'
+check "a turn cut by the output limit is told so, and passes next" '[ "$(jget "$H" wordy passed attempts)" = "True 2" ]'
+wait "$RUN_UNDER"; rc_f2=$?
+wait "$RUN_UNKNOWN"; rc_f3=$?
+check "a plan under its stop_at keeps its lane" '[ "$rc_f2" -eq 0 ] && ! grep -q "^lane full stopped" "$TMP/f-under.out" && [ "$(jget "$TMP/f-under/fleet-out/results.jsonl" early lane)" = full ] && [ "$(jget "$TMP/f-under/fleet-out/results.jsonl" late lane)" = full ]'
+check "a lane the percentages do not name has an unknown use and stays open" '[ "$rc_f3" -eq 0 ] && ! grep -q "^lane full stopped" "$TMP/f-unknown.out" && [ "$(jget "$TMP/f-unknown/fleet-out/results.jsonl" early lane)" = full ] && [ "$(jget "$TMP/f-unknown/fleet-out/results.jsonl" late lane)" = full ]'
+
+echo "── stop_at with the plan reader ──"
+cp -r "$TMP/f" "$TMP/g"
+cat > "$TMP/g/fleet.json" <<'JSON'
+{"lanes": {"zai": {"model": "zai-coding/quick", "stop_at": 1}},
+ "items": [{"name": "zai", "spec": "specs/good.md", "workdir": "src", "lane": "zai", "attempts": 1}]}
+JSON
+# Without DISPATCH_FLEET_USAGE only a model under zai-coding/ has a reader; here it reads no key at all.
+env -u DISPATCH_FLEET_USAGE python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/g/fleet.json" >"$TMP/g.out" 2>&1
+rc_g=$?
+check "a reader that reads nothing leaves the lane open" '[ "$rc_g" -eq 0 ] && ! grep -q "^lane zai stopped" "$TMP/g.out" && [ "$(jget "$TMP/g/fleet-out/results.jsonl" zai passed lane)" = "True zai" ]'
 
 echo "── keys ──"
 check "the fake key reached the runner" '[ "$(grep -c " yes$" "$FAKE_CALLS")" -gt 0 ]'
