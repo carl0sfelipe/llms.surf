@@ -33,7 +33,7 @@ faltando=()
 # trazia a cláusula com acento era reprovada, e o autor era mandado acrescentar
 # o que já estava lá. Descoberto em 2026-07-28 ao escrever as specs SEP-01..03.
 # english-ok-begin: each clause is accepted in Portuguese and in English (README shows `## Oracle`)
-grep -qiE 'n(a|ã)o invente|n(a|ã)o acrescente|sem inventar|nenhum n(u|ú)mero al(e|é)m|al(e|é)m destes|do not invent|don.t invent|never invent|nothing beyond|no number beyond' "$SPEC" \
+grep -qiE '(n(a|ã)o|nem|nunca) invente|n(a|ã)o acrescente|sem inventar|nenhum n(u|ú)mero al(e|é)m|al(e|é)m destes|do not invent|don.t invent|never invent|nothing beyond|no number beyond' "$SPEC" \
   || faltando+=("cláusula anti-invenção (ex.: 'Nao invente numero, prazo ou fonte alem dos listados')")
 
 # 2. Bloco de dados verificados.

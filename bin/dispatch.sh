@@ -50,8 +50,12 @@ BIN_DIR="$(cd "$(dirname "$0")" && pwd)"
 # Subshell: a lib religa errexit por dentro; só o rc dela interessa
 # (0=ok, 1=gate reprovou, 2=oráculo quebrado, 3=uso).
 PF_RC=0
-# shellcheck source=lib-oracfit-preflight.sh
-( source "$BIN_DIR/lib-oracfit-preflight.sh" && oracfit_preflight "$SPEC_FILE" "$PWD" ) || PF_RC=$?
+# DISPATCH_RESUME=1: a second attempt over half-done work. Set only by a caller that already ran
+# these gates on the first attempt (bin/dispatch-fleet.py); the tree no longer matches the spec facts.
+if [ "${DISPATCH_RESUME:-0}" != "1" ]; then
+  # shellcheck source=lib-oracfit-preflight.sh
+  ( source "$BIN_DIR/lib-oracfit-preflight.sh" && oracfit_preflight "$SPEC_FILE" "$PWD" ) || PF_RC=$?
+fi
 if [ "$PF_RC" -ne 0 ]; then
   echo "❌ preflight reprovou (rc=$PF_RC) — nenhum modelo chamado, nenhum token gasto." >&2
   exit "$PF_RC"
@@ -155,6 +159,20 @@ else
   SILENT_LIMIT="${DISPATCH_SILENT_LIMIT:-$((TIMEOUT + 60))}"
   echo "   ⓘ runner não streama (STREAMS_OUTPUT=0) — detector de silêncio desligado; teto de ${TIMEOUT}s continua valendo."
 fi
+# The runner puts the model in its own process group, so killing the group of $PID is not enough:
+# the model stayed alive and kept spending quota. Collect every descendant first, then kill them all.
+kill_run_tree() {
+  local all="$1" next="$1"
+  while [ -n "$next" ]; do
+    next=$(ps -eo pid=,ppid= | awk -v parents="$next" '
+      BEGIN { n = split(parents, p, " "); for (i = 1; i <= n; i++) seen[p[i]] = 1 }
+      ($2 in seen) { printf "%s ", $1 }')
+    all="$all $next"
+  done
+  kill -9 -"$1" 2>/dev/null
+  # shellcheck disable=SC2086
+  kill -9 $all 2>/dev/null
+}
 (
   ELAPSED=0
   LAST_SIZE=0
@@ -178,8 +196,7 @@ fi
         sed -i '' -e 's/^status: .*/status: blocked/' -e "s/^bloqueio: .*/bloqueio: watchdog: silêncio de ${SILENT}s sem output/" "$DISPATCH_ARTEFATO" 2>/dev/null \
           || sed -i -e 's/^status: .*/status: blocked/' -e "s/^bloqueio: .*/bloqueio: watchdog: silêncio de ${SILENT}s sem output/" "$DISPATCH_ARTEFATO"
       fi
-      kill -9 -"$PID" 2>/dev/null   # grupo inteiro (incidente incidents/2026-07-24-timeout-matava-so-o-filho-neto-sobrevivi.md): neto segura o pipe
-      kill -9 "$PID" 2>/dev/null
+      kill_run_tree "$PID"
       break
     fi
     if [ "$ELAPSED" -ge "$TIMEOUT" ]; then
@@ -189,8 +206,7 @@ fi
         sed -i '' -e 's/^status: .*/status: blocked/' -e "s/^bloqueio: .*/bloqueio: watchdog: teto de ${TIMEOUT}s atingido/" "$DISPATCH_ARTEFATO" 2>/dev/null \
           || sed -i -e 's/^status: .*/status: blocked/' -e "s/^bloqueio: .*/bloqueio: watchdog: teto de ${TIMEOUT}s atingido/" "$DISPATCH_ARTEFATO"
       fi
-      kill -9 -"$PID" 2>/dev/null   # grupo inteiro (incidente incidents/2026-07-24-timeout-matava-so-o-filho-neto-sobrevivi.md)
-      kill -9 "$PID" 2>/dev/null
+      kill_run_tree "$PID"
       break
     fi
   done
