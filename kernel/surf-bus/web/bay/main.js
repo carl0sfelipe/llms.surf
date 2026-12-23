@@ -119,7 +119,7 @@ for (let i = 0; i < (lite ? 6 : touch ? 12 : 24); i++) {
 }
 const riders = atlas.runs.slice(-9).reverse().map((run, i) => {
   const p = makePerson(THREE, kit.get(crowdNames[i % 6]), 1.35), [a, b] = paintOf(run.family), board = makeBoard(THREE, a, b);
-  p.root.add(board); p.body.rotation.y = Math.PI / 2.6; p.body.position.y = 0.08; p.play('crouch'); scene.add(p.root);
+  p.root.add(board); p.body.rotation.y = Math.PI / 2.6; p.body.position.y = 0.08; p.play('holding-both'); scene.add(p.root);
   const at = new THREE.Vector3(); label(run.name, 'rider', at, 85);
   return { ...p, run, at, lane: -62 + ((i * 53) % 118), k: i % SETS, h: hash(run.id) };
 });
@@ -318,7 +318,7 @@ function step(dt) {
     shardAt.forEach((p, i) => { if (!found.has(lessons[i].id) && Math.hypot(p.x - s.x, p.z - s.z) < 1.7) { const l = lessons[i]; found.add(l.id); store.set('found', [...found]); count(); chime([659, 880, 1175]); toast(`${t.lessonFound} · ${t.boxTitle[l.box.id] || l.box.title}`, l.title + (l.fix ? `. ${l.fix}` : ''), 11); } });
     $('ride').hidden = !s.riding && s.score < 1;
     if (s.riding && s.score > 12) $('toast').hidden = true;
-    if (!$('ride').hidden) { $('ride-score').textContent = Math.round(s.score); const best = Math.max(store.best ?? (store.best = store.get('ride', 0)), Math.round(s.best)); if (best > store.best) { store.best = best; store.set('ride', best); } $('ride-best').textContent = t.best(best); }
+    if (!$('ride').hidden) { $('ride-score').textContent = Math.round(s.score); const best = Math.max(store.best ?? (store.best = store.get('ride', 0)), Math.round(Math.max(s.best, s.score))); if (best > store.best) { store.best = best; store.set('ride', best); } $('ride-best').textContent = t.best(best); }
     const door = Object.entries(PLACES).find(([, p]) => Math.hypot(p.x - s.x, p.z - s.z) < 10.5), b = door ? null : town.near(s.x, s.z);
     const id = !$('sheet').hidden || s.surfing ? '' : door ? `d:${door[0]}` : b ? `b:${b.run.id}` : '';
     if (id !== promptFor) { promptFor = id; $('prompt').hidden = !id; $('prompt').innerHTML = ''; if (id) { const btn = document.createElement('button'); btn.className = 'primary'; btn.textContent = door ? t.open(t.places[door[0]]) : t.inspect(b.run.name); btn.onclick = () => (door ? openSheet(door[0]) : openSheet('building', b.run)); $('prompt').append(btn); } }

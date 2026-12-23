@@ -55,7 +55,7 @@ export function makePlayer(THREE, scene, gltf, city, at) {
         s.y += (w.y * calm + 0.1 - s.y) * (1 - Math.exp(-dt * 14));
         me.body.rotation.y = Math.PI / 2.6; me.body.position.y = 0.08;
         me.root.rotation.x += (Math.max(-0.5, Math.min(0.5, slope * 0.35)) - me.root.rotation.x) * 0.15;
-        me.play(s.riding ? 'crouch' : push > 0.1 ? 'idle' : 'sit');
+        me.play(s.riding ? 'holding-both' : push > 0.1 ? 'crouch' : 'sit');
         if (!wet(s.x, s.z)) { s.surfing = s.riding = false; s.best = Math.max(s.best, s.score); board.visible = false; me.body.rotation.y = 0; me.body.position.y = 0; me.root.rotation.x = 0; }
       }
       s.speed = Math.hypot(s.vx, s.vz);
