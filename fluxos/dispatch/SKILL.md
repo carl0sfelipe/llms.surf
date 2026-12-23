@@ -49,6 +49,9 @@ Para revisar código com modelo barato sem receber achado inventado: peça defei
 - Mande gravar cada prova assim que ela falhar pelo motivo certo. Resposta que só pensa é cortada no limite de saída.
 - Leia cada achado antes de consertar: a prova mostra o comportamento, não que o esperado esteja certo.
 - Consertou, a prova vai para `tests/regressions/`: ela sai 0 enquanto o defeito não voltar. Ela pega também conserto malfeito.
+- Dê `fallback` à raia de caçada longa. Em 23/12/2026 o plano do GLM acabou no meio de duas caçadas e a raia não tinha para onde ir.
+- Caçada reprovada por cota não é lixo: olhe `findings/` antes de repetir. Naquela noite, 5 provas já gravadas renderam 5 consertos.
+- Copie a pasta de trabalho com os arquivos ocultos. Sem o `.gitignore`, o arquivo que o próprio oráculo gera conta como "mexeu em outro arquivo" e reprova trabalho certo.
 
 ## Primeiro passo
 

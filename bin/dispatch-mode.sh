@@ -370,6 +370,14 @@ if [ -n "$model_ref" ]; then
 fi
 max_attempts="$(grep -E '^\s*max_attempts:' "$mode_yaml" | head -1 | awk '{print $2}' || true)"
 max_attempts="${max_attempts:-$MAX_ATTEMPTS_DEFAULT}"
+max_attempts="${max_attempts//[\"\']/}"  # YAML allows "3" and 3.0
+max_attempts="${max_attempts%.0}"
+case "$max_attempts" in
+  ''|*[!0-9]*|0)
+    echo "ERROR: max_attempts must be a whole number above zero, got '$max_attempts' in $mode_yaml" >&2
+    exit 3
+    ;;
+esac
 # Gauntlet: until_approved raises the ceiling (exit = oracle pass, not fixed N).
 max_attempts="$(oracfit_gauntlet_resolve_max_attempts "$mode_yaml" "$max_attempts")"
 
@@ -510,8 +518,12 @@ gauntlet_dir="$(oracfit_inbox_dir)/${RUN_ID}.gauntlet"
 gauntlet_accum="${gauntlet_dir}/feedback.md"
 gauntlet_gotcha="${gauntlet_dir}/gotcha.md"
 mkdir -p "$gauntlet_dir"
-: >"$gauntlet_accum"
-: >"$gauntlet_gotcha"
+human_log="${gauntlet_dir}/human-messages.jsonl"
+if [ -z "$resume_run_id" ]; then  # a resumed run keeps what it learned and what the owner said
+  : >"$gauntlet_accum"
+  : >"$gauntlet_gotcha"
+  : >"$human_log"
+fi
 if [ -n "$prompt_template" ]; then
   if ! prompt_template_path="$(oracfit_prompt_template_resolve "$prompt_template")"; then
     prompt_template_path=""
@@ -653,7 +665,16 @@ while [ "$prompt_template_missing" = false ] && [ "$json_schema_missing" = false
   fi
 
   inbox_file="$(oracfit_inbox_file "$RUN_ID")"
+  # Every attempt is a fresh session: what the owner said goes into all of them, not only into the next one.
   if [ -s "$inbox_file" ]; then
+    # moved, not copied and emptied: a message that arrives in between must not vanish
+    if mv "$inbox_file" "${human_log}.new" 2>/dev/null; then
+      oracfit_emit_event message_consumed attempt="$attempt" count="$(wc -l < "${human_log}.new" | tr -d ' ')"
+      cat "${human_log}.new" >>"$human_log"
+      rm -f "${human_log}.new"
+    fi
+  fi
+  if [ -s "$human_log" ]; then
     augmented="$(mktemp "${TMPDIR:-/tmp}/oracfit-spec-XXXXXX")"
     {
       cat "$run_spec_file"
@@ -671,12 +692,10 @@ for line in open(sys.argv[1]):
     except Exception:
         continue
     print("-", obj.get("text", ""))
-' "$inbox_file"
+' "$human_log"
     } >"$augmented"
     [ "$run_spec_file" != "$spec_file" ] && rm -f "$run_spec_file"
     run_spec_file="$augmented"
-    oracfit_emit_event message_consumed attempt="$attempt" count="$(wc -l < "$inbox_file" | tr -d ' ')"
-    : >"$inbox_file"
   fi
 
   # Achado 2026-08-01: painel nunca mostrava o PROMPT real mandado pro modelo
@@ -759,6 +778,14 @@ with open(path, "a") as f:
   if [ "$runner_rc" -eq 3 ]; then
     oracfit_emit_event runner_usage_error attempt="$attempt"
     echo "runner exited 3 (usage error) — attempts stopped; fix the configuration and dispatch again" >&2
+    break
+  fi
+
+  # Exit 4 = the plan or the balance ran out: calling again only repeats the refusal, and the oracle
+  # would blame the model for work it never did.
+  if [ "$runner_rc" -eq 4 ]; then
+    oracfit_emit_event runner_quota_exhausted attempt="$attempt"
+    echo "runner exited 4 (quota exhausted) — attempts stopped; dispatch again on another plan or after the reset" >&2
     break
   fi
 

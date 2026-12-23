@@ -522,11 +522,11 @@ oracfit_gauntlet_run_critic() {
   # chega) bloqueia o stage loop inteiro e o run morre sem attempt 2
   # (incidents/2026-08-11-critic-sem-teto-trava-stage-e-run-morre-sem-run-finished.md).
   with_timeout=""
+  local _gauntlet_lib_dir  # the tier:* branch below needs it too
+  _gauntlet_lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   if [ -n "${ORACFIT_ROOT:-}" ] && [ -x "${ORACFIT_ROOT}/bin/with-timeout.sh" ]; then
     with_timeout="${ORACFIT_ROOT}/bin/with-timeout.sh"
   else
-    local _gauntlet_lib_dir
-    _gauntlet_lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     if [ -x "${_gauntlet_lib_dir}/with-timeout.sh" ]; then
       with_timeout="${_gauntlet_lib_dir}/with-timeout.sh"
     fi
