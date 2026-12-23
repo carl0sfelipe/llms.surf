@@ -159,6 +159,9 @@ set +m
 # a sessão. Um erro DELE não diz nada sobre o modelo pedido — sem este filtro,
 # "Insufficient balance" do gpt-5.4-nano fazia toda chamada devolver exit 4.
 # Só contam linhas cujo modelID casa com o modelo alvo.
+# "usage limit reached" is how OpenCode Go says a window is spent. Without it here opencode retries in
+# silence and the dispatch waits for the silence watchdog (15 minutes lost, twice, on 2026-12-23).
+OUT_OF_QUOTA='insufficient balance|quota exceeded|out of credit|usage limit (has been )?reached'
 MODEL_PART="${RESOLVED##*/}"
 erro_do_alvo() {  # erro_do_alvo <padrão>
   grep -iE "$1" "$ERR_F" 2>/dev/null | grep -F "modelID=$MODEL_PART" | head -1
@@ -187,7 +190,7 @@ while kill -0 "$RUN_PID" 2>/dev/null; do
   if [ -n "$(erro_do_alvo 'rate limit exceeded|429|rate.?limit')" ]; then
     DETECTADO=2; break
   fi
-  if [ -n "$(erro_do_alvo 'insufficient balance|quota exceeded|out of credit')" ]; then
+  if [ -n "$(erro_do_alvo "$OUT_OF_QUOTA")" ]; then  # english-ok: name of the existing helper
     DETECTADO=4; break
   fi
   # HITL v1: humano pediu interrupcao pelo painel (toca este arquivo via
@@ -219,7 +222,7 @@ if [ "$DETECTADO" != "0" ]; then
     exit 5
   fi
   # devolve a causa real ao chamador, em vez de silêncio + 124
-  MSG_ERRO=$(erro_do_alvo 'rate limit|insufficient balance|quota exceeded|out of credit')
+  MSG_ERRO=$(erro_do_alvo "rate.?limit|429|$OUT_OF_QUOTA")  # english-ok: name of the existing helper
   echo "$MSG_ERRO" >&2
   [ "$DETECTADO" = "2" ] && { echo "runner.sh (opencode): RATE LIMIT — exit 2 (fallback do RF-08 deve assumir)" >&2; reportar_hub "rate_limit" "$MSG_ERRO"; }
   [ "$DETECTADO" = "4" ] && { echo "runner.sh (opencode): SALDO/QUOTA esgotado — exit 4" >&2; reportar_hub "balance" "$MSG_ERRO"; }
@@ -246,7 +249,7 @@ if [ -n "$MSG_ERRO" ]; then
   reportar_hub "rate_limit" "$MSG_ERRO"
   exit 2
 fi
-MSG_ERRO=$(erro_do_alvo 'insufficient balance|quota exceeded|out of credit')
+MSG_ERRO=$(erro_do_alvo "$OUT_OF_QUOTA")  # english-ok: name of the existing helper
 if [ -n "$MSG_ERRO" ]; then
   echo "$MSG_ERRO" >&2
   reportar_hub "balance" "$MSG_ERRO"
