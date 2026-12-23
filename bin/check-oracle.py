@@ -139,6 +139,11 @@ class Invocation:
                    for f in self.flags) or "--fixed-strings" in self.flags
 
 
+# Flags whose value is the next word: taken for the pattern, that value hid the real one from the lint.
+VALUE_FLAGS = {"-A", "-B", "-C", "-m", "-g", "-t", "--after-context", "--before-context", "--context",
+               "--max-count", "--include", "--exclude", "--exclude-dir", "--glob", "--type"}
+
+
 def parse_invocations(tokens: list[str], workdir: Path) -> list[Invocation]:
     """Extrai as invocações de grep, rastreando o `cd` que muda o cwd.
 
@@ -160,13 +165,19 @@ def parse_invocations(tokens: list[str], workdir: Path) -> list[Invocation]:
             continue
         if tok in GREPS:
             inv = Invocation(tok, cwd)
+            only_operands = False
             i += 1
             while i < len(tokens) and tokens[i] not in SEPARATORS:
                 t = tokens[i]
-                if t == "--":
+                if t == "--" and not only_operands:
+                    only_operands = True
                     i += 1
                     continue
-                if t in ("-e", "--regexp", "-f", "--file"):
+                if t in VALUE_FLAGS and not only_operands:
+                    inv.flags.append(t)
+                    i += 2
+                    continue
+                if t in ("-e", "--regexp", "-f", "--file") and not only_operands:
                     inv.flags.append(t)
                     if i + 1 < len(tokens):
                         if inv.pattern is None and t in ("-e", "--regexp"):
@@ -175,7 +186,7 @@ def parse_invocations(tokens: list[str], workdir: Path) -> list[Invocation]:
                         continue
                     i += 1
                     continue
-                if t.startswith("-") and len(t) > 1:
+                if t.startswith("-") and len(t) > 1 and not only_operands:
                     inv.flags.append(t)
                 elif inv.pattern is None:
                     inv.pattern = t
@@ -320,12 +331,7 @@ def skeleton_probe(inv: Invocation) -> list[str]:
                     f"       `grep -qE '{orig}' {f}` → não casa\n"
                     f"       `grep -qE '{probe}' {f}` → casa\n"
                     f"       O defeito está no padrão, não no repositório.")
-            else:
-                bad.append(
-                    f"esqueleto `{orig}` não casa NADA em {f}.\n"
-                    f"       Vocabulário fixo da linguagem tem de casar em "
-                    f"qualquer estado do repo — antes e depois do trabalho. "
-                    f"Padrão quebrado, ou arquivo errado.")
+            # Neither form matches: the file may simply have no such keyword before the work is done.
     return bad
 
 
@@ -380,6 +386,10 @@ def classify_stderr(err: str) -> list[str]:
         if needle in err:
             line = next((l.strip() for l in err.splitlines() if needle in l), needle)
             hits.append(f"{why}: {line[:200]}")
+    # Only code typed in the command itself: the same error in a project file can be the work to do.
+    inline = re.search(r'File "<(?:string|stdin)>", line \d+\n(?:.*\n){0,3}?((?:Syntax|Indentation)Error.*)', err)
+    if inline:
+        hits.append(f"the Python inside the oracle does not parse: {inline.group(1)[:200]}")
     return hits
 
 

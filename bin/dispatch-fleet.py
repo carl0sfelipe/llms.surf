@@ -151,8 +151,10 @@ def gate(item: dict) -> list[str]:
         passed, words = judge(item) if applied == 0 else (False, out)
         if not passed:
             problems.append("the oracle rejects the reference answer: " + words)
-    git(work, "stash", "-u", "-q")  # an oracle may build files; the model starts from the base
-    git(work, "stash", "drop", "-q")
+        clone(item["source"], work)  # git clean cannot tell an ignored answer from an ignored dependency
+    else:
+        git(work, "stash", "-u", "-q")  # an oracle may build files; the model starts from the base
+        git(work, "stash", "drop", "-q")
     return problems
 
 
@@ -206,7 +208,10 @@ def protect(item: dict) -> None:
 def judge(item: dict) -> tuple[bool, str]:
     touched = []
     for path, original in item["protected"].items():
-        if not path.exists() or digest(path.read_bytes()) != digest(original):
+        if not path.is_file() or digest(path.read_bytes()) != digest(original):
+            if path.is_dir():
+                shutil.rmtree(path)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(original)
             touched.append(path.name)
     if touched:
@@ -235,10 +240,13 @@ def work_on(item: dict, lanes: dict, closed: set, env: dict) -> dict:
     lane_name, words, started = item["lane"], "", time.time()
     used = {"steps": 0, "input": 0, "output": 0, "cached": 0}
     result = {"name": item["name"], "passed": False, "attempts": 0}
+    start = git(item["work"], "rev-parse", "HEAD").strip()  # a model may commit: compare with this, never with HEAD
     for attempt in range(1, item["attempts"] + 1):
+        tried = set()
         while lane_name in closed:
+            tried.add(lane_name)
             lane_name = lanes[lane_name].get("fallback")
-            if lane_name == item["lane"]:
+            if lane_name in tried:
                 lane_name = None
         if lane_name is None:
             result["why"] = "no plan left"
@@ -255,16 +263,16 @@ def work_on(item: dict, lanes: dict, closed: set, env: dict) -> dict:
         if code in QUOTA_EXITS:
             closed.add(lane_name)
             words = words or "the plan ran out before the work was finished"
-        elif not git(item["work"], "status", "--porcelain").strip():
+        elif not git(item["work"], "status", "--porcelain").strip() and git(item["work"], "rev-parse", "HEAD").strip() == start:
             words = "you changed no file. " + words
         result["why"] = words[-300:]
     if result["passed"]:
         result.pop("why", None)
     git(item["work"], "add", "-A")
-    patch = run(["git", "diff", "--cached", "--binary", "HEAD"], item["work"], 120)[1]
+    patch = run(["git", "diff", "--cached", "--binary", start], item["work"], 120)[1]
     (item["dir"] / "change.patch").write_text(patch)
     result.update(seconds=round(time.time() - started), tokens=used, patch=str(item["dir"] / "change.patch"),
-                  files=git(item["work"], "diff", "--cached", "--name-only", "HEAD").split())
+                  files=git(item["work"], "diff", "--cached", "--name-only", start).split())
     return result
 
 

@@ -98,7 +98,12 @@ def tracked_files(workdir: Path) -> list[Path]:
     return [workdir / p for p in out.split("\0") if p]
 
 
-def literal_present(lit: str, workdir: Path, files: list[Path]) -> bool:
+def literal_present(lit: str, workdir: Path, files: list[Path], spec: Path) -> bool:
+    # The spec quotes every literal it claims: found only there, a literal proves nothing.
+    spec = spec.resolve()
+    skip = []
+    if spec.is_relative_to(workdir.resolve()):
+        skip = [":(exclude,literal)" + str(spec.relative_to(workdir.resolve()))]
     # 1. É um caminho que existe?
     cand = lit.split(":", 1)[0].strip()
     if cand and (workdir / cand).exists():
@@ -114,7 +119,7 @@ def literal_present(lit: str, workdir: Path, files: list[Path]) -> bool:
         # --untracked: mesmo motivo do tracked_files(). Sem isso, literal que só
         # existe em arquivo novo dá falso positivo.
         r = subprocess.run(
-            ["git", "grep", "--untracked", "-qF", "--", lit], cwd=workdir,
+            ["git", "grep", "--untracked", "-qF", "-e", lit, "--", *skip], cwd=workdir,
             capture_output=True, timeout=120,
         )
         if r.returncode == 0:
@@ -124,7 +129,7 @@ def literal_present(lit: str, workdir: Path, files: list[Path]) -> bool:
     # 3. Fallback sem git (workdir não versionado): varredura direta.
     if not files:
         for f in workdir.rglob("*"):
-            if not f.is_file() or "node_modules" in f.parts or ".git" in f.parts:
+            if not f.is_file() or "node_modules" in f.parts or ".git" in f.parts or f.resolve() == spec:
                 continue
             try:
                 if lit in f.read_text(encoding="utf-8", errors="ignore"):
@@ -250,7 +255,7 @@ def main() -> int:
     dirs = [workdir, *also]
     cache = {d: tracked_files(d) for d in dirs}
     missing = [l for l in origem
-               if not any(literal_present(l, d, cache[d]) for d in dirs)]
+               if not any(literal_present(l, d, cache[d], spec) for d in dirs)]
 
     if missing:
         print(f"❌ {spec.name}: literal afirmado como EXISTENTE que não está em "
