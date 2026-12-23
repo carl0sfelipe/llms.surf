@@ -304,7 +304,10 @@ if [ -n "${ORACFIT_RUN_ID:-}" ]; then
   fi
 fi
 
-rm -f "$META_FILE" "$EXIT_FILE" "$EFETIVO_FILE" "$KERNEL_FILE"
+rm -f "$META_FILE" "$EFETIVO_FILE" "$KERNEL_FILE"
+# A caller that waits on the exit file sets DISPATCH_KEEP_EXIT=1 and removes it itself: otherwise this
+# line can win the race and a plan that ran out looks like a timeout (bin/dispatch-fleet.py).
+[ "${DISPATCH_KEEP_EXIT:-0}" = "1" ] || rm -f "$EXIT_FILE"
 [ -n "${DISPATCH_LOCK_FILE:-}" ] && rm -f "$DISPATCH_LOCK_FILE"
 
 exit 0

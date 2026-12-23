@@ -29,6 +29,15 @@ Terminar sem deixar rastro é inaceitável — o próximo agente retoma pelo `st
 - **EARLY EXIT** significa: pare este passo imediatamente, leia e siga o arquivo alvo.
 - Nenhum passo contém comando cru de CLI (`opencode run`, `claude -p`, `curl`, `hermes -z`). Sempre use os wrappers de `bin/`.
 
+## Várias tarefas diferentes ao mesmo tempo
+
+`bin/dispatch-fleet.py fleet.json` roda tarefas independentes em paralelo, em contas diferentes, cada uma na sua cópia e julgada pelo próprio oráculo (formato no cabeçalho do arquivo). Comece por `--gate-only`: mostra todos os problemas de todas as specs de uma vez, sem chamar modelo.
+
+- Declare o oráculo e os dados dele em `read_only`.
+- Oráculo com regra de texto ou regex leva `reference` (um patch com uma resposta certa). Oráculo que recusa resposta certa gasta mais cota que modelo fraco.
+- Oráculo verde não vê cor, forma nem bom senso: entrega visual só entra depois de alguém olhar a imagem.
+- Tarefa fechada, com os trechos exatos na spec, vai para o modelo rápido. Tarefa que pede investigação vai para o que raciocina, com `timeout` maior.
+
 ## Primeiro passo
 
 Leia integralmente e siga: `./step-01-route.md` para iniciar o fluxo.

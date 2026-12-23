@@ -140,6 +140,7 @@ bin/check-spec-facts.py <spec> <workdir>   # o que a spec AFIRMA existir, existe
 bin/check-oracle.py <spec> <workdir>       # 0=falha certo 1=já passa 2=quebrado (--static-only)
 bin/dispatch.sh <model_id> <spec> [nome]   # despacha em background com watchdog
 bin/dispatch-escalate.sh <spec> <task>     # 2.1 — vertical: flash → pro → opus
+bin/dispatch-fleet.py <fleet.json>      # tarefas diferentes em paralelo, uma conta por raia
 bin/dispatch-batch.sh <batch_file>         # 2.2 — horizontal: N itens, checkpoint + rollback
 bin/dispatch-report.sh [--since DATA]      # placar: os 3 ledgers (simples, 2.1, 2.2)
 bin/check-import-symbols.py <dir> <spec> <pkg_src>  # símbolo importado existe? (sem node_modules)
