@@ -250,11 +250,40 @@ $('sheet-body').addEventListener('click', (e) => {
 let toastEnd = 0;
 function toast(title, text, seconds = 7) { const box = $('toast'); box.innerHTML = ''; const b = document.createElement('b'), p = document.createElement('p'); b.textContent = title; p.textContent = text; box.append(b, p); box.hidden = false; toastEnd = performance.now() + seconds * 1000; }
 
+// ---------- a full surf game, when the host supplies one ----------
+// <meta name="bay-surf" content="file.json"> names a file {"html": "..."}: one self-contained page. It runs in
+// a sandbox and may report a finished wave with postMessage({greenroom: {total, tube}}). Without the file, or
+// without WebGPU, the waves of the bay stay the place to surf.
+let surfGame = null, surfFrame = null;
+const surfMeta = document.querySelector('meta[name="bay-surf"]');
+if (surfMeta && navigator.gpu) navigator.gpu.requestAdapter().then((a) => { if (a) surfGame = surfMeta.content; }).catch(() => {});
+async function openSurf() {
+  if (surfFrame) return;
+  const box = document.createElement('div'), back = document.createElement('button'), frame = document.createElement('iframe');
+  box.id = 'surf-game'; back.className = 'ghost'; back.textContent = t.backToCity; back.onclick = closeSurf;
+  frame.setAttribute('sandbox', 'allow-scripts allow-popups'); frame.allow = 'fullscreen; autoplay; gamepad'; frame.title = t.places.surf;
+  box.append(frame, back); document.body.append(box); surfFrame = frame; keys.clear();
+  renderer.setAnimationLoop(null); if (audio) audio.gain.gain.value = 0;
+  try {
+    const reply = await fetch(surfGame); if (!reply.ok) throw Error(reply.status);
+    const { html } = await reply.json(), rivals = atlas.boards.filter((b) => b.name !== 'Other').slice(0, 3).map((b) => b.name);
+    if (surfFrame !== frame) return;
+    frame.srcdoc = html.replace('<body>', () => `<body><script>window.RIVAIS=${JSON.stringify(rivals).replace(/</g, '\\u003c')}</script>`);
+    frame.onload = () => frame.focus();
+  } catch { closeSurf(); surfGame = null; go('surf'); }
+}
+function closeSurf() { if (!surfFrame) return; surfFrame = null; $('surf-game').remove(); renderer.setAnimationLoop(loop); }
+addEventListener('message', (e) => {
+  const w = e.data?.greenroom; if (!surfFrame || e.source !== surfFrame.contentWindow || !w || !Number.isFinite(w.total)) return;
+  store.set('waves', store.get('waves', 0) + 1); if (w.total > store.get('wave', 0)) store.set('wave', w.total);
+});
+
 const doors = { boards: [0, 8], university: [0, 8.4], operations: [0, 7.4], market: [0, 5.6], port: [-6, 4], oracle: [4, -9], creators: [0, -11] };
 function place(x, z) { const s = player.s; s.x = x; s.z = z; s.vx = s.vz = 0; s.goal = null; }
 function go(k) {
   stopReplay(); view.visit = false;
   if (k === 'overview') { closeSheet(); return overview(); }
+  if (k === 'surf' && surfGame) { closeSheet(); openSurf(); return; }
   if (k === 'surf') { closeSheet(); place(-12, 126); player.s.surfing = false; setView('walk', { yaw: Math.PI * 0.12, pitch: 0.16, dist: 11 }); toast(t.places.surf, t.surfHow); return; }
   const p = PLACES[k], [dx, dz] = doors[k];
   place(p.x + dx, p.z + dz); player.s.face = Math.atan2(-dx, -dz);
