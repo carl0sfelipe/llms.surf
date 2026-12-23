@@ -29,6 +29,7 @@ import fcntl
 import json
 import os
 import re
+import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -321,7 +322,10 @@ def _export_line(vote: dict, rounds: list[dict]) -> dict:
 def export_votes(base: Path, agy_queue: Path | None = None) -> int:
     """Rewrite votos-export.jsonl from votos.jsonl: temp file + rename, mode 600. The lock and the
     unique temp name keep two votes landing together from racing on the same temp file."""
-    with _export_lock:
+    # The other site exports too, from another process: without a shared lock an older reading of the
+    # votes could replace a newer one.
+    with _export_lock, open(base / f".{EXPORT_FILE}.lock", "w") as shared:
+        fcntl.flock(shared, fcntl.LOCK_EX)
         rounds, _skipped = load_rounds(agy_queue)
         lines = [json.dumps(_export_line(v, rounds), ensure_ascii=False) for v in read_votes(base)]
         dest = base / EXPORT_FILE
@@ -402,5 +406,9 @@ def record_vote(agy_queue: Path | None, round_id, choice, scores, comment) -> di
         finally:
             os.close(fd)
     os.chmod(dest, 0o600)
-    export_votes(base, agy_queue)
+    try:
+        export_votes(base, agy_queue)
+    except OSError as err:
+        # The vote is already on disk: an error here would make the person vote twice.
+        print(f"votes: the vote is saved, the export was not refreshed: {err}", file=sys.stderr)
     return rec

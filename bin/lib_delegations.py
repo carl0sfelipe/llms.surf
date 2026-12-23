@@ -203,7 +203,7 @@ def merge_dispatch_events(items: dict[str, dict], events: list[dict]) -> None:
             if text:
                 item["thinking"].append({"ts": ts, "text": _clip(text, 600)})
         elif etype == "run_finished":
-            ok = ev.get("status") == "pass"
+            ok = ev.get("status") in ("pass", "success")  # dispatch-escalate.sh says success
             item["state"] = "done" if ok else "failed"
             item["steps"].append({"ts": ts, "text": f"run finished: {ev.get('status', '?')}"})
     for item in by_task.values():
@@ -309,10 +309,12 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
     items: list[dict] = []
     if not tasks_dir.is_dir():
         return items
-    silence = _read_json(answers_dir / "_silence.json").get("tasks") or {}
+    silence = _read_json(answers_dir / "_silence.json").get("tasks")
+    silence = silence if isinstance(silence, dict) else {}
     status = _read_json(answers_dir / "_status.json")
     running = {}
-    for entry in status.get(ST_RUNNING) or []:
+    active = status.get(ST_RUNNING)
+    for entry in active if isinstance(active, list) else []:
         if isinstance(entry, dict) and entry.get(ST_NAME):
             running[str(entry[ST_NAME])] = _to_utc(entry.get(ST_START))
     for spec in sorted(tasks_dir.glob("*.md")):

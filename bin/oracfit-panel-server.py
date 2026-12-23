@@ -782,7 +782,7 @@ def normalize_dispatch(source: str, e: dict) -> dict | None:
             "source": source, "task": e.get("task_name"),
             "model": e.get("model") or e.get("tier") or "",
             "ts": e.get("ts"), "duration_s": e.get("duration_s"),
-            "ok": e.get("result") == "success",
+            "ok": e.get("result") in ("success", "already-passing"),
             "detail": _join_fields([
                 ("tier", e.get("tier")),
                 ("attempt", e.get("attempt")),
@@ -976,7 +976,8 @@ def failure_runs(root: Path, logs_dir: Path) -> list[dict]:
         if not task:
             continue
         ts = row.get("ts") or ""
-        later_pass = any(
+        # A failure without a time cannot be older than anything: keep it in view.
+        later_pass = bool(ts) and any(
             r.get("ok") and r.get("task") == task and (r.get("ts") or "") > ts
             for r in runs
         )
