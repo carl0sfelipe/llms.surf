@@ -27,3 +27,6 @@ O runner põe o modelo em um grupo de processos próprio (`set -m`), para poder 
 - `ledger-finalize.sh` podia apagar o código de saída antes de quem esperava ler; conta esgotada parecia tempo esgotado. Quem espera usa `DISPATCH_KEEP_EXIT=1`.
 - `check-spec.sh` recusava "nem invente" e "nunca invente".
 - Um oráculo com defeito recusou uma entrega certa, e o modelo gastou quatro minutos tentando adivinhar o teste. O gate `reference` cobre isso.
+- Uma caçada com provas (Kimi K3.2 Flash e GLM 5.4) achou 14 defeitos no caminho do despacho, todos confirmados e com teste em `tests/regressions/`. Entre eles: resposta de referência ignorada pelo git vazava para o modelo; entrega com commit saía com patch vazio; com frotas em paralelo, o registro anotava a sessão de outra tarefa; e a trava do repositório era apagada por quem não era dono.
+- Um limite de chamadas simultâneas fechou a conta com 63% de cota sobrando. A frota agora lê o uso do plano e espera.
+- Resposta cortada pelo provedor contava como tentativa do modelo. Não conta mais.

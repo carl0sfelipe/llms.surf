@@ -56,10 +56,10 @@ ORACULO_EXPECT="0"
 # english-ok-begin: spec headings are accepted in Portuguese and in English
 if [ -f "$SPEC_FILE" ] && grep -qiE '^#{1,6}[[:space:]]*(or(a|á)culo|oracle)' "$SPEC_FILE"; then
   ORACULO_CMD=$(grep -iE '^[-*][[:space:]]*(comando|command):' "$SPEC_FILE" | head -1 | sed -E 's/^[-*][[:space:]]*(comando|command):[[:space:]]*//I' | sed -E 's/^`(.*)`$/\1/' || true)
-  LINHA_EXPECT=$(grep -iE '^[-*][[:space:]]*(exit esperado|expected exit):' "$SPEC_FILE" | head -1 || true)  # optional line: no match must not end this script
+  EXPECT_LINE=$(grep -iE '^[-*][[:space:]]*(exit esperado|expected exit):' "$SPEC_FILE" | head -1 || true)  # optional line: no match must not end this script
 # english-ok-end
-  if [ -n "$LINHA_EXPECT" ]; then
-    ORACULO_EXPECT=$(echo "$LINHA_EXPECT" | grep -oE '[0-9]+' | head -1 || true)
+  if [ -n "$EXPECT_LINE" ]; then
+    ORACULO_EXPECT=$(echo "$EXPECT_LINE" | grep -oE '[0-9]+' | head -1 || true)
     [ -n "$ORACULO_EXPECT" ] || ORACULO_EXPECT="0"
   fi
 fi
