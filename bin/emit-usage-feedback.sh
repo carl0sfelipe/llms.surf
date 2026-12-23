@@ -154,7 +154,8 @@ if [ -n "$LATEST_LOG" ]; then
   # treatment, valid UTF-8.
   LOG_TAIL=$(tail -40 "$LATEST_LOG" 2>/dev/null | sed 's/"/\\"/g')
   LOG_TAIL=${LOG_TAIL//$'\n'/↵}
-  LOG_TAIL=$(printf '%s' "$LOG_TAIL" | head -c 4000)
+  # cut at a whole character: half of one makes the usage row invalid and it is lost
+  LOG_TAIL=$(printf '%s' "$LOG_TAIL" | python3 -c 'import sys; sys.stdout.buffer.write(sys.stdin.buffer.read()[:4000].decode("utf-8", "ignore").encode())')
 fi
 
 # Env DISPATCH_* (sem secrets óbvios)

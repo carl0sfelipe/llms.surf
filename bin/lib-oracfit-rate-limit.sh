@@ -64,7 +64,6 @@ oracfit_rate_limit_now_ms() {
   ms="$(date +%s%3N 2>/dev/null)"
   case "$ms" in
     ''|*[!0-9]*)
-      ORACFIT_RATE_LIMIT_COARSE_CLOCK=true
       ms="$(date +%s)000"
       ;;
   esac
@@ -130,6 +129,8 @@ oracfit_rate_limit_gate() {
 
   local now last elapsed gap remaining_ms=0 key
   now="$(oracfit_rate_limit_now_ms)"
+  # Asked here and not in the function above: that one runs in a subshell and its variables are lost.
+  case "$(date +%s%3N 2>/dev/null)" in ''|*[!0-9]*) ORACFIT_RATE_LIMIT_COARSE_CLOCK=true ;; esac
   for key in "$@"; do
     if [ -z "$key" ]; then
       continue

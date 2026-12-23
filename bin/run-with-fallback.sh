@@ -220,7 +220,6 @@ while IFS="$(printf '\t')" read -r M STATUS <&3; do
   case "$STATUS" in
     *FANTASMA*|*NAO-VERIFICADO*|*NAO-ENCONTRADO*)
       echo "  ↳ ⚠️  pulando $M — id_status: $STATUS" >&2
-      ULTIMO=2
       continue
       ;;
   esac

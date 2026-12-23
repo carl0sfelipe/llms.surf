@@ -253,6 +253,8 @@ def recommend(provider, usage=None, warn=None):
                     "minutes_to_reset": None,
                     "message": f"acima de {wait_pct}% — {detail}"}
 
+    if load_json(LIMITS_PATH) is None and LIMITS_PATH.exists():
+        warn = "; ".join(x for x in (warn, "limits file cannot be read") if x)
     # 3. livre — com transparência sobre o que o sensor NÃO vê
     parts = []
     if prov_usage:
@@ -413,14 +415,19 @@ def cmd_observe(args):
 
 
 def cmd_limits(args):
-    data = load_json(LIMITS_PATH) or {"providers": {}, "wait_pct": 85}
+    data = load_json(LIMITS_PATH)
+    if data is None and LIMITS_PATH.exists():
+        print(f"limits file cannot be read, left untouched: {LIMITS_PATH} (fix its JSON first)", file=sys.stderr)
+        return 3
+    data = data or {"providers": {}, "wait_pct": 85}
     if args.set:
         prov, window, tokens = args.set
         if window not in WINDOWS:
             print(f"janela inválida: {window} (use {'/'.join(WINDOWS)})",
                   file=sys.stderr)
             return 3
-        wins = data["providers"].setdefault(prov, {}).setdefault("windows", {})
+        prov = canon_provider(prov)  # the readers look the limit up under this name
+        wins = data.setdefault("providers", {}).setdefault(prov, {}).setdefault("windows", {})
         wins[window] = {"limit_tokens": (None if tokens in ("null", "none")
                                          else int(tokens))}
         LIMITS_PATH.write_text(

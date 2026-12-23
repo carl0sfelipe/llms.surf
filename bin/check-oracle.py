@@ -87,6 +87,10 @@ BROKEN_STDERR = [
     ("No such file or directory", "arquivo do oráculo não existe"),
     ("no such file or directory", "arquivo do oráculo não existe"),
     ("Invalid regular expression", "regex inválida"),
+    ("Invalid range end", "regex inválida"),  # english-ok: same message as the line above
+    ("Trailing backslash", "regex inválida"),  # english-ok: same message as the line above
+    ("Invalid content of", "regex inválida"),  # english-ok: same message as the line above
+    ("regex parse error", "regex inválida"),  # english-ok: same message as the line above
     ("invalid option", "flag inexistente"),
     ("illegal option", "flag inexistente"),
     ("unrecognized option", "flag inexistente"),
@@ -96,6 +100,24 @@ BROKEN_STDERR = [
     ("Permission denied", "sem permissão de execução"),
     ("is a directory", "alvo é diretório, não arquivo"),
 ]
+
+
+REDIRECTIONS = {">", ">>", "<", ">&", "<&", "&>", "&>>", ">|", "<<", "<<<"}
+
+
+def without_redirections(tokens: list[str]) -> list[str]:
+    """`2>/dev/null` is not a file the command reads."""
+    out: list[str] = []
+    i = 0
+    while i < len(tokens):
+        if tokens[i] in REDIRECTIONS:
+            if out and out[-1].isdigit():
+                out.pop()
+            i += 2
+            continue
+        out.append(tokens[i])
+        i += 1
+    return out
 
 
 def tokenize(cmd: str) -> list[str] | None:
@@ -109,7 +131,7 @@ def tokenize(cmd: str) -> list[str] | None:
     lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
     try:
-        return list(lex)
+        return without_redirections(list(lex))
     except ValueError:
         return None
 
@@ -353,6 +375,7 @@ def run_oracle(cmd: str, workdir: Path, secs: int) -> tuple[int, str]:
 # Paths ausentes citados no stderr. Cobre a exceção do Python (open() de
 # arquivo-alvo) e o formato `utilitário: path: No such file...` do grep/cat.
 MISSING_PATH_RES = [
+    re.compile(r"can't open file '([^']+)': \[Errno 2\] No such file or directory"),
     re.compile(r"FileNotFoundError: \[Errno 2\] No such file or directory: '([^']+)'"),
     re.compile(r"(?:^|:\s)([^:\n]+): No such file or directory", re.M),
 ]
@@ -380,8 +403,11 @@ def missing_work_paths(err: str, workdir: Path) -> list[str]:
                 inside = cand.resolve().is_relative_to(wd)
             except (OSError, ValueError):
                 continue
-            if inside and not cand.exists():
-                hits.append(p)
+            if cand.exists():
+                continue
+            if not inside:
+                return []  # a file nobody will create: the other missing ones do not excuse it
+            hits.append(p)
     return hits
 
 

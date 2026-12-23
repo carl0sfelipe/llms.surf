@@ -71,6 +71,10 @@ CLAIM = re.compile(
     r'está\s+em|ficaram|continua)\b', re.I)
 
 # A sentence that says the thing is absent: asking for it on disk would block a true spec.
+# english-ok-begin: verbs that open a task line in a spec
+ORDER = re.compile(r'\s*(?:#+[^\n]*\n\s*)?(?:[-*]|\d+[.)])?\s*(?:crie|criar|gere|gerar|implemente|adicione|escreva|grave|troque|'
+                   r'create|generate|implement|add|write|replace)\b', re.I)
+# english-ok-end
 ABSENT = re.compile(r'\b(não\s+existem?|ainda\s+não\s+há|do(?:es)?\s+not\s+exist)\b', re.I)  # english-ok: spec text
 
 # Literais que não valem checar: prosa curta, comandos de shell, nome de campo
@@ -189,13 +193,22 @@ def unwrap(md: str) -> str:
     return re.sub(r'(?<!\n)\n(?![\n\s*\-#|`])[ \t]*', ' ', md)
 
 
+def affirmed(sentence: str) -> str:
+    """The sentence without the parts that say something is absent: only those are not checked."""
+    parts = re.split(r',\s+(?=(?:e|mas|and|but)\s)|\s+(?=(?:mas|but)\s)', sentence)  # english-ok: spec text
+    return ", ".join(p for p in parts if not ABSENT.search(p))
+
+
 def claim_literals(text: str, skip: str) -> dict[str, str]:
     """literal -> frase que o afirma. Ignora o que já veio da seção."""
     out: dict[str, str] = {}
     flat = unwrap(text)
     skip_flat = unwrap(skip)
     for sent in re.split(r'(?<=[.:;])\s+|\n{2,}', flat):
-        if not sent or ABSENT.search(sent) or not CLAIM.search(sent):
+        if ORDER.match(sent):
+            continue  # what to do, not what is there
+        sent = affirmed(sent)
+        if not sent or not CLAIM.search(sent):
             continue
         if sent in skip_flat:
             continue  # já coberta pela seção 'Dados verificados'
@@ -243,7 +256,7 @@ def main() -> int:
 
     # origem de cada literal, para a mensagem de erro apontar onde corrigir
     origem: dict[str, str] = {}
-    stated = [s for s in re.split(r'(?<=[.:;])\s+|\n{2,}|\n(?=\s*[-*])', unwrap(m.group(1))) if not ABSENT.search(s)]
+    stated = [affirmed(s) for s in re.split(r'(?<=[.:;])\s+|\n{2,}|\n(?=\s*[-*])', unwrap(m.group(1)))]
     for lit in (lit for s in stated for lit in BACKTICK.findall(s)):
         lit = lit.strip()
         if interesting(lit):

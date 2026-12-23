@@ -173,12 +173,26 @@ def _scalar(text: str) -> Any:
         return text
 
 
+def _without_comment(line: str) -> str:
+    """Drop a trailing ` # comment`, but not a # inside a quoted value."""
+    quote = ""
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote and not (quote == '"' and line[i - 1] == "\\"):
+                quote = ""
+        elif ch in "\"'" and (i == 0 or line[i - 1] in " \t[,{:"):
+            quote = ch
+        elif ch == "#" and i and line[i - 1] in " \t":
+            return line[:i]
+    return line
+
+
 def parse_yaml_subset(text: str) -> dict[str, Any]:
     """Parse two-level YAML: scalars, nested maps, and `- item` lists. No anchors."""
     root: dict[str, Any] = {}
     parent_key: str | None = None
     for lineno, raw in enumerate(text.splitlines(), 1):
-        line = raw.split(" #", 1)[0].rstrip()
+        line = _without_comment(raw).rstrip()
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         indented = line.startswith((" ", "\t"))
@@ -217,6 +231,8 @@ FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 ORACLE_HEADING = re.compile(r"^#+\s*(oracle|or[aá]culo)\b.*$", re.IGNORECASE | re.MULTILINE)
 CLASS_LINE = re.compile(r"^\s*(?:task_class|classe|class)\s*[:=]\s*([A-Z0-9_]+)", re.IGNORECASE | re.MULTILINE)
 # english-ok-end
+NEXT_SECTION = re.compile(r"^##+\s", re.MULTILINE)
+ORACLE_COMMAND = re.compile(r"^[-*]\s*(?:comando|command):[ \t]*(\S.*)$", re.IGNORECASE | re.MULTILINE)  # english-ok: spec heading
 FENCE = re.compile(r"```[a-z]*\n(.*?)```", re.DOTALL)
 
 
@@ -229,7 +245,13 @@ def _md_oracle(text: str) -> str:
     match = ORACLE_HEADING.search(text)
     if not match:
         return ""
-    fence = FENCE.search(text, match.end())
+    # only this section, and the line the gates read comes before any code block
+    end = NEXT_SECTION.search(text, match.end())
+    section = text[match.end():end.start() if end else len(text)]
+    line = ORACLE_COMMAND.search(section)
+    if line:
+        return line.group(1).strip().strip("`").strip()
+    fence = FENCE.search(section)
     return fence.group(1).strip() if fence else ""
 
 

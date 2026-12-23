@@ -207,8 +207,11 @@ def merge_dispatch_events(items: dict[str, dict], events: list[dict]) -> None:
                 item["thinking"].append({"ts": ts, "text": _clip(text, 600)})
         elif etype == "run_finished":
             ok = ev.get("status") in ("pass", "success")  # dispatch-escalate.sh says success
-            item["state"] = "done" if ok else "failed"
-            item["steps"].append({"ts": ts, "text": f"run finished: {ev.get('status', '?')}"})
+            # a run paused on a question to the owner is waiting for an answer, not lost
+            paused = ev.get("status") == "owner_question"
+            item["state"] = "done" if ok else ("queued" if paused else "failed")
+            item["steps"].append({"ts": ts, "text": "waiting for the owner's answer" if paused
+                                  else f"run finished: {ev.get('status', '?')}"})
     for item in by_task.values():
         item["thinking"] = item["thinking"][-THINKING_TAIL:]
         item["steps"] = item["steps"][-MAX_STEPS:]

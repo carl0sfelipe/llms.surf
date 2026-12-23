@@ -58,14 +58,14 @@ DERIVED_LINE = re.compile(
 )
 
 PREFIX_CURRENCY = re.compile(
-    rf"(?i)(?<![\w.,])(?P<unit>R\$)[ \t]*(?P<number>{NUMBER})"
+    rf"(?i)(?<![\w.,])(?P<unit>R\$)[ \t\u00a0\u202f]*(?P<number>{NUMBER})"
 )
 SUFFIX_UNITS = re.compile(
-    rf"(?i)(?<![\w.,])(?P<number>{NUMBER})[ \t]*"
+    rf"(?i)(?<![\w.,])(?P<number>{NUMBER})[ \t\u00a0\u202f]*"
     rf"(?P<unit>GB|TB|W|fps|GHz|MHz|mm|%)(?!\w)"
 )
 SUFFIX_CURRENCY = re.compile(
-    rf"(?i)(?<![\w.,])(?P<number>{NUMBER})[ \t]*(?P<unit>R\$)(?!\w)"
+    rf"(?i)(?<![\w.,])(?P<number>{NUMBER})[ \t\u00a0\u202f]*(?P<unit>R\$)(?!\w)"
 )
 
 

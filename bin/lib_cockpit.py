@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,7 +31,10 @@ import lib_objectives
 import lib_pacing as lp
 import lib_pacing_sources as ps
 
-RUN_STALE_AFTER_S = 12 * 3600  # a "running" entry with no update this long is unknown, not alive
+# A "running" entry with no update this long is unknown, not alive. The waste list uses the same limit,
+# so one screen never says "running" and "silent stop" about the same work.
+RUN_STALE_AFTER_S = 1800
+QUEUE_STALE_AFTER_S = 12 * 3600  # the queue between machines reports only at the start and at the end
 RUNNING_STATE, UNKNOWN_STATE = "running", "unknown"
 BUSY_STATE, IDLE_STATE = "busy", "idle"
 GPU_ID = "rtx3090"
@@ -60,13 +64,13 @@ def _age(seconds: float) -> str:
     return f"last update {int(seconds)} s ago"
 
 
-def _freshness(last_activity_at: str, now: datetime) -> tuple[str, bool, str | None]:
+def _freshness(last_activity_at: str, now: datetime, limit_s: float = RUN_STALE_AFTER_S) -> tuple[str, bool, str | None]:
     """A running entry is "running" only while its last update is recent; otherwise "unknown"."""
     last = _parse(last_activity_at)
     if last is None:
         return UNKNOWN_STATE, True, "no update time"
     age = (now - last).total_seconds()
-    if age > RUN_STALE_AFTER_S:
+    if age > limit_s:
         return UNKNOWN_STATE, True, _age(age)
     return RUNNING_STATE, False, None
 
@@ -125,7 +129,7 @@ def _entry(item: dict, now: datetime) -> dict:
         last_activity = str(item.get("updated_at") or "")
     if not last_activity:
         last_activity = started
-    state, stale, reason = _freshness(last_activity, now)
+    state, stale, reason = _freshness(last_activity, now, QUEUE_STALE_AFTER_S if _source_of(item) == "agy-ponte" else RUN_STALE_AFTER_S)
     start_dt = _parse(started)
     duration = (now - start_dt).total_seconds() if start_dt is not None else None
     return {
@@ -296,7 +300,7 @@ WASTE_SILENT_STOP = "silent_stop"
 WASTE_UNIDENTIFIED = "unidentified"
 WASTE_KINDS = (WASTE_PERMISSION, WASTE_TIMEOUT, WASTE_QUOTA, WASTE_SILENT_STOP, WASTE_UNIDENTIFIED)
 
-SILENT_STOP_AFTER_S = 1800  # the documented dispatch ceiling (DISPATCH_TIMEOUT, 30 min)
+SILENT_STOP_AFTER_S = RUN_STALE_AFTER_S  # the documented dispatch ceiling (DISPATCH_TIMEOUT, 30 min)
 WASTE_EVENT_MAX = 240
 OUTCOMES_FILE = "_despachos.jsonl"  # english-ok: the queue's own log filename
 
@@ -305,9 +309,12 @@ _TIMEOUT_EVIDENCE = ("timeout", "timed out", "timed-out", "stopped after", "exit
 _PERMISSION_EVIDENCE = ("permission denied", "not permitted", "access denied",
                         "operation not permitted", "external_directory", "auto-rejecting", "eacces",
                         "permissão", "sem permissão", "recusada", "recusou", "não permitido")
-_QUOTA_EVIDENCE = ("quota", "rate limit", "rate-limited", "too many requests", "429",
+_QUOTA_EVIDENCE = ("quota", "rate limit", "rate-limited", "too many requests",
                    "insufficient balance", "exhausted", "cota", "sem saldo", "esgotada", "esgotado")
 # english-ok-end
+
+
+HTTP_429 = re.compile(r"(?<![\d.,])429(?![\d]|[.,]\d)")  # the status code, not digits of a token count or a cost
 
 
 def _classify_failure(text: str) -> str:
@@ -319,7 +326,7 @@ def _classify_failure(text: str) -> str:
         return WASTE_PERMISSION
     if any(e in low for e in _TIMEOUT_EVIDENCE):
         return WASTE_TIMEOUT
-    if any(e in low for e in _QUOTA_EVIDENCE):
+    if any(e in low for e in _QUOTA_EVIDENCE) or HTTP_429.search(low):
         return WASTE_QUOTA
     return WASTE_UNIDENTIFIED
 
@@ -374,10 +381,10 @@ def _silent_stop(item: dict, now: datetime) -> dict | None:
 
 
 # english-ok-begin: field names of the queue's outcome log, read leniently (the queue writes them in Portuguese)
-_OUTCOME_TS_KEYS = ("ts", "t", "time", "timestamp", "hora", "when")
+_OUTCOME_TS_KEYS = ("ts", "t", "time", "timestamp", "hora", "when", "fim", "inicio")
 _OUTCOME_TASK_KEYS = ("task", "tarefa", "name", "nome", "id", "spec")
 _OUTCOME_EXECUTOR_KEYS = ("executor", "agent", "model", "modelo", "engine", "runner")
-_OUTCOME_STATE_KEYS = ("state", "status", "estado", "result", "outcome")
+_OUTCOME_STATE_KEYS = ("state", "status", "estado", "result", "outcome", "resultado")
 _OUTCOME_ERROR_KEYS = ("error", "erro", "message", "mensagem", "detail", "cause", "causa",
                        "reason", "motivo", "summary", "resumo")
 _OUTCOME_FAILURE_STATES = ("fail", "failed", "error", "erro", "timeout", "blocked", "quota", "falha")
@@ -392,7 +399,18 @@ def _pick(rec: dict, keys) -> str:
     return ""
 
 
-def _outcome_waste(rec: dict, machine: str) -> dict | None:
+def _outcome_error_file(answers: Path | None, task: str) -> str:
+    """The queue writes the cause next to the answer, not in the outcome line."""
+    if answers is None or not task or "/" in task:
+        return ""
+    try:
+        text = (answers / f"{task}.erro.txt").read_text(encoding="utf-8", errors="replace")  # english-ok: the queue's file name
+    except OSError:
+        return ""
+    return next((line.strip() for line in text.splitlines() if line.strip()), "")
+
+
+def _outcome_waste(rec: dict, machine: str, answers: Path | None = None) -> dict | None:
     """One queue-dispatch outcome as a waste item, or None when it is a success or has no signal."""
     if not isinstance(rec, dict):
         return None
@@ -400,7 +418,7 @@ def _outcome_waste(rec: dict, machine: str) -> dict | None:
     error = _pick(rec, _OUTCOME_ERROR_KEYS)
     if not error and not any(s in state for s in _OUTCOME_FAILURE_STATES):
         return None
-    evidence = error or state
+    evidence = error or _outcome_error_file(answers, _pick(rec, _OUTCOME_TASK_KEYS)) or state
     return {"kind": _classify_failure(evidence), "event": _clip(evidence, WASTE_EVENT_MAX),
             "executor": _pick(rec, _OUTCOME_EXECUTOR_KEYS) or "unknown",
             "task": _pick(rec, _OUTCOME_TASK_KEYS), "at": _pick(rec, _OUTCOME_TS_KEYS),
@@ -427,7 +445,7 @@ def wastes(logs_dir: Path, agy_queue: Path | None = None,
     if agy_queue is not None:
         for machine, _tasks, answers in dl.agy_queues(Path(agy_queue)):
             for rec in dl._read_jsonl(answers / OUTCOMES_FILE):
-                waste = _outcome_waste(rec, machine)
+                waste = _outcome_waste(rec, machine, answers)
                 if waste is not None:
                     items.append(waste)
     items.sort(key=lambda w: (w.get("at") or ""), reverse=True)
@@ -471,6 +489,21 @@ def _matches(entry: dict, names: list[str]) -> bool:
     raw = " ".join(str(entry.get(k) or "") for k in ("executor", "agent")).lower()
     tokens = {raw.strip()} | {t for t in raw.replace("@", " ").replace("/", " ").split() if t}
     return any(n.lower() in tokens or raw.startswith(n.lower() + "@") for n in names)
+
+
+def _machine_of(entry: dict) -> str:
+    """The queue names a worker executor@machine; without the @ the machine is not known."""
+    for key in ("executor", "agent"):
+        _, at, machine = str(entry.get(key) or "").partition("@")
+        if at:
+            return machine.strip().lower().split("/")[0]
+    return ""
+
+
+def _running_part(entries: list[dict]) -> dict:
+    return {"running": [{"title": a.get("title"), "doing": a.get("doing"), "state": a.get("state"),
+                         "duration_seconds": a.get("duration_seconds")} for a in entries],
+            "running_count": len(entries)}
 
 
 def _balance_rate(balance: dict, now: datetime) -> float | None:
@@ -640,14 +673,15 @@ def executors(snap: dict, now: datetime | None = None, specs: list[dict] | None 
         live_models = [str(a.get("model")) for a in running if a.get("model")]
         base = {"id": str(spec["id"]), "label": str(spec.get("label") or spec["id"]),
                 "model": live_models[-1] if live_models else model,
-                "running": [{"title": a.get("title"), "doing": a.get("doing"), "state": a.get("state"),
-                             "duration_seconds": a.get("duration_seconds")} for a in running],
-                "running_count": len(running), "kind": "none", "quota": str(spec.get("quota") or "")}
+                **_running_part(running), "kind": "none", "quota": str(spec.get("quota") or "")}
         if spec.get("quota"):
             qid = str(spec["quota"])
             subs = [q for q in quotas if (q.get("id") == qid or (qid.endswith("-") and str(q.get("id", "")).startswith(qid)))]
             if subs:
-                rows.extend(_quota_row(base, s, now) for s in subs)
+                for sub in subs:
+                    machine = str(sub.get("id", ""))[len(qid):].lower() if qid.endswith("-") else ""
+                    mine = [a for a in running if not machine or _machine_of(a) in ("", machine)]
+                    rows.append(_quota_row({**base, **_running_part(mine)}, sub, now))
                 continue
             base.update({"kind": "quota", "no_reading": True})
         elif spec.get("balance"):
