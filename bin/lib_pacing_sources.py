@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import re
 import subprocess
 import time
@@ -444,9 +445,16 @@ def _record_sample(source: str, wid: str, used: float, reset_at: str, now: datet
     path = samples_path()
     rows: list[dict] = []
     try:
-        rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
-    except (OSError, ValueError):
-        rows = []
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue  # one damaged line must not erase the history of every plan
+        if isinstance(row, dict):
+            rows.append(row)
     cutoff = now - timedelta(hours=HISTORY_HOURS)
     rows = [r for r in rows if (lp.parse_time(r.get("t")) or cutoff) > cutoff]
     mine = [r for r in rows if r.get("src") == source and r.get("w") == wid and r.get("reset") == reset_at]
@@ -455,7 +463,10 @@ def _record_sample(source: str, wid: str, used: float, reset_at: str, now: datet
                      "t": now.strftime("%Y-%m-%dT%H:%M:%SZ")})
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("".join(json.dumps(r) + "\n" for r in rows[-2000:]), encoding="utf-8")
+            # The panel and the scripts share this file: replace it whole, so no reader sees half of it.
+            temp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{threading.get_ident()}")
+            temp.write_text("".join(json.dumps(r) + "\n" for r in rows[-2000:]), encoding="utf-8")
+            os.replace(temp, path)
         except OSError:
             pass
         mine = [r for r in rows if r.get("src") == source and r.get("w") == wid and r.get("reset") == reset_at]

@@ -441,8 +441,8 @@ class CockpitWithFakeSources(unittest.TestCase):
         d = self.codex / "sessions" / "2026" / "12" / "21"
         d.mkdir(parents=True, exist_ok=True)
         rl = {"limit_id": "codex",
-              "primary": {"used_percent": 85.0, "window_minutes": 300, "resets_at": 1766340000},
-              "secondary": {"used_percent": 30.0, "window_minutes": 10080, "resets_at": 1766700000}}
+              "primary": {"used_percent": 85.0, "window_minutes": 300, "resets_at": int((NOW + timedelta(hours=3)).timestamp())},
+              "secondary": {"used_percent": 30.0, "window_minutes": 10080, "resets_at": int((NOW + timedelta(days=4)).timestamp())}}
         (d / "rollout-test.jsonl").write_text(
             json.dumps({"timestamp": "2026-12-21T10:00:00Z", "type": "session_meta",
                         "payload": {}}) + "\n" +

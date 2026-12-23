@@ -20,10 +20,10 @@ GO = ("accelerate", "hold")
 
 
 def advice_for(executor: str, rows: list[dict]) -> str:
-    row = next((r for r in rows if r.get("id") == executor), None)
-    if row is None or row.get("stale") or row.get("no_reading"):
-        return "unknown"
-    return str(row.get("advice") or "unknown")
+    # An executor may have one row per machine: one machine with quota is enough to welcome work.
+    words = [str(r.get("advice") or "unknown") for r in rows
+             if r.get("id") == executor and not r.get("stale") and not r.get("no_reading")]
+    return next((go for go in GO if go in words), words[0] if words else "unknown")
 
 
 def main() -> int:

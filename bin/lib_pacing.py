@@ -75,6 +75,9 @@ def zone_for(pi: float | None, q_useful: float, policy: str) -> str:
     return "red"
 
 
+CLOCK_TOLERANCE_S = 300  # two machines may disagree on the time by a little
+
+
 def window_metrics(window: dict, reserve_pct: float, policy: str, now: datetime) -> dict:
     """PI, ETA and zone for one window. Never raises on numbers: bad input gives zone 'unknown'."""
     limit = _num(window.get("limit")) or 0.0
@@ -110,8 +113,9 @@ def window_metrics(window: dict, reserve_pct: float, policy: str, now: datetime)
                         and eta_hours < hours_to_reset)
     used_pct = round(used / limit, 4) if limit else None
     remaining_pct = round(1.0 - used_pct, 4) if used_pct is not None else None
-    exhausted = used_pct is not None and used_pct >= ALERT_EXHAUSTED_PCT
-    if used_pct is None:
+    # past the reset, the reading describes the old cycle: it must not hold work back in the new one
+    exhausted = used_pct is not None and not reset_passed and used_pct >= ALERT_EXHAUSTED_PCT
+    if used_pct is None or reset_passed:
         alert = None
     elif exhausted:
         alert = "exhausted"
@@ -127,7 +131,7 @@ def window_metrics(window: dict, reserve_pct: float, policy: str, now: datetime)
         "remaining_pct": remaining_pct,
         "exhausted": exhausted,
         "alert": alert,
-        "reset_at": reset_at.strftime("%Y-%m-%dT%H:%M:%SZ") if reset_at else None,
+        "reset_at": reset_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if reset_at else None,
         "hours_to_reset": round(hours_to_reset, 4) if hours_to_reset is not None else None,
         "q_useful": round(q_useful, 4),
         "v_now": round(v_now, 6) if v_now is not None else None,
@@ -165,7 +169,7 @@ def subscription_metrics(sub: dict, now: datetime) -> dict:
         zone = "base"
     else:
         zone = windows[governing]["zone"] if governing is not None else "unknown"
-    agent_blocked = any(w["used_pct"] is not None and w["used_pct"] >= cutoff for w in windows) \
+    agent_blocked = any(w["used_pct"] is not None and not w["reset_passed"] and w["used_pct"] >= cutoff for w in windows) \
         if cutoff < 1.0 else False
     alerts = [w["alert"] for w in windows]
     alert = "exhausted" if "exhausted" in alerts else ("warning" if "warning" in alerts else None)
@@ -262,9 +266,11 @@ class TelemetrySource:
                                      (now - updated).total_seconds() > self.stale_after_s):
             stale_reason = "telemetry is old (updated_at " + (
                 self.last_good["doc"].get("updated_at") or "missing") + ")"
+        if stale_reason is None and (updated - now).total_seconds() > CLOCK_TOLERANCE_S:
+            stale_reason = f"telemetry is dated in the future (updated_at {self.last_good['doc'].get('updated_at')})"
         return {
             "ok": True, "subscriptions": list(self.last_good["subs"]),
             "errors": list(self.last_good["errors"]) + ([problem] if problem else []),
             "stale": stale_reason is not None, "stale_reason": stale_reason,
-            "updated_at": updated.strftime("%Y-%m-%dT%H:%M:%SZ") if updated else None,
+            "updated_at": updated.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if updated else None,
         }
