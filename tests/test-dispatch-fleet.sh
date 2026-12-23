@@ -65,6 +65,9 @@ case "${model##*/}" in
          rc=0 ;;
   cut)   rc=0; if [ "$(grep -c "^$item " "$FAKE_CALLS")" -lt 2 ]; then reason=unknown; else echo "hello PINEAPPLE" > greeting.txt; fi ;;
   dead)  rc=0; reason=unknown ;;
+  busy)  rc=0; if [ "$(grep -c "^$item " "$FAKE_CALLS")" -lt 2 ]; then
+           echo "provider error: rate limit exceeded (HTTP 429) modelID=busy" >&2; rc=1
+         else echo "hello PINEAPPLE" > greeting.txt; fi ;;
   long)  rc=0; if grep -q "reached the output limit" <<<"$prompt"; then echo "hello PINEAPPLE" > greeting.txt; else reason=length; fi ;;
   *)     echo "hello PINEAPPLE" > greeting.txt; rc=0 ;;
 esac
@@ -267,15 +270,18 @@ DISPATCH_FLEET_USAGE='{}' python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/f-unknown/
 RUN_UNKNOWN=$!
 mkdir -p "$TMP/h"; cp -r "$TMP/f/src" "$TMP/f/specs" "$TMP/h/"
 cat > "$TMP/h/fleet.json" <<'JSON'
-{"lanes": {"cut": {"model": "fake/cut"}, "dead": {"model": "fake/dead"}, "long": {"model": "fake/long"}},
+{"lanes": {"cut": {"model": "fake/cut"}, "dead": {"model": "fake/dead"}, "long": {"model": "fake/long"},
+           "busy": {"model": "fake/busy"}},
  "items": [{"name": "dropped", "spec": "specs/good.md", "workdir": "src", "lane": "cut", "attempts": 1},
            {"name": "gone", "spec": "specs/good.md", "workdir": "src", "lane": "dead", "attempts": 1},
+           {"name": "crowded", "spec": "specs/good.md", "workdir": "src", "lane": "busy", "attempts": 1},
            {"name": "wordy", "spec": "specs/good.md", "workdir": "src", "lane": "long", "attempts": 2}]}
 JSON
-python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/h/fleet.json" >"$TMP/h.out" 2>&1
+DISPATCH_FLEET_USAGE='{"busy": 40}' DISPATCH_FLEET_RATE_WAITS=1,1,1 python3 "$ROOT/bin/dispatch-fleet.py" "$TMP/h/fleet.json" >"$TMP/h.out" 2>&1
 H="$TMP/h/fleet-out/results.jsonl"
 check "an answer the provider dropped does not use up the only attempt" '[ "$(jget "$H" dropped passed attempts)" = "True 3" ]'
 check "a provider that always drops the answer is given up after two extra tries" '[ "$(jget "$H" gone passed attempts)" = "False 3" ]'
+check "a rate limit with quota left waits instead of closing the plan" '[ "$(jget "$H" crowded passed attempts)" = "True 3" ] && ! grep -q "plans that ran out" "$TMP/h.out"'
 check "a turn cut by the output limit is told so, and passes next" '[ "$(jget "$H" wordy passed attempts)" = "True 2" ]'
 wait "$RUN_UNDER"; rc_f2=$?
 wait "$RUN_UNKNOWN"; rc_f3=$?

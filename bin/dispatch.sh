@@ -148,7 +148,7 @@ echo "$PID" > "$LOCK_FILE"
 TIMEOUT="${DISPATCH_TIMEOUT:-1800}"
 STREAMS=1
 if [ -n "${CAPABILITIES_FILE:-}" ] && [ -f "$CAPABILITIES_FILE" ]; then
-  STREAMS=$(grep -E '^STREAMS_OUTPUT=' "$CAPABILITIES_FILE" | tail -1 | cut -d= -f2 | tr -d '[:space:]')
+  STREAMS=$(grep -E '^STREAMS_OUTPUT=' "$CAPABILITIES_FILE" | tail -1 | cut -d= -f2 | tr -d '[:space:]' || true)
   [ -n "$STREAMS" ] || STREAMS=0
 fi
 if [ "$STREAMS" = "1" ]; then
@@ -169,9 +169,11 @@ kill_run_tree() {
       ($2 in seen) { printf "%s ", $1 }')
     all="$all $next"
   done
-  kill -9 -"$1" 2>/dev/null
+  # A command the model left in the background keeps the group of a descendant, not its parent.
+  # Most of these are not group leaders: under set -e that failure must not stop the cleaning.
+  for next in $all; do kill -9 -"$next" 2>/dev/null || true; done
   # shellcheck disable=SC2086
-  kill -9 $all 2>/dev/null
+  kill -9 $all 2>/dev/null || true
 }
 (
   ELAPSED=0

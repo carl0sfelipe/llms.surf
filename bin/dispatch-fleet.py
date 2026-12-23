@@ -13,6 +13,7 @@ forks one session. Neither can keep two paid plans busy with unrelated tasks. Th
   because an oracle that rejects right answers burns more quota than a weak model;
 * a failed oracle sends the item back with the oracle's words, not with a new spec;
 * a plan that runs out (runner exit 2 or 4) closes its lane, and its items move to `fallback`;
+  a rate limit on a plan known to have quota left is only too many calls at once: the item waits;
 * `stop_at` closes a lane the same way before an item starts there, as soon as its plan is that
   much used: a plan stops before it runs dry;
 * `--resume` keeps every item that already passed with the same spec (clone, change.patch and
@@ -53,6 +54,10 @@ ORACLE = re.compile(r"^\s*-\s*(?:comando|command):\s*(.+?)\s*$", re.M)  # englis
 QUOTA_EXITS = {2, 4}
 # A connection the provider dropped does not use up an attempt, this many times per item.
 MAX_CUTS = 2
+# A rate limit on a plan that still has quota means too many calls at once: wait, longer each time.
+RATE_LIMIT_EXIT = 2
+RATE_WAITS = [int(s) for s in os.environ.get("DISPATCH_FLEET_RATE_WAITS", "45,90,180,300").split(",")]
+QUOTA_LEFT_BELOW = 97
 IGNORED = [".dispatch/", "__pycache__/"]
 # opencode keeps its sessions in one local database: runs opened in the same second lock each other
 # (incidents/2026-12-22-tres-sessoes-no-mesmo-segundo-e-o-banco-do-opencode-travou.md).
@@ -330,8 +335,8 @@ def work_on(item: dict, lanes: dict, closed: dict, env: dict) -> dict:
     used = {"steps": 0, "input": 0, "output": 0, "cached": 0}
     result = {"name": item["name"], "passed": False, "attempts": 0, "fingerprint": item["fingerprint"]}
     start = git(item["work"], "rev-parse", "HEAD").strip()  # a model may commit: compare with this, never with HEAD
-    attempt = cuts = 0
-    while attempt - cuts < item["attempts"]:
+    attempt = cuts = waits = 0
+    while attempt - cuts - waits < item["attempts"]:
         attempt += 1
         lane_name = open_lane(lane_name, lanes, closed)
         if lane_name is None:
@@ -346,7 +351,14 @@ def work_on(item: dict, lanes: dict, closed: dict, env: dict) -> dict:
         if passed:
             result["passed"] = True
             break
-        if code in QUOTA_EXITS:
+        use = lane_use(lane_name, lanes[lane_name]) if code == RATE_LIMIT_EXIT else None
+        if use is not None and use < QUOTA_LEFT_BELOW and waits < len(RATE_WAITS):
+            print(f"{item['name']}: too many calls at once on {lane_name} (plan at {use:g}%), "
+                  f"waiting {RATE_WAITS[waits]} s", flush=True)
+            time.sleep(RATE_WAITS[waits])
+            waits += 1
+            words = words or "the provider refused the call before the work was finished"
+        elif code in QUOTA_EXITS:
             closed[lane_name] = RAN_OUT
             words = words or "the plan ran out before the work was finished"
         elif not git(item["work"], "status", "--porcelain").strip() and git(item["work"], "rev-parse", "HEAD").strip() == start:

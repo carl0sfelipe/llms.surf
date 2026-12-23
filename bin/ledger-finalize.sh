@@ -55,11 +55,11 @@ ORACULO_CMD=""
 ORACULO_EXPECT="0"
 # english-ok-begin: spec headings are accepted in Portuguese and in English
 if [ -f "$SPEC_FILE" ] && grep -qiE '^#{1,6}[[:space:]]*(or(a|á)culo|oracle)' "$SPEC_FILE"; then
-  ORACULO_CMD=$(grep -iE '^[-*][[:space:]]*(comando|command):' "$SPEC_FILE" | head -1 | sed -E 's/^[-*][[:space:]]*(comando|command):[[:space:]]*//I' | sed -E 's/^`(.*)`$/\1/')
-  LINHA_EXPECT=$(grep -iE '^[-*][[:space:]]*(exit esperado|expected exit):' "$SPEC_FILE" | head -1)
+  ORACULO_CMD=$(grep -iE '^[-*][[:space:]]*(comando|command):' "$SPEC_FILE" | head -1 | sed -E 's/^[-*][[:space:]]*(comando|command):[[:space:]]*//I' | sed -E 's/^`(.*)`$/\1/' || true)
+  LINHA_EXPECT=$(grep -iE '^[-*][[:space:]]*(exit esperado|expected exit):' "$SPEC_FILE" | head -1 || true)  # optional line: no match must not end this script
 # english-ok-end
   if [ -n "$LINHA_EXPECT" ]; then
-    ORACULO_EXPECT=$(echo "$LINHA_EXPECT" | grep -oE '[0-9]+' | head -1)
+    ORACULO_EXPECT=$(echo "$LINHA_EXPECT" | grep -oE '[0-9]+' | head -1 || true)
     [ -n "$ORACULO_EXPECT" ] || ORACULO_EXPECT="0"
   fi
 fi
@@ -96,10 +96,14 @@ TOKENS_CACHE_READ=0; TOKENS_CACHE_WRITE=0
 COST_USD=0; MODEL_ID=""; PROVIDER_ID=""
 
 if [ -f "$DB_PATH" ]; then
-  SESSION_ID=$(sqlite3 "file:${DB_PATH}?mode=ro" "
+  # The database is shared by every run on the machine: the log of this run names its own session.
+  # The time search is only for a log without events, where a parallel run could be mistaken for this one.
+  SESSION_ID=$(grep -oE '"sessionID": ?"ses_[A-Za-z0-9]+"' "$LOG_FILE" 2>/dev/null | tail -1 | grep -oE 'ses_[A-Za-z0-9]+' || true)
+  # Prefer a session of the dispatched model; a registry alias may match none, then take the oldest.
+  [ -n "$SESSION_ID" ] || SESSION_ID=$(sqlite3 "file:${DB_PATH}?mode=ro" "
     SELECT id FROM session
     WHERE time_created >= $((STARTED_AT * 1000))
-    ORDER BY time_created ASC LIMIT 1;
+    ORDER BY '/${MODEL//\'/}' LIKE '%/' || json_extract(model,'$.id') DESC, time_created ASC LIMIT 1;
   " 2>/dev/null || true)
 
   if [ -n "$SESSION_ID" ]; then
@@ -308,6 +312,7 @@ rm -f "$META_FILE" "$EFETIVO_FILE" "$KERNEL_FILE"
 # A caller that waits on the exit file sets DISPATCH_KEEP_EXIT=1 and removes it itself: otherwise this
 # line can win the race and a plan that ran out looks like a timeout (bin/dispatch-fleet.py).
 [ "${DISPATCH_KEEP_EXIT:-0}" = "1" ] || rm -f "$EXIT_FILE"
-[ -n "${DISPATCH_LOCK_FILE:-}" ] && rm -f "$DISPATCH_LOCK_FILE"
+# Another run may own the lock by now: remove it only while it still names this one.
+[ -n "${DISPATCH_LOCK_FILE:-}" ] && [ "$(cat "$DISPATCH_LOCK_FILE" 2>/dev/null)" = "$PID" ] && rm -f "$DISPATCH_LOCK_FILE"
 
 exit 0

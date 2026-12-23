@@ -258,5 +258,10 @@ if grep -qiE 'insufficient balance' "$ERR_F" 2>/dev/null; then
   echo "runner.sh (opencode): aviso — modelo auxiliar sem saldo (não afeta o modelo pedido)." >&2
 fi
 
-[ $EXIT_CODE -ne 0 ] && exit 1
+if [ $EXIT_CODE -ne 0 ]; then
+  # Any other failure (unknown model, 401, bad flag): keep the cause, the temp file is about to go.
+  echo "runner.sh (opencode): exit $EXIT_CODE, last lines of the CLI:" >&2
+  tail -n 20 "$ERR_F" | cut -c1-400 >&2
+  exit 1
+fi
 exit 0
