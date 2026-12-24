@@ -93,6 +93,11 @@ fi
 cat "$ERR_FILE" >&2
 
 ALL="$OUTPUT $(cat "$ERR_FILE")"
+# The response of a SUCCESS reply is the model's own text, and the reply carries token counts: "429" or
+# "quota" in either is not an error. A reply that succeeded is classified by its stderr only.
+if [ "$PARSED" -eq 0 ] && [ "$STATUS" = "SUCCESS" ] && [ "$EXIT_CODE" -eq 0 ]; then
+  ALL=$(cat "$ERR_FILE")
+fi
 if printf '%s' "$ALL" | grep -qiE '429|rate.?limit|resource.?exhausted'; then
   exit 2
 fi

@@ -111,10 +111,33 @@ elif [ -n "${DISPATCH_ALLOWED_TOOLS:-}" ]; then
   ARGS_POS+=(--allowed-tools "$(printf '%s' "$DISPATCH_ALLOWED_TOOLS" | tr ' ' ',')")
 fi
 
+# HITL: the panel touches ORACFIT_INTERRUPT_FILE to stop the run now (exit 5), and the CLI that is already
+# running has to be told. Like in adapters/opencode/runner.sh the CLI leads a process group of its own, so
+# stopping it never reaches the caller. Its reply is kept in a file until the end.
 # ARGS_POS vai DEPOIS do prompt (ver bloco acima). `${ARGS_POS[@]+...}`:
 # array vazio sob `set -u` aborta no bash 3.2 do macOS.
-OUTPUT=$("$CLAUDE_BIN" "${ARGS[@]}" "$(cat "$SPEC_FILE")" ${ARGS_POS[@]+"${ARGS_POS[@]}"} 2>&1)
+OUT_F=$(mktemp)
+trap 'rm -f "$OUT_F"' EXIT
+set -m
+"$CLAUDE_BIN" "${ARGS[@]}" "$(cat "$SPEC_FILE")" ${ARGS_POS[@]+"${ARGS_POS[@]}"} </dev/null > "$OUT_F" 2>&1 &
+CLI_PID=$!
+set +m
+# A signal that reaches this runner alone (Ctrl-C no longer reaches the CLI) must not leave it working.
+trap 'kill -9 -"$CLI_PID" 2>/dev/null' HUP INT TERM
+while kill -0 "$CLI_PID" 2>/dev/null; do
+  if [ -n "${ORACFIT_INTERRUPT_FILE:-}" ] && [ -f "$ORACFIT_INTERRUPT_FILE" ]; then
+    kill -9 -"$CLI_PID" 2>/dev/null
+    { wait "$CLI_PID"; } 2>/dev/null
+    cat "$OUT_F"
+    echo "runner.sh (claude-code): interrupted by the human via the panel — exit 5" >&2
+    exit 5
+  fi
+  sleep 1
+done
+trap - HUP INT TERM
+{ wait "$CLI_PID"; } 2>/dev/null
 EXIT_CODE=$?
+OUTPUT=$(cat "$OUT_F")
 
 echo "$OUTPUT"
 
@@ -130,6 +153,20 @@ if [ -n "$SUMMARY" ]; then
     echo "  Set DISPATCH_ALLOWED_TOOLS to the minimum the task needs, e.g. \"Read,Write,Edit,Glob,Grep,Bash(python3:*)\"" >&2
     exit 3
   fi
+fi
+
+# A successful reply carries the model's own text and its token counts: "429" in either is not a rate
+# limit. Only what the CLI reports as an error is classified: a non-zero exit, or a reply with is_error true.
+IS_ERROR=$(printf '%s\n' "$OUTPUT" | grep -c '"is_error":true')
+if [ "$EXIT_CODE" -eq 0 ] && [ "$IS_ERROR" -eq 0 ]; then
+  exit 0
+fi
+
+# A spent plan says the usage limit was reached, and usually arrives inside a 429: it is exit 4, not 2 or 1,
+# because calling again only repeats the refusal until the window resets.
+if echo "$OUTPUT" | grep -qiE 'usage.?limit'; then
+  echo "runner.sh (claude-code): plan or balance spent (usage limit reached) — exit 4" >&2
+  exit 4
 fi
 
 if [ $EXIT_CODE -ne 0 ]; then
