@@ -76,10 +76,18 @@ def _ring_token(text: str) -> str:
     return m.group(1) if m else ""
 
 
+# A state the backlog negates ("not done") carries no hint of either status.
+_NEGATED_RE = re.compile(
+    r"\b(?:n[aã]o|not|never)\s+(?:\w+\s+){0,2}(?:feito|fechad|done|conclu|entregue|closed"  # english-ok: negation and status words a backlog Estado cell is written in
+    r"|abert|andamento|doing|wip|progress|open)")
+
+
 def _norm_backlog_state(text: str) -> str:
     """Texto livre de estado do backlog → feito/andamento/'' (só HINT;
     quando existe anel no ledger, o ledger vence)."""
     t = (text or "").lower()
+    if _NEGATED_RE.search(t):
+        return ""
     if any(k in t for k in ("feito", "fechado", "done", "conclu", "entregue", "closed")):
         return "feito"
     if any(k in t for k in ("andamento", "aberto", "doing", "wip", "progress", "open")):
