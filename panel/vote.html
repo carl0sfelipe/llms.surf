@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llms.surf — Votar</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="gui.css" />
+  <style>
+  /* Vote screen ("Votar") — page-only styles. Shared tokens, buttons and panels come from gui.css,
+     which other tasks are fixing right now, so nothing here touches it. Phone-first (390x844). */
+  .vt-stage { max-width: 760px; }
+  .vt-progress {
+    display: flex; align-items: center; gap: var(--space-3);
+    margin: 0 0 var(--space-2); font-size: 13px; color: var(--fg-secondary);
+  }
+  .vt-progress strong { color: var(--fg-primary); font-weight: 600; }
+  .vt-kind {
+    font-size: 13px; font-weight: 600; color: var(--fg-secondary);
+    border: 1px solid var(--border-default); border-radius: var(--radius); padding: 2px 8px;
+  }
+  .vt-question { font-size: 17px; font-weight: 600; margin: 0 0 var(--space-4); line-height: 1.4; }
+  .vt-options { display: grid; gap: var(--space-4); }
+  .vt-option {
+    background: var(--bg-surface); border: 1px solid var(--border-default);
+    border-radius: var(--radius); padding: var(--space-3); min-width: 0;
+  }
+  .vt-option.is-best { border-color: var(--data-secondary); }
+  .vt-option-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
+  .vt-label { font-size: 14px; font-weight: 600; color: var(--fg-primary); overflow-wrap: anywhere; }
+  .vt-best-chip {
+    font-size: 13px; font-weight: 600; color: var(--bg-default);
+    background: var(--data-secondary); border-radius: var(--radius); padding: 2px 8px;
+  }
+  .vt-media {
+    background: var(--bg-default); border-radius: var(--radius);
+    overflow: hidden; margin-bottom: var(--space-3);
+  }
+  .vt-media video, .vt-media img { display: block; width: 100%; max-width: 100%; max-height: 55vh; object-fit: contain; }
+  .vt-media audio { display: block; width: 100%; }
+  .vt-cap { margin: 0 0 var(--space-3); }
+  .vt-cap-title { font-size: 13px; color: var(--fg-secondary); margin-bottom: 4px; }
+  .vt-cap-words { margin: 0; font-size: 18px; line-height: 1.75; color: var(--fg-primary); }
+  .vt-word { padding: 2px 3px; border-radius: 3px; cursor: pointer; }
+  .vt-word.is-weak { text-decoration: underline wavy #ffb224 1.5px; text-underline-offset: 5px; }
+  .vt-word.is-now { background: var(--data-secondary); color: var(--bg-default); }
+  .vt-cap-heard { margin: var(--space-2) 0 0; font-size: 14px; line-height: 1.5; color: var(--fg-secondary); }
+  .vt-best {
+    width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-sans); font-size: 14px; font-weight: 600;
+    border-radius: var(--radius); border: 1px solid var(--border-default);
+    background: var(--bg-surface-hover); color: var(--fg-primary); cursor: pointer; padding: var(--space-2) var(--space-3);
+  }
+  .vt-best[aria-pressed="true"] { background: var(--bg-surface-active); border-color: var(--data-secondary); color: var(--fg-primary); }
+  .vt-scores { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-2); margin-top: var(--space-2); }
+  .vt-score {
+    min-height: 44px; display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-sans); font-size: 15px; font-weight: 600;
+    border-radius: var(--radius); border: 1px solid var(--border-default);
+    background: var(--bg-surface-hover); color: var(--fg-primary); cursor: pointer; padding: 0;
+  }
+  .vt-score[aria-pressed="true"] { background: var(--data-secondary); border-color: var(--data-secondary); color: var(--bg-default); }
+  .vt-comment summary {
+    min-height: 44px; display: flex; align-items: center; cursor: pointer;
+    color: var(--fg-secondary); font-size: 14px;
+  }
+  .vt-comment textarea {
+    width: 100%; min-height: 88px; resize: vertical;
+    background: var(--bg-default); color: var(--fg-primary);
+    border: 1px solid var(--border-default); border-radius: var(--radius);
+    padding: var(--space-2) var(--space-3); font-family: var(--font-sans); font-size: 14px; line-height: 1.5;
+  }
+  .vt-btn {
+    font-family: var(--font-sans); font-size: 15px; font-weight: 600;
+    min-height: 44px; border-radius: var(--radius); cursor: pointer;
+    border: 1px solid var(--border-default); background: var(--bg-surface-hover); color: var(--fg-primary);
+    padding: var(--space-2) var(--space-4);
+  }
+  .vt-btn.primary { background: var(--data-secondary); border-color: var(--data-secondary); color: var(--bg-default); }
+  .vt-btn:disabled { opacity: 0.55; cursor: default; }
+  .vt-savebar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    background: var(--bg-surface); border-top: 1px solid var(--border-default);
+    padding: var(--space-2) var(--space-3);
+    /* 72px free below the button: the app shell gains its own fixed bar in another task */
+    padding-bottom: calc(var(--space-2) + 72px);
+  }
+  .vt-savebar .vt-btn.primary { width: 100%; min-height: 48px; }
+  .vt-hint { font-size: 13px; color: var(--fg-secondary); margin: 0 0 var(--space-2); line-height: 1.4; }
+  .vt-hint.is-error { color: var(--fg-primary); font-weight: 600; }
+  .vt-content { padding-bottom: 180px; }
+  .vt-origin-list { display: grid; gap: var(--space-2); }
+  .vt-origin-item {
+    display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3);
+    background: var(--bg-default); border: 1px solid var(--border-default);
+    border-radius: var(--radius); padding: var(--space-2) var(--space-3); min-height: 44px;
+    font-size: 14px; color: var(--fg-primary); overflow-wrap: anywhere;
+  }
+  .vt-origin-meta { font-size: 13px; color: var(--fg-secondary); }
+  .vt-done-list { display: grid; gap: var(--space-2); }
+  .vt-done-item {
+    background: var(--bg-surface); border: 1px solid var(--border-default);
+    border-radius: var(--radius); padding: var(--space-3); min-width: 0;
+    display: flex; flex-direction: column; gap: var(--space-2);
+  }
+  .vt-done-question { font-size: 14px; font-weight: 600; color: var(--fg-primary); overflow-wrap: anywhere; }
+  .vt-done-meta { font-size: 13px; color: var(--fg-secondary); }
+  .vt-done-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+  .vt-details summary {
+    min-height: 44px; display: flex; align-items: center; cursor: pointer;
+    color: var(--fg-secondary); font-size: 13px;
+  }
+  .vt-details { font-size: 13px; color: var(--fg-secondary); overflow-wrap: anywhere; }
+  @media (min-width: 769px) {
+    .vt-content { padding-bottom: 120px; }
+    .vt-savebar {
+      position: sticky; padding-bottom: var(--space-3);
+      border: 1px solid var(--border-default); border-radius: var(--radius);
+      margin-top: var(--space-4);
+    }
+    .vt-options-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  </style>
+</head>
+<body class="gui" data-page="vote">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content vt-content">
+    <!-- english-ok-begin: the text the owner reads on this screen is pt-BR on purpose -->
+    <h2 class="page-title">Votar</h2>
+    <p class="page-plain">Dê nota de 0 a 10 para cada opção, escolha a melhor e siga para a próxima.</p>
+    <section id="stage" class="vt-stage" aria-live="polite"><div class="empty-note">Carregando…</div></section>
+    <!-- english-ok-end -->
+  </main>
+  <script src="gui.js"></script>
+  <script src="vote.js"></script>
+</body>
+</html>

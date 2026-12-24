@@ -20,6 +20,23 @@ PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); pr
 TOKEN="tok-$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
 SECRET_VALUE="sk-test-$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
 mkdir -p "$TMP/work/.dispatch/logs" "$TMP/home/.config"
+# Fake `gh` (GitHub Copilot) and `ssh` (RTX 3090) so the cockpit never touches GitHub or the real
+# GPU over SSH (Step 8: no network). gh answers the Copilot endpoint with a fake premium bucket;
+# ssh always fails, so the GPU reads as "unknown", never "stopped".
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/gh" <<'SH'
+#!/bin/bash
+if [ "$1" = "api" ] && [ "$2" = "copilot_internal/user" ]; then
+  printf '%s' '{"login":"fake-copilot-login","quota_reset_date_utc":"2027-01-01T00:00:00.000Z","quota_snapshots":{"premium_interactions":{"percent_remaining":20.0,"entitlement":200,"remaining":160}}}'
+  exit 0
+fi
+exit 1
+SH
+cat > "$TMP/bin/ssh" <<'SH'
+#!/bin/bash
+exit 255
+SH
+chmod +x "$TMP/bin/gh" "$TMP/bin/ssh"
 cat > "$TMP/fake-cli" <<'SH'
 #!/bin/bash
 [ -n "${FAKE_KEY:-}" ] && [ "$FAKE_KEY" = "$(cat "$FAKE_EXPECT")" ] && exit 0
@@ -38,7 +55,7 @@ cat > "$TMP/providers.json" <<JSON
   {"id": "http", "label": "HTTP", "env": "HTTP_KEY", "test_url": "http://not-https.example"}
 ]}
 JSON
-FAKE_EXPECT="$TMP/expect" HOME="$TMP/home" ORACFIT_PROVIDERS_FILE="$TMP/providers.json" \
+PATH="$TMP/bin:$PATH" FAKE_EXPECT="$TMP/expect" HOME="$TMP/home" ORACFIT_PROVIDERS_FILE="$TMP/providers.json" \
   ORACFIT_SECRETS_FILE="$TMP/home/.config/llms-surf/secrets.env" \
   python3 "$ROOT/bin/oracfit-panel-server.py" --panel-dir "$ROOT/panel" --logs-dir "$TMP/work/.dispatch/logs" \
   --port "$PORT" --bind 127.0.0.1 --auth-token "$TOKEN" >"$TMP/server.log" 2>&1 &
@@ -48,10 +65,17 @@ for _ in $(seq 1 50); do curl -s -o /dev/null "$B/login" && break; sleep 0.1; do
 AUTH=(-H "Authorization: Bearer $TOKEN")
 SUBS=$(curl -s "${AUTH[@]}" "$B/api/gui/subscriptions")
 check "subscriptions need the token"        '[ "$(curl -s -o /dev/null -w "%{http_code}" "$B/api/gui/subscriptions")" = 401 ]'
-check "example shown and labelled"          'echo "$SUBS" | grep -q "\"example\": true" && echo "$SUBS" | grep -q "claude-pro-main"'
-check "mixed reset example has two windows" 'echo "$SUBS" | python3 -c "import json,sys; d=json.load(sys.stdin); s=[x for x in d[\"subscriptions\"] if x[\"id\"]==\"claude-pro-main\"][0]; print(len(s[\"windows\"]), s[\"governing_window\"])" | grep -qx "2 weekly"'
-check "example times follow the clock"      'echo "$SUBS" | python3 -c "import json,sys; d=json.load(sys.stdin); s=[x for x in d[\"subscriptions\"] if x[\"id\"]==\"claude-pro-main\"][0]; print(abs(s[\"windows\"][0][\"hours_to_reset\"]-2.5) < 0.01)" | grep -qx True'
-check "owner file replaces the example"     'mkdir -p "$TMP/home/.config/llms-surf" && printf "{\"schema_version\":\"1.0\",\"updated_at\":\"%s\",\"subscriptions\":[{\"id\":\"mine\",\"label\":\"Mine\",\"policy\":\"BURN_FAST\",\"windows\":[{\"window_id\":\"d\",\"limit\":10,\"used\":1,\"reset_at\":\"2099-01-01T00:00:00Z\",\"burn_rate_1h\":1}]}]}" "$(date -u +%FT%TZ)" > "$TMP/home/.config/llms-surf/subscriptions.json" && curl -s "${AUTH[@]}" "$B/api/gui/subscriptions" | grep -q "\"id\": \"mine\""'
+check "no example accounts without an owner file" 'echo "$SUBS" | grep -qv "claude-pro-main" && echo "$SUBS" | grep -qv "\"example\""'
+check "fake gh yields the real Copilot quota, not an example" 'echo "$SUBS" | python3 -c "import json,sys; d=json.load(sys.stdin); ids=[s[\"id\"] for s in d[\"subscriptions\"]]; print(\"ok\" if ids==[\"copilot\"] else ids)" | grep -qx ok'
+check "Copilot quota from fake gh: used, remaining, alert and reset" 'echo "$SUBS" | python3 -c "import json,sys; d=json.load(sys.stdin); s=[x for x in d[\"subscriptions\"] if x[\"id\"]==\"copilot\"][0][\"windows\"][0]; print(s[\"used\"], s[\"remaining_pct\"], s[\"alert\"], s[\"reset_at\"])" | grep -qx "80.0 0.2 warning 2027-01-01T00:00:00Z"'
+check "missing owner file is reported as no reading" 'echo "$SUBS" | python3 -c "import json,sys; d=json.load(sys.stdin); s=d[\"sources\"][0]; print(s[\"name\"], s[\"stale\"])" | grep -qx "file True"'
+check "cockpit needs the token"           '[ "$(curl -s -o /dev/null -w "%{http_code}" "$B/api/gui/cockpit")" = 401 ]'
+COCKPIT=$(curl -s "${AUTH[@]}" "$B/api/gui/cockpit")
+check "cockpit returns the aggregated read contract" 'echo "$COCKPIT" | python3 -c "import json,sys; d=json.load(sys.stdin); print(bool(d.get(\"ok\")) and all(k in d for k in (\"updated_at\",\"quotas\",\"balances\",\"unmetered\",\"activity\",\"gpu\",\"objectives\",\"wastes\",\"sources\")))" | grep -qx True'
+check "cockpit GPU is unknown with fake ssh, never stopped" 'echo "$COCKPIT" | python3 -c "import json,sys; print(json.load(sys.stdin)[\"gpu\"][\"state\"])" | grep -qx unknown'
+check "cockpit leaks no raw gh field, login or nvidia-smi" '! echo "$COCKPIT" | grep -q "quota_snapshots" && ! echo "$COCKPIT" | grep -q "premium_interactions" && ! echo "$COCKPIT" | grep -q "fake-copilot-login" && ! echo "$COCKPIT" | grep -q "NVIDIA-SMI"'
+check "owner file provides the real subscriptions" 'mkdir -p "$TMP/home/.config/llms-surf" && printf "{\"schema_version\":\"1.0\",\"updated_at\":\"%s\",\"subscriptions\":[{\"id\":\"mine\",\"label\":\"Mine\",\"policy\":\"BURN_FAST\",\"windows\":[{\"window_id\":\"d\",\"limit\":10,\"used\":1,\"reset_at\":\"2099-01-01T00:00:00Z\",\"burn_rate_1h\":1}]}]}" "$(date -u +%FT%TZ)" > "$TMP/home/.config/llms-surf/subscriptions.json" && curl -s "${AUTH[@]}" "$B/api/gui/subscriptions" | grep -q "\"id\": \"mine\""'
+check "quota shows used/remaining percentages and alerts" 'curl -s "${AUTH[@]}" "$B/api/gui/subscriptions" | python3 -c "import json,sys; d=json.load(sys.stdin); w=[s for s in d[\"subscriptions\"] if s[\"id\"]==\"mine\"][0][\"windows\"][0]; print(w[\"used_pct\"], w[\"remaining_pct\"], w[\"alert\"])" | grep -qx "0.1 0.9 None"'
 check "broken owner file keeps the last good state" 'printf "{ nope" > "$TMP/home/.config/llms-surf/subscriptions.json" && touch -d "+5 seconds" "$TMP/home/.config/llms-surf/subscriptions.json" && R=$(curl -s "${AUTH[@]}" "$B/api/gui/subscriptions") && echo "$R" | grep -q "\"id\": \"mine\"" && echo "$R" | grep -q "\"stale\": true"'
 check "cockpit page, gauges and menu"       'curl -s "${AUTH[@]}" "$B/subscriptions.html" | grep -q "cockpit.js" && curl -s "${AUTH[@]}" "$B/cockpit.js" | grep -q "gaugeSvg" && curl -s "${AUTH[@]}" "$B/gui.js" | grep -q "subscriptions.html"'
 check "gauge renders in node"               'node -e "const C=require(\"$ROOT/panel/cockpit.js\"); const s=C.gaugeSvg({label:\"x\",pi:0.9,zone:\"green\"}); if(!/<svg/.test(s)||!/0.90/.test(s)) process.exit(1)"'
@@ -76,6 +100,7 @@ check "login-only provider takes no key"    'keys -H "X-CSRF-Token: $CSRF" -d "{
 check "remove the key"                      'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"delete\",\"provider\":\"fakecli\"}" | grep -q "\"configured\": false" && ! grep -q FAKE_KEY "$TMP/home/.config/llms-surf/secrets.env"'
 check "audit has no key value"              '[ -s "$TMP/work/.dispatch/logs/keys-audit.jsonl" ] && ! grep -q "$SECRET_VALUE" "$TMP/work/.dispatch/logs/keys-audit.jsonl"'
 check "server log has no key value"         '! grep -q "$SECRET_VALUE" "$TMP/server.log"'
+check "server log has no raw provider output" '! grep -q "NVIDIA-SMI" "$TMP/server.log" && ! grep -q "quota_snapshots" "$TMP/server.log" && ! grep -q "fake-copilot-login" "$TMP/server.log"'
 check "CLI login found without a key"      'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"test\",\"provider\":\"loginok\"}" | grep -q "login_ok"'
 check "missing CLI login reported"          'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"test\",\"provider\":\"loginno\"}" | grep -q "login_missing"'
 check "cockpit lists providers with no quota reading" 'curl -s "${AUTH[@]}" "$B/api/gui/subscriptions" | python3 -c "import json,sys; d=json.load(sys.stdin); print([p[\"quota\"] for p in d[\"unmetered\"] if p[\"id\"]==\"loginok\"])" | grep -q "no quota command"'

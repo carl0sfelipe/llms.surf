@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pacing Governor phase 1: contract, resilient reader, PI / ETA / zones (single and mixed reset)."""
+"""Pacing Governor phase 1: contract, resilient reader, quota percentages/alerts, PI / ETA / zones."""
 from __future__ import annotations
 
 import json
@@ -14,6 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bin"))
 
+import lib_cockpit as cc  # noqa: E402
+import lib_delegations as dl  # noqa: E402
 import lib_pacing as lp  # noqa: E402
 import lib_pacing_sources as ps  # noqa: E402
 
@@ -36,6 +38,19 @@ def win(limit, used, hours, rate=None, rate24=None, wid="w"):
 def sub(windows, policy="PACE_TO_RESET", reserve=0.0, cutoff=1.0, sid="s"):
     return {"id": sid, "label": sid, "policy": policy, "reserve_pct": reserve,
             "agent_cutoff_pct": cutoff, "windows": windows}
+
+
+def patch_gh_fail(returncode=1, stdout=""):
+    """Intercept `gh` subprocess calls only; every other command runs normally."""
+    real = subprocess.run
+
+    def fake(argv, *a, **k):
+        if isinstance(argv, (list, tuple)) and argv and argv[0] == "gh":
+            return subprocess.CompletedProcess(argv, returncode, stdout, "")
+        return real(argv, *a, **k)
+
+    subprocess.run = fake
+    return real
 
 
 class WindowMath(unittest.TestCase):
@@ -150,6 +165,55 @@ class SubscriptionMath(unittest.TestCase):
         self.assertEqual(len(claude["windows"]), 2)
 
 
+class QuotaStates(unittest.TestCase):
+    """Real consumption, not pace: used/remaining percentages and 80%/100% alerts."""
+
+    def test_remaining_pct_is_the_complement(self):
+        m = lp.window_metrics(win(100, 40, 10), 0.0, "PACE_TO_RESET", NOW)
+        self.assertEqual(m["used_pct"], 0.4)
+        self.assertEqual(m["remaining_pct"], 0.6)
+
+    def test_alerts_at_eighty_and_one_hundred_percent(self):
+        self.assertIsNone(lp.window_metrics(win(100, 79.9, 10), 0.0, "PACE_TO_RESET", NOW)["alert"])
+        self.assertEqual(lp.window_metrics(win(100, 80, 10), 0.0, "PACE_TO_RESET", NOW)["alert"], "warning")
+        self.assertEqual(lp.window_metrics(win(100, 99.9, 10), 0.0, "PACE_TO_RESET", NOW)["alert"], "warning")
+        self.assertEqual(lp.window_metrics(win(100, 100, 10), 0.0, "PACE_TO_RESET", NOW)["alert"], "exhausted")
+        self.assertEqual(lp.window_metrics(win(100, 120, 10), 0.0, "PACE_TO_RESET", NOW)["alert"], "exhausted")
+
+    def test_exhausted_is_a_state_not_a_pace_alarm(self):
+        m = lp.window_metrics(win(100, 100, 10), 0.0, "PACE_TO_RESET", NOW)  # no burn rate given
+        self.assertTrue(m["exhausted"])
+        self.assertEqual(m["alert"], "exhausted")
+        self.assertFalse(m["reset_passed"])
+
+    def test_reset_passed_is_a_distinct_state(self):
+        m = lp.window_metrics(win(100, 10, -1, rate=5), 0.0, "PACE_TO_RESET", NOW)
+        self.assertTrue(m["reset_passed"])
+        self.assertFalse(m["exhausted"])
+        self.assertIsNone(m["alert"])
+
+    def test_consumption_does_not_depend_on_pace(self):
+        # No burn rate: used/remaining/alert come straight from used vs limit.
+        m = lp.window_metrics(win(100, 85, 10), 0.0, "PACE_TO_RESET", NOW)
+        self.assertIsNone(m["pi"])
+        self.assertEqual(m["used_pct"], 0.85)
+        self.assertEqual(m["remaining_pct"], 0.15)
+        self.assertEqual(m["alert"], "warning")
+
+    def test_subscription_alert_aggregates_windows(self):
+        s = lp.subscription_metrics(sub([win(100, 85, 2, rate=1, wid="a"),
+                                         win(100, 40, 50, rate=1, wid="b")]), NOW)
+        self.assertEqual(s["alert"], "warning")
+        self.assertFalse(s["exhausted"])
+        s = lp.subscription_metrics(sub([win(100, 100, 2, rate=1, wid="a"),
+                                         win(100, 40, 50, rate=1, wid="b")]), NOW)
+        self.assertEqual(s["alert"], "exhausted")
+        self.assertTrue(s["exhausted"])
+        s = lp.subscription_metrics(sub([win(100, 40, 2, rate=1, wid="a")]), NOW)
+        self.assertIsNone(s["alert"])
+        self.assertFalse(s["exhausted"])
+
+
 class Contract(unittest.TestCase):
     def test_bad_entries_are_skipped_with_a_reason(self):
         doc = {"schema_version": "1.0", "subscriptions": [
@@ -205,6 +269,50 @@ class Resilience(unittest.TestCase):
         self.assertTrue(out["stale"])
 
 
+class NoExampleFallback(unittest.TestCase):
+    """With no owner file the cockpit reports no reading, never fake example accounts."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.owner = Path(self.tmp.name) / "subs.json"
+        os.environ["ORACFIT_SUBSCRIPTIONS"] = str(self.owner)
+        os.environ["ORACFIT_SECRETS_FILE"] = str(Path(self.tmp.name) / "secrets.env")
+        os.environ["ORACFIT_PROVIDERS_FILE"] = str(Path(self.tmp.name) / "providers.json")
+        os.environ["CODEX_HOME"] = str(Path(self.tmp.name) / "codex")
+        ps._sources.clear()
+        ps._codex_cache.clear()
+        ps._copilot_cache.clear()
+        ps._copilot_good = None
+        self._real_run = patch_gh_fail()
+
+    def tearDown(self):
+        for key in ("ORACFIT_SUBSCRIPTIONS", "ORACFIT_SECRETS_FILE", "ORACFIT_PROVIDERS_FILE", "CODEX_HOME"):
+            os.environ.pop(key, None)
+        subprocess.run = self._real_run
+        ps._copilot_good = None
+        self.tmp.cleanup()
+
+    def test_missing_owner_file_shows_no_reading(self):
+        d = ps.build(None, now=NOW)
+        self.assertEqual(d["subscriptions"], [])
+        src = d["sources"][0]
+        self.assertEqual(src["name"], "file")
+        self.assertTrue(src["stale"])
+        self.assertIsNone(src.get("example"))
+        blob = json.dumps(d)
+        self.assertNotIn("claude-pro-main", blob)
+        self.assertNotIn('"example"', blob)
+
+    def test_owner_file_is_still_the_real_source(self):
+        self.owner.write_text(json.dumps({"schema_version": "1.0", "updated_at": iso(NOW),
+                                          "subscriptions": [{"id": "mine", "label": "Mine",
+                                                             "policy": "BURN_FAST",
+                                                             "windows": [win(10, 9, 1, rate=1)]}]}))
+        d = ps.build(None, now=NOW)
+        self.assertEqual([s["id"] for s in d["subscriptions"]], ["mine"])
+        self.assertNotIn('"example"', json.dumps(d))
+
+
 class AntigravitySource(unittest.TestCase):
     """Real quota: the queue's _cota.json, burn rate measured from its git history."""
 
@@ -215,8 +323,14 @@ class AntigravitySource(unittest.TestCase):
             subprocess.run(["git", "-C", str(self.repo), *args], check=True)
         (self.repo / "tarefas-beelink").mkdir()  # english-ok: queue directory
         (self.repo / "respostas-beelink").mkdir()  # english-ok: queue directory
+        os.environ["CODEX_HOME"] = str(Path(self.tmp.name) / "codex")
+        ps._copilot_cache.clear()
+        ps._copilot_good = None
+        self._real_run = patch_gh_fail()
 
     def tearDown(self):
+        os.environ.pop("CODEX_HOME", None)
+        subprocess.run = self._real_run
         self.tmp.cleanup()
 
     def write_quota(self, t: datetime, left_5h, left_week, reset_5h, reset_week):
@@ -250,6 +364,26 @@ class AntigravitySource(unittest.TestCase):
         self.assertTrue(ag["stale"])
         self.assertIn("60 min", ag["stale_reason"])
         self.assertEqual(ag["zone"], "unknown")
+
+    def test_percent_left_becomes_used_and_remaining_is_the_complement(self):
+        self.write_quota(NOW, 75, 90, NOW + timedelta(hours=3), NOW + timedelta(days=4))
+        d = ps.build(self.repo, now=NOW)
+        ag = [s for s in d["subscriptions"] if s["id"] == "antigravity-beelink"][0]
+        used = {w["window_id"]: w["used"] for w in ag["windows"]}
+        self.assertEqual(used["short_5h"], 25.0)   # 75 % left -> 25 % used
+        self.assertEqual(used["weekly"], 10.0)     # 90 % left -> 10 % used
+        short = [w for w in ag["windows"] if w["window_id"] == "short_5h"][0]
+        self.assertEqual(short["used_pct"], 0.25)
+        self.assertEqual(short["remaining_pct"], 0.75)
+
+    def test_no_quota_file_means_no_card(self):
+        d = ps.build(self.repo, now=NOW)
+        self.assertNotIn("antigravity-beelink", [s["id"] for s in d["subscriptions"]])
+
+    def test_broken_quota_file_means_no_card(self):
+        (self.repo / "respostas-beelink" / "_cota.json").write_text("{ not json")  # english-ok: queue dir
+        d = ps.build(self.repo, now=NOW)
+        self.assertNotIn("antigravity-beelink", [s["id"] for s in d["subscriptions"]])
 
 
 class CodexSource(unittest.TestCase):
@@ -296,6 +430,42 @@ class CodexSource(unittest.TestCase):
                          datetime.fromtimestamp(1766340000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
         self.assertTrue(w["weekly"]["rate_estimated"])
         self.assertNotIn("codex", [p["id"] for p in ps.unmetered_providers(["codex"])])
+
+    def test_broken_session_lines_are_skipped(self):
+        d = self.home / "sessions" / "2026" / "12" / "21"
+        d.mkdir(parents=True, exist_ok=True)
+        with open(d / "rollout-test.jsonl", "w", encoding="utf-8") as fh:
+            fh.write('{"timestamp": "2026-12-21T10:00:00Z", "type": "session_meta", "payload": {}}\n')
+            fh.write('{"timestamp": "2026-12-21T11:00:00Z", "payload": {"rate_limits": \n')  # broken
+            fh.write(json.dumps({"timestamp": "2026-12-21T12:00:00Z", "type": "event_msg",
+                                 "payload": {"type": "token_count", "info": None, "rate_limits": {
+                                     "limit_id": "codex",
+                                     "primary": {"used_percent": 20.0, "window_minutes": 300,
+                                                 "resets_at": 1766340000},
+                                     "secondary": {"used_percent": 6.0, "window_minutes": 10080,
+                                                   "resets_at": 1766700000}}}}) + "\n")
+        subs = ps.codex_subscriptions({}, datetime(2026, 12, 21, 12, 5, tzinfo=timezone.utc))
+        self.assertEqual(len(subs), 1)
+        self.assertEqual(subs[0]["windows"][0]["used"], 20.0)
+
+    def test_old_reading_is_stale(self):
+        self._write([("2026-12-21T11:00:00Z", 20.0, 6.0, "codex")])  # 7 h before NOW
+        os.environ["ORACFIT_SUBSCRIPTIONS"] = str(self.home / "subs.json")
+        os.environ["ORACFIT_SECRETS_FILE"] = str(self.home / "secrets.env")
+        ps._sources.clear()
+        ps._copilot_cache.clear()
+        ps._copilot_good = None
+        self._real_run = patch_gh_fail()
+        try:
+            d = ps.build(None, now=NOW)
+        finally:
+            subprocess.run = self._real_run
+            ps._copilot_good = None
+            os.environ.pop("ORACFIT_SUBSCRIPTIONS", None)
+            os.environ.pop("ORACFIT_SECRETS_FILE", None)
+        codex = [s for s in d["subscriptions"] if s["id"] == "codex"][0]
+        self.assertTrue(codex["stale"])
+        self.assertIsNotNone(codex["stale_reason"])
 
 
 class DeepSeekBalance(unittest.TestCase):
@@ -404,6 +574,524 @@ class GlmQuota(unittest.TestCase):
         self.assertAlmostEqual(w["short_5h"]["burn_rate_1h"], 20.0, places=3)
         self.assertAlmostEqual(w["weekly"]["burn_rate_24h"], 48.0, places=3)
         self.assertNotIn("zai-test", ps.samples_path().read_text(encoding="utf-8"))
+
+    def test_no_key_means_no_card(self):
+        Path(os.environ["ORACFIT_SECRETS_FILE"]).write_text("", encoding="utf-8")
+        self.assertEqual(ps.glm_subscriptions(NOW), [])
+
+    def test_api_error_means_no_card(self):
+        import urllib.error
+        import urllib.request
+
+        def fail(req, timeout=0):
+            raise urllib.error.URLError("boom")
+
+        orig = urllib.request.urlopen
+        urllib.request.urlopen = fail
+        try:
+            self.assertEqual(ps.glm_subscriptions(NOW), [])
+        finally:
+            urllib.request.urlopen = orig
+
+
+class CopilotSource(unittest.TestCase):
+    """GitHub Copilot quota read via `gh api copilot_internal/user` (argv, no shell)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.real_run = subprocess.run
+        ps._copilot_cache.clear()
+        ps._copilot_good = None
+
+    def tearDown(self):
+        subprocess.run = self.real_run
+        ps._copilot_cache.clear()
+        ps._copilot_good = None
+        self.tmp.cleanup()
+
+    def _gh(self, body=None, returncode=0):
+        seen = {}
+
+        def fake(argv, *a, **k):
+            seen["argv"] = list(argv)
+            seen["shell"] = k.get("shell")
+            return subprocess.CompletedProcess(argv, returncode, body or "", "")
+
+        subprocess.run = fake
+        return seen
+
+    @staticmethod
+    def _body(percent_remaining=71.5, unlimited=False):
+        return json.dumps({"login": "secret-login", "quota_reset_date": "2027-01-01",
+                           "quota_reset_date_utc": "2027-01-01T00:00:00.000Z",
+                           "quota_snapshots": {"premium_interactions": {
+                               "percent_remaining": percent_remaining, "remaining": 143,
+                               "entitlement": 200, "unlimited": unlimited}}})
+
+    def test_argv_without_shell(self):
+        seen = self._gh(returncode=1)
+        self.assertEqual(ps.copilot_subscriptions(NOW), [])
+        self.assertEqual(seen["argv"], ["gh", "api", "copilot_internal/user"])
+        self.assertFalse(seen["shell"])
+
+    def test_remaining_becomes_used(self):
+        self._gh(self._body(percent_remaining=71.5))
+        subs = ps.copilot_subscriptions(NOW)
+        self.assertEqual(len(subs), 1)
+        s = subs[0]
+        self.assertEqual((s["id"], s["label"], s["provider"]), ("copilot", "GitHub Copilot", "github"))
+        self.assertEqual(s["source"], "gh-copilot")
+        self.assertFalse(s["stale"])
+        self.assertIsNone(s["stale_reason"])
+        w = s["windows"][0]
+        self.assertEqual(w["used"], 28.5)
+        self.assertEqual(w["limit"], 100)
+        self.assertEqual(w["reset_at"], "2027-01-01T00:00:00Z")
+
+    def test_no_raw_stdout_or_login_leaks(self):
+        self._gh(self._body())
+        blob = json.dumps(ps.copilot_subscriptions(NOW))
+        self.assertNotIn("secret-login", blob)
+        self.assertNotIn("quota_snapshots", blob)
+        self.assertNotIn("endpoints", blob)
+
+    def test_error_means_no_card(self):
+        self._gh(returncode=1)
+        self.assertEqual(ps.copilot_subscriptions(NOW), [])
+
+    def test_bad_json_means_no_card(self):
+        self._gh("not json")
+        self.assertEqual(ps.copilot_subscriptions(NOW), [])
+
+    def test_missing_field_means_no_card(self):
+        self._gh('{"quota_reset_date": "2027-01-01", "quota_snapshots": {}}')
+        self.assertEqual(ps.copilot_subscriptions(NOW), [])
+
+    def test_unlimited_premium_has_no_meter(self):
+        self._gh(self._body(unlimited=True))
+        self.assertEqual(ps.copilot_subscriptions(NOW), [])
+
+    def test_entitlement_fallback_used(self):
+        body = json.dumps({"quota_reset_date": "2027-01-01",
+                           "quota_snapshots": {"premium_interactions": {
+                               "remaining": 150, "entitlement": 200}}})
+        self._gh(body)
+        self.assertEqual(ps.copilot_subscriptions(NOW)[0]["windows"][0]["used"], 25.0)
+
+    def test_date_only_reset_is_parsed(self):
+        body = json.dumps({"quota_reset_date": "2027-01-01",
+                           "quota_snapshots": {"premium_interactions": {"percent_remaining": 50.0}}})
+        self._gh(body)
+        self.assertEqual(ps.copilot_subscriptions(NOW)[0]["windows"][0]["reset_at"],
+                         "2027-01-01T00:00:00Z")
+
+    def test_keeps_last_good_reading_as_stale(self):
+        self._gh(self._body(percent_remaining=71.5))
+        first = ps.copilot_subscriptions(NOW)
+        self.assertEqual(first[0]["windows"][0]["used"], 28.5)
+        ps._copilot_cache.clear()  # force a fresh fetch on the next call
+        self._gh(returncode=1)
+        second = ps.copilot_subscriptions(NOW)
+        self.assertEqual(len(second), 1)
+        self.assertTrue(second[0]["stale"])
+        self.assertIsNotNone(second[0]["stale_reason"])
+        self.assertEqual(second[0]["windows"][0]["used"], 28.5)
+
+
+class UnmeteredPlans(unittest.TestCase):
+    """OpenCode Go and Cursor are no-meter plans, never a zero quota; providers with their own
+    reading never show up as no-meter just because that reading is missing."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        os.environ["ORACFIT_SUBSCRIPTIONS"] = str(root / "subs.json")
+        os.environ["ORACFIT_SECRETS_FILE"] = str(root / "secrets.env")
+        os.environ["CODEX_HOME"] = str(root / "codex")
+        ps._sources.clear()
+        ps._codex_cache.clear()
+        ps._copilot_cache.clear()
+        ps._copilot_good = None
+        ps._balance_cache.clear()
+        ps._quota_cache.clear()
+        self._real_run = patch_gh_fail()
+
+    def tearDown(self):
+        for key in ("ORACFIT_SUBSCRIPTIONS", "ORACFIT_SECRETS_FILE", "CODEX_HOME"):
+            os.environ.pop(key, None)
+        subprocess.run = self._real_run
+        ps._copilot_good = None
+        self.tmp.cleanup()
+
+    def test_no_meter_plans_never_become_zero_quota(self):
+        d = ps.build(None, now=NOW)
+        self.assertEqual([s["id"] for s in d["subscriptions"]], [])
+        self.assertEqual(d["balances"], [])
+        unmetered = {p["id"]: p for p in d["unmetered"]}
+        # The two plans the cockpit must keep as "no meter":
+        self.assertIn("cursor", unmetered)
+        self.assertIn("opencode-go", unmetered)
+        # Providers that carry their own reading are never "no meter", even without one:
+        for metered in ("deepseek", "glm", "antigravity", "codex"):
+            self.assertNotIn(metered, unmetered)
+        # "no meter" is a description, never a numeric (zero) quota:
+        for p in d["unmetered"]:
+            self.assertIsInstance(p.get("quota", ""), str)
+
+
+class GpuSource(unittest.TestCase):
+    """RTX 3090 probed over SSH by argv: stopped is a state, never a failed probe."""
+
+    BUSY_SMI = """\
+Mon Dec 21 18:00:00 2026
++-----------------------------------------------------------------------------+
+| NVIDIA-SMI 525.60.11    Driver Version: 525.60.11    CUDA Version: 12.0     |
+|-------------------------------+----------------------+----------------------+
+| GPU  Name        Persistence-M| Bus-Id        Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp  Perf  Pwr:Usage/Cap|         Memory-Usage | GPU-Util  Compute M. |
+|===============================+======================+======================|
+|   0  NVIDIA GeForce RTX 3090     Off  | 00000000:01:00.0 Off |                  N/A |
+| 30%   45C    P2    90W / 350W |   9216MiB / 24576MiB |     45%      Default |
++-------------------------------+----------------------+----------------------+
+| Processes:                                                                  |
+|  GPU   GI   CI        PID   Type   Process name                  GPU Memory |
+|=============================================================================|
+|    0   N/A  N/A      1234      C   python                            8192MiB |
++-----------------------------------------------------------------------------+
+"""
+
+    IDLE_SMI = """\
+Mon Dec 21 18:00:00 2026
++-----------------------------------------------------------------------------+
+| NVIDIA-SMI 525.60.11    Driver Version: 525.60.11    CUDA Version: 12.0     |
+|-------------------------------+----------------------+----------------------+
+| GPU  Name        Persistence-M| Bus-Id        Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp  Perf  Pwr:Usage/Cap|         Memory-Usage | GPU-Util  Compute M. |
+|===============================+======================+======================|
+|   0  NVIDIA GeForce RTX 3090     Off  | 00000000:01:00.0 Off |                  N/A |
+| 30%   35C    P8    20W / 350W |      0MiB / 24576MiB |      0%      Default |
++-------------------------------+----------------------+----------------------+
+| Processes:                                                                  |
+|  GPU   GI   CI        PID   Type   Process name                  GPU Memory |
+|=============================================================================|
+|  No running processes found                                                 |
++-----------------------------------------------------------------------------+
+"""
+
+    def setUp(self):
+        self.real_run = subprocess.run
+        ps._gpu_cache.clear()
+        ps._gpu_good = None
+
+    def tearDown(self):
+        subprocess.run = self.real_run
+        ps._gpu_cache.clear()
+        ps._gpu_good = None
+
+    def _ssh(self, stdout=None, returncode=0, exc=None):
+        seen = {}
+
+        def fake(argv, *a, **k):
+            seen["argv"] = list(argv)
+            seen["shell"] = k.get("shell")
+            seen["timeout"] = k.get("timeout")
+            if exc is not None:
+                raise exc
+            return subprocess.CompletedProcess(argv, returncode, stdout or "", "")
+
+        subprocess.run = fake
+        return seen
+
+    def test_argv_without_shell_and_with_timeout(self):
+        seen = self._ssh(stdout=self.IDLE_SMI)
+        ps.gpu_reading(NOW)
+        self.assertEqual(seen["argv"],
+                         ["ssh", "-F", os.path.expanduser("~/.ssh/config.d/noel-gpu"),
+                          "noel-gpu", "nvidia-smi"])
+        self.assertFalse(seen["shell"])
+        self.assertEqual(seen["timeout"], ps.GPU_SSH_TIMEOUT_S)
+
+    def test_busy_gpu(self):
+        self._ssh(stdout=self.BUSY_SMI)
+        r = ps.gpu_reading(NOW)
+        self.assertTrue(r["ok"])
+        self.assertTrue(r["available"])
+        self.assertEqual(r["gpu"], "NVIDIA GeForce RTX 3090")
+        self.assertEqual(r["utilization_pct"], 45.0)
+        self.assertEqual(r["memory_used_mib"], 9216)
+        self.assertEqual(r["memory_total_mib"], 24576)
+        self.assertEqual(r["processes"], 1)
+        self.assertTrue(r["busy"])
+        self.assertFalse(r["stale"])
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["checked_at"], iso(NOW))
+
+    def test_stopped_gpu_is_a_state_not_a_failure(self):
+        self._ssh(stdout=self.IDLE_SMI)
+        r = ps.gpu_reading(NOW)
+        self.assertTrue(r["ok"])
+        self.assertTrue(r["available"])
+        self.assertEqual(r["utilization_pct"], 0.0)
+        self.assertEqual(r["processes"], 0)
+        self.assertFalse(r["busy"])      # stopped, not failed
+        self.assertFalse(r["stale"])
+        self.assertIsNone(r["error"])
+
+    def test_ssh_failure_is_no_reading_not_stopped(self):
+        self._ssh(returncode=255)
+        r = ps.gpu_reading(NOW)
+        self.assertFalse(r["ok"])
+        self.assertFalse(r["available"])
+        self.assertIsNone(r["busy"])     # never looks like "stopped"
+        self.assertIsNotNone(r["error"])
+        self.assertTrue(r["stale"])
+        self.assertIsNone(r["gpu"])
+
+    def test_ssh_timeout_is_no_reading(self):
+        self._ssh(exc=subprocess.TimeoutExpired(["ssh"], 10))
+        r = ps.gpu_reading(NOW)
+        self.assertFalse(r["ok"])
+        self.assertIn("timed out", r["error"])
+
+    def test_missing_ssh_binary_is_no_reading(self):
+        self._ssh(exc=FileNotFoundError("ssh"))
+        r = ps.gpu_reading(NOW)
+        self.assertFalse(r["ok"])
+        self.assertIn("ssh", r["error"])
+
+    def test_unparseable_output_is_no_reading(self):
+        self._ssh(stdout="something that is not nvidia-smi")
+        r = ps.gpu_reading(NOW)
+        self.assertFalse(r["ok"])
+        self.assertIsNotNone(r["error"])
+
+    def test_no_raw_output_or_process_name_leaks(self):
+        self._ssh(stdout=self.BUSY_SMI)
+        blob = json.dumps(ps.gpu_reading(NOW))
+        for secret in ("NVIDIA-SMI", "Driver Version", "CUDA Version", "python", "1234",
+                       "9216MiB", "8192MiB", "00000000:01:00.0", "45C"):
+            self.assertNotIn(secret, blob)
+
+    def test_keeps_last_good_reading_as_stale(self):
+        self._ssh(stdout=self.BUSY_SMI)
+        first = ps.gpu_reading(NOW)
+        self.assertTrue(first["busy"])
+        self.assertEqual(first["utilization_pct"], 45.0)
+        ps._gpu_cache.clear()  # force a fresh probe on the next call
+        self._ssh(returncode=255)
+        second = ps.gpu_reading(NOW)
+        self.assertTrue(second["ok"])
+        self.assertTrue(second["stale"])
+        self.assertIsNotNone(second["stale_reason"])
+        self.assertTrue(second["busy"])
+        self.assertEqual(second["utilization_pct"], 45.0)
+        self.assertEqual(second["checked_at"], iso(NOW))
+
+
+class ActivitySource(unittest.TestCase):
+    """What each executor does and for how long, from the store, dispatch events and the queue.
+
+    A runner that died without closing its run must show as "unknown", never as "running"."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.logs = Path(self.tmp.name) / "logs"
+        self.logs.mkdir(parents=True)
+        self.queue = Path(self.tmp.name) / "queue"
+        cc._gpu = cc.GpuActivity()
+
+    def tearDown(self):
+        cc._gpu = cc.GpuActivity()
+        self.tmp.cleanup()
+
+    def _store_line(self, rec):
+        with (self.logs / "delegations.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec) + "\n")
+
+    def _event_line(self, rec):
+        with (self.logs / "events.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec) + "\n")
+
+    def test_store_running_delegation_has_real_duration(self):
+        start = NOW - timedelta(minutes=90)
+        self._store_line({"v": 1, "ts": iso(start), "op": "create", "id": "d-1",
+                          "title": "Write the report", "agent": "claude", "model": "opus",
+                          "source": "mcp"})
+        self._store_line({"v": 1, "ts": iso(start), "op": "state", "id": "d-1", "state": "running"})
+        self._store_line({"v": 1, "ts": iso(NOW - timedelta(minutes=5)), "op": "step", "id": "d-1",
+                          "text": "read the inputs"})
+        self._store_line({"v": 1, "ts": iso(NOW - timedelta(minutes=2)), "op": "step", "id": "d-1",
+                          "text": "numbers add up", "kind": "thinking"})
+        run = cc.running_entries(self.logs, now=NOW)
+        self.assertEqual(len(run), 1)
+        e = run[0]
+        self.assertEqual((e["executor"], e["state"], e["source"]), ("claude", "running", "store"))
+        self.assertEqual(e["started_at"], iso(start))
+        self.assertAlmostEqual(e["duration_seconds"], 5400.0, places=1)
+        self.assertEqual(e["doing"], "numbers add up")
+        self.assertEqual(e["doing_kind"], "thinking")
+        self.assertFalse(e["stale"])
+
+    def test_dead_running_delegation_is_unknown_not_alive(self):
+        start = NOW - timedelta(hours=20)
+        self._store_line({"v": 1, "ts": iso(start), "op": "create", "id": "d-1",
+                          "title": "Abandoned task", "agent": "claude", "source": "mcp"})
+        self._store_line({"v": 1, "ts": iso(start), "op": "state", "id": "d-1", "state": "running"})
+        run = cc.running_entries(self.logs, now=NOW)
+        self.assertEqual(len(run), 1)
+        e = run[0]
+        self.assertEqual(e["state"], "unknown")
+        self.assertTrue(e["stale"])
+        self.assertIn("h ago", e["stale_reason"])
+
+    def test_dispatch_run_without_finish_is_running(self):
+        self._event_line({"v": 1, "ts": iso(NOW - timedelta(minutes=30)), "run_id": "r1",
+                          "type": "run_started", "mode": "normal", "task": "task-a",
+                          "model_id": "model-x"})
+        self._event_line({"v": 1, "ts": iso(NOW - timedelta(minutes=10)), "run_id": "r1",
+                          "type": "thinking", "detail": "looking at the spec"})
+        run = cc.running_entries(self.logs, now=NOW)
+        self.assertEqual(len(run), 1)
+        e = run[0]
+        self.assertEqual((e["source"], e["executor"], e["state"]), ("dispatch", "model-x", "running"))
+        self.assertEqual(e["started_at"], iso(NOW - timedelta(minutes=30)))
+        self.assertAlmostEqual(e["duration_seconds"], 1800.0, places=1)
+        self.assertEqual(e["doing"], "looking at the spec")
+        self.assertEqual(e["doing_kind"], "thinking")
+
+    def test_dispatch_run_finished_is_not_running(self):
+        self._event_line({"v": 1, "ts": iso(NOW - timedelta(hours=1)), "run_id": "r1",
+                          "type": "run_started", "task": "task-a"})
+        self._event_line({"v": 1, "ts": iso(NOW - timedelta(minutes=30)), "run_id": "r1",
+                          "type": "run_finished", "status": "pass"})
+        self.assertEqual(cc.running_entries(self.logs, now=NOW), [])
+
+    def test_dispatch_run_linked_to_store_is_not_double_counted(self):
+        self._store_line({"v": 1, "ts": iso(NOW - timedelta(hours=1)), "op": "create", "id": "d-2",
+                          "title": "Linked run", "agent": "opencode", "task": "task-a",
+                          "source": "mcp"})
+        self._event_line({"v": 1, "ts": iso(NOW - timedelta(minutes=30)), "run_id": "r1",
+                          "type": "run_started", "task": "task-a"})
+        run = cc.running_entries(self.logs, now=NOW)
+        self.assertEqual(len(run), 1)
+        self.assertEqual(run[0]["id"], "d-2")
+        self.assertEqual(run[0]["source"], "store")
+        self.assertEqual(run[0]["started_at"], iso(NOW - timedelta(minutes=30)))
+
+    def test_agy_running_task_from_status_with_duration(self):
+        # english-ok-begin: the queue's own directory names and _status.json keys
+        (self.queue / "tarefas").mkdir(parents=True)
+        (self.queue / "respostas").mkdir(parents=True)
+        (self.queue / "tarefas" / "001-x.md").write_text("# Do the thing\n", encoding="utf-8")
+        (self.queue / "respostas" / "_status.json").write_text(
+            json.dumps({"rodando": [{"nome": "001-x", "inicio": "2026-12-21T16:00:00Z"}]}),
+            encoding="utf-8")
+        # english-ok-end
+        run = cc.running_entries(self.logs, self.queue, NOW)
+        self.assertEqual(len(run), 1)
+        e = run[0]
+        self.assertEqual((e["source"], e["executor"], e["state"]),
+                         ("agy-ponte", "antigravity@omarchy", "running"))
+        self.assertEqual(e["started_at"], "2026-12-21T16:00:00Z")
+        self.assertAlmostEqual(e["duration_seconds"], 7200.0, places=1)
+
+    def test_agy_live_event_is_the_doing(self):
+        # english-ok-begin: the queue's own directory names and _status.json keys
+        (self.queue / "tarefas").mkdir(parents=True)
+        (self.queue / "respostas").mkdir(parents=True)
+        (self.queue / "tarefas" / "001-x.md").write_text("# Do the thing\n", encoding="utf-8")
+        (self.queue / "respostas" / "_status.json").write_text(
+            json.dumps({"rodando": [{"nome": "001-x", "inicio": "2026-12-21T16:00:00Z"}]}),
+            encoding="utf-8")
+        live = self.queue / "respostas" / "001-x.live.jsonl"
+        live.write_text(
+            '{"ts": "2026-12-21T17:50:00Z", "type": "tool", "text": "df -h"}\n'
+            '{"ts": "2026-12-21T17:59:00Z", "type": "thinking", "text": "disk is 80% full"}\n',
+            encoding="utf-8")
+        # english-ok-end
+        e = cc.running_entries(self.logs, self.queue, NOW)[0]
+        self.assertEqual(e["doing"], "disk is 80% full")
+        self.assertEqual(e["doing_kind"], "thinking")
+        self.assertEqual(e["last_activity_at"], "2026-12-21T17:59:00Z")
+
+    def test_activity_includes_the_gpu(self):
+        fake = {"busy": False, "stale": False, "checked_at": iso(NOW),
+                "utilization_pct": 0.0, "processes": 0}
+        d = cc.activity(self.logs, now=NOW, gpu_reading=lambda now: fake)
+        self.assertEqual(d["gpu"]["state"], "idle")
+        self.assertEqual(d["gpu"]["since"], iso(NOW))
+        self.assertEqual(d["running"], [])
+
+
+class GpuActivityTracker(unittest.TestCase):
+    """Idle time counts only from a valid observation; activity restarts it; gaps are explicit."""
+
+    def _reading(self, busy, now, stale=False):
+        return {"busy": busy, "stale": stale, "checked_at": iso(now),
+                "utilization_pct": 0.0 if busy is False else 45.0,
+                "processes": 0 if busy is False else 1}
+
+    def test_first_idle_observation_starts_the_count(self):
+        t = cc.GpuActivity()
+        r = t.update(self._reading(False, NOW), NOW)
+        self.assertEqual(r["state"], "idle")
+        self.assertEqual(r["since"], iso(NOW))
+        self.assertEqual(r["duration_seconds"], 0.0)
+        self.assertTrue(r["since_lower_bound"])
+
+    def test_idle_count_grows_while_observations_stay_idle(self):
+        t = cc.GpuActivity()
+        t.update(self._reading(False, NOW), NOW)
+        later = NOW + timedelta(minutes=10)
+        r = t.update(self._reading(False, later), later)
+        self.assertEqual(r["state"], "idle")
+        self.assertEqual(r["since"], iso(NOW))
+        self.assertAlmostEqual(r["duration_seconds"], 600.0, places=1)
+
+    def test_activity_restarts_the_count(self):
+        t = cc.GpuActivity()
+        t.update(self._reading(False, NOW), NOW)
+        later = NOW + timedelta(hours=1)
+        r = t.update(self._reading(True, later), later)
+        self.assertEqual(r["state"], "busy")
+        self.assertEqual(r["since"], iso(later))
+        self.assertEqual(r["duration_seconds"], 0.0)
+
+    def test_transition_back_to_idle_restarts_the_count(self):
+        t = cc.GpuActivity()
+        t.update(self._reading(False, NOW), NOW)
+        t.update(self._reading(True, NOW + timedelta(hours=1)), NOW + timedelta(hours=1))
+        later = NOW + timedelta(hours=2)
+        r = t.update(self._reading(False, later), later)
+        self.assertEqual(r["state"], "idle")
+        self.assertEqual(r["since"], iso(later))
+        self.assertEqual(r["duration_seconds"], 0.0)
+
+    def test_stale_reading_is_unknown_not_idle(self):
+        t = cc.GpuActivity()
+        t.update(self._reading(False, NOW), NOW)
+        r = t.update(self._reading(False, NOW + timedelta(minutes=5), stale=True),
+                     NOW + timedelta(minutes=5))
+        self.assertEqual(r["state"], "unknown")
+        self.assertIsNone(r["since"])
+        self.assertIsNone(r["duration_seconds"])
+
+    def test_unavailable_sensor_is_unknown(self):
+        t = cc.GpuActivity()
+        r = t.update({"busy": None, "stale": True, "checked_at": iso(NOW)}, NOW)
+        self.assertEqual(r["state"], "unknown")
+        self.assertIsNone(r["busy"])
+
+    def test_observation_restart_after_a_gap_is_explicit(self):
+        t = cc.GpuActivity()
+        t.update(self._reading(False, NOW), NOW)
+        t.update(self._reading(False, NOW + timedelta(minutes=5), stale=True),
+                 NOW + timedelta(minutes=5))
+        later = NOW + timedelta(minutes=30)
+        r = t.update(self._reading(False, later), later)
+        self.assertEqual(r["state"], "idle")
+        self.assertEqual(r["since"], iso(later))  # the count restarted after the gap
+        self.assertTrue(r["since_lower_bound"])
 
 
 if __name__ == "__main__":

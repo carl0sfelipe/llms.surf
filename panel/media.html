@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llms.surf — Galeria</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="gui.css" />
+  <style>
+    /* Phone first: compact state chips, kind + front behind "More filters", a 2-column thumbnail grid,
+       full-screen viewer with Approve / Reject pinned at the bottom of the screen, inside thumb reach. */
+    .md-about { margin: 0 0 var(--space-3); }
+    /* State chips read at body size (they lead the card head on the phone). */
+    .md-state { font-size: 13px; }
+    .md-about > summary {
+      min-height: 44px; display: flex; align-items: center; cursor: pointer;
+      font-size: 14px; color: var(--fg-secondary);
+    }
+    .md-about .page-plain { margin: 0 0 var(--space-2); }
+    .md-filter { margin-bottom: var(--space-2); }
+    .md-filter:last-child { margin-bottom: 0; }
+    .md-more-filters { margin: 0 0 var(--space-2); }
+    .md-more-filters > summary {
+      min-height: 44px; display: flex; align-items: center; cursor: pointer;
+      font-size: 14px; color: var(--fg-secondary);
+    }
+    .md-more-filters[open] > summary { margin-bottom: var(--space-2); }
+    .md-more-filters .md-filter { margin-bottom: var(--space-2); }
+    .md-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; align-items: stretch; }
+    .md-card { margin: 0; padding: 10px; display: flex; flex-direction: column; }
+    .md-thumb {
+      width: 100%; aspect-ratio: 1 / 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 6px; padding: 0; cursor: pointer;
+      background: var(--bg-default); border: 1px solid var(--border-default);
+      border-radius: var(--radius); overflow: hidden; min-height: 44px;
+    }
+    .md-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .md-thumb-icon { font-size: 36px; line-height: 1; }
+    .md-thumb-kind { font-size: 13px; color: var(--fg-secondary); }
+    .md-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: var(--space-2) 0 0; }
+    .md-kind { font-size: 13px; color: var(--fg-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+    .md-size { font-family: var(--font-mono); font-size: 13px; color: var(--fg-secondary); }
+    .md-name { font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; word-break: break-all; margin: var(--space-1) 0; }
+    .md-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-top: auto; padding-top: var(--space-2); }
+    .md-actions .btn { min-height: 44px; font-size: 15px; width: 100%; padding: 4px 8px; }
+    /* Full-screen viewer */
+    .md-viewer-backdrop {
+      position: fixed; inset: 0; z-index: 60; background: rgba(4, 8, 18, 0.94);
+      display: flex; flex-direction: column; overflow-y: auto; padding: var(--space-3);
+    }
+    .md-viewer-backdrop[hidden] { display: none; }
+    .md-viewer-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+    .md-viewer-name { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 14px; overflow-wrap: anywhere; word-break: break-all; }
+    .md-viewer-close {
+      flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center;
+      background: var(--bg-surface-hover); border: 1px solid var(--border-default);
+      border-radius: var(--radius); color: var(--fg-primary); font-size: 18px; cursor: pointer;
+    }
+    .md-viewer-body { flex: 1; }
+    .md-viewer-body .md-player { margin-bottom: var(--space-2); }
+    .md-viewer-body .md-meta { margin-top: var(--space-1); }
+    .md-viewer-bar {
+      position: sticky; bottom: 0; margin-top: var(--space-3); padding: var(--space-2) 0 var(--space-3);
+      background: rgba(4, 8, 18, 0.94); border-top: 1px solid var(--border-default);
+    }
+    .md-viewer-bar .md-actions { margin-top: 0; padding-top: 0; }
+    .md-viewer-bar .btn { min-height: 52px; font-size: 16px; }
+  </style>
+</head>
+<body class="gui" data-page="media">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <div class="mc-header">
+      <div>
+        <h2 class="page-title">Galeria</h2>
+        <div class="mc-header-meta" id="last-updated">Carregando…</div>
+      </div>
+    </div>
+    <p class="page-plain">Os vídeos, as imagens e os áudios que as tarefas geraram. Toque para ver em tamanho grande e aprove ou recuse.</p>
+    <details class="md-about"><summary>Sobre esta tela</summary>
+      <p class="page-plain">Arquivo novo, ou alterado depois da sua decisão, volta para &quot;Aguardando&quot;.
+      A página não atualiza sozinha para não cortar o que você está assistindo.</p>
+    </details>
+
+    <section class="panel">
+      <div class="md-filter" id="state-filter"></div>
+      <details class="md-more-filters" id="more-filters">
+        <summary>Mais filtros (tipo e frente)</summary>
+        <div class="md-filter" id="kind-filter"></div>
+        <div class="md-filter" id="front-filter"></div>
+      </details>
+    </section>
+
+    <div id="items" class="md-grid"><div class="empty-note">Carregando…</div></div>
+    <button type="button" class="btn md-more" id="more" hidden>Mostrar mais</button>
+    <p class="page-sub" id="source"></p>
+  </main>
+
+  <!-- Full-screen viewer: media loads only here; approve / reject stay pinned at the bottom. -->
+  <div id="viewer-backdrop" class="md-viewer-backdrop" hidden>
+    <div class="md-viewer-head">
+      <span class="md-viewer-name" id="viewer-name"></span>
+      <button type="button" class="md-viewer-close" id="viewer-close" aria-label="Fechar">✕</button>
+    </div>
+    <div class="md-viewer-body" id="viewer-body"></div>
+    <div class="md-viewer-bar" id="viewer-bar"></div>
+  </div>
+
+  <script src="gui.js"></script>
+  <script>
+  "use strict";
+  // Media gallery: thumbnail grid of /api/gui/media, full-screen viewer on tap, review via /api/gui/media/review.
+  // Video and audio load only inside the viewer; the page never refreshes itself (playback safety).
+  const STATE_LABEL = { pending: "aguardando", approved: "aprovado", rejected: "recusado" };
+  const STATE_BADGE = { pending: "badge-warning", approved: "badge-nominal", rejected: "badge-critical" };
+  const FILTER_LABEL = { pending: "Aguardando", approved: "Aprovados", rejected: "Recusados", all: "Todos" };
+  const KIND_LABEL = { all: "tudo", video: "vídeos", image: "imagens", audio: "áudios" };
+  const KIND_ONE = { video: "vídeo", image: "imagem", audio: "áudio" };
+  const KIND_ICON = { video: "🎬", image: "🖼️", audio: "🎧" };
+  const NO_FRONT = "__nofront__";
+  const PAGE = 12;
+
+  const params = new URLSearchParams(location.search);
+  const stateInUrl = Object.keys(FILTER_LABEL).includes(params.get("filter"));
+  let stateFilter = stateInUrl ? params.get("filter") : "pending";
+  let kindFilter = "all";
+  let frontFilter = params.get("front") || "all";
+  const focusPath = params.get("file") || "";
+  let items = [];
+  let counts = {};
+  let shown = PAGE;
+  let csrf = null;
+  let viewerPath = null;
+
+  const byId = (id) => document.getElementById(id);
+
+  function frontOf(it) {
+    return it.fronts && it.fronts.length ? it.fronts[0].id : NO_FRONT;
+  }
+
+  function visible() {
+    const list = items.filter((it) =>
+      (stateFilter === "all" || it.state === stateFilter) &&
+      (kindFilter === "all" || it.kind === kindFilter) &&
+      (frontFilter === "all" || frontOf(it) === frontFilter));
+    if (focusPath) {
+      // link from a front: the file asked for comes first, highlighted
+      list.sort((a, b) => (a.path === focusPath ? -1 : 0) - (b.path === focusPath ? -1 : 0));
+    }
+    return list;
+  }
+
+  function playerHtml(it) {
+    const src = esc(it.url);
+    const label = `aria-label="${esc(it.name)}"`;
+    if (it.kind === "video") {
+      return `<video controls playsinline preload="metadata" src="${src}" ${label}></video>`;
+    }
+    if (it.kind === "image") {
+      return `<img src="${src}" alt="${esc(it.name)}" />`;
+    }
+    return `<audio controls preload="metadata" src="${src}" ${label}></audio>`;
+  }
+
+  function thumbHtml(it) {
+    if (it.kind === "image") {
+      return `<button type="button" class="md-thumb" data-open="${esc(it.path)}" aria-label="Abrir ${esc(it.name)}">
+        <img src="${esc(it.url)}" alt="" loading="lazy" /></button>`;
+    }
+    return `<button type="button" class="md-thumb" data-open="${esc(it.path)}" aria-label="Abrir ${esc(it.name)}">
+      <span class="md-thumb-icon" aria-hidden="true">${KIND_ICON[it.kind] || "📁"}</span>
+      <span class="md-thumb-kind">${esc(KIND_ONE[it.kind] || it.kind)} — toque para ver</span></button>`;
+  }
+
+  function cardHtml(it) {
+    return `<article class="panel md-card${it.path === focusPath ? " md-focus" : ""}" data-path="${esc(it.path)}" id="file-${esc(it.sha256.slice(0, 12))}">
+      ${thumbHtml(it)}
+      <div class="md-head">
+        <span class="md-state ${STATE_BADGE[it.state] || "badge-neutral"}">${esc(STATE_LABEL[it.state] || it.state)}</span>
+        <span class="md-size">${esc(fmtBytes(it.size))}</span>
+      </div>
+      <div class="md-name">${esc(it.name)}</div>
+      <div class="md-actions">
+        <button type="button" class="btn approve${it.state === "approved" ? " chosen" : ""}" data-decision="approve">Aprovar</button>
+        <button type="button" class="btn reject${it.state === "rejected" ? " chosen" : ""}" data-decision="reject">Recusar</button>
+      </div>
+      <div class="md-result" aria-live="polite"></div>
+    </article>`;
+  }
+
+  function metaHtml(it) {
+    const tasks = (it.tasks || []).map((t) =>
+      `<a href="task.html?id=${encodeURIComponent(t.id)}" title="${esc(t.title)}">${esc(t.name)}</a>`).join(", ");
+    const fronts = (it.fronts || []).map((f) =>
+      `<a href="fronts.html#front-${encodeURIComponent(f.id)}">${esc(f.title || f.id)}</a>`).join(", ");
+    const note = it.review && it.review.note ? `<div class="md-meta">Sua nota: ${esc(it.review.note)}</div>` : "";
+    return `${note}
+      <div class="md-meta">tarefa: ${tasks || "nenhuma tarefa da fila com esse número"}<br />
+        frente: ${fronts || "Sem frente"} · ${esc(KIND_ONE[it.kind] || it.kind)} · ${esc(fmtBytes(it.size))} · ${esc(fmtTs(it.updated_at))}</div>`;
+  }
+
+  function renderFilters() {
+    const states = Object.keys(FILTER_LABEL).map((k) => {
+      const n = k === "all" ? items.length : (counts[k] || 0);
+      return `<button type="button" data-filter="${k}" class="${k === stateFilter ? "active" : ""}">${FILTER_LABEL[k]}<span class="md-count">${n}</span></button>`;
+    });
+    byId("state-filter").innerHTML = states.join("");
+    const kinds = ["all", "video", "image", "audio"].filter((k) => k === "all" || items.some((it) => it.kind === k));
+    byId("kind-filter").innerHTML = kinds.map((k) =>
+      `<button type="button" data-kind="${k}" class="${k === kindFilter ? "active" : ""}">${KIND_LABEL[k]}</button>`).join("");
+    const fronts = new Map();
+    for (const it of items) {
+      if (it.fronts.length) for (const f of it.fronts) fronts.set(f.id, f.title || f.id);
+      else fronts.set(NO_FRONT, "Sem frente");
+    }
+    if (frontFilter !== "all" && !fronts.has(frontFilter)) frontFilter = "all";  // a front without media
+    if (fronts.size > 1) {
+      byId("front-filter").innerHTML = `<select id="front-select" aria-label="Frente">
+        <option value="all">Todas as frentes</option>
+        ${[...fronts.entries()].map(([id, title]) =>
+          `<option value="${esc(id)}"${id === frontFilter ? " selected" : ""}>${esc(title)}</option>`).join("")}</select>`;
+    } else {
+      byId("front-filter").innerHTML = "";
+    }
+  }
+
+  function renderList(reset) {
+    const host = byId("items");
+    const list = visible();
+    if (reset) {
+      shown = PAGE;
+      host.innerHTML = list.length
+        ? list.slice(0, shown).map(cardHtml).join("")
+        : `<div class="empty-note">${items.length ? "Nada aqui com esses filtros." : "Nenhum arquivo de mídia ainda. As tarefas deixam vídeos, imagens e áudios na pasta de mídia da fila."}</div>`;
+    } else {
+      host.insertAdjacentHTML("beforeend", list.slice(shown, shown + PAGE).map(cardHtml).join(""));
+      shown = Math.min(list.length, shown + PAGE);
+    }
+    byId("more").hidden = shown >= list.length;
+    byId("more").textContent = `Mostrar mais (${list.length - shown})`;
+  }
+
+  function renderSource(d) {
+    const roots = (d.roots || []).filter((r) => r.present);
+    const total = items.length;
+    byId("source").textContent = [
+      roots.length ? "Pastas: " + roots.map((r) => r.path).join(" · ") : "Nenhuma pasta de mídia configurada.",
+      d.truncated ? `Mostrando os primeiros ${total} arquivos.` : "",
+      d.skipped ? `${d.skipped} arquivo(s) grande demais ou ilegível foram deixados de fora.` : "",
+    ].filter(Boolean).join(" ");
+  }
+
+  function setRootState(root, it, message) {
+    const badge = root.querySelector(".md-state");
+    if (badge) {
+      badge.className = `md-state ${STATE_BADGE[it.state] || "badge-neutral"}`;
+      badge.textContent = STATE_LABEL[it.state] || it.state;
+    }
+    const approve = root.querySelector(".approve");
+    const reject = root.querySelector(".reject");
+    if (approve) approve.classList.toggle("chosen", it.state === "approved");
+    if (reject) reject.classList.toggle("chosen", it.state === "rejected");
+    const result = root.querySelector(".md-result");
+    if (result) result.textContent = message;
+  }
+
+  function mirrorCard(it) {
+    const card = [...document.querySelectorAll(".md-card")].find((c) => c.dataset.path === it.path);
+    if (card) setRootState(card, it, "");
+  }
+
+  async function review(root, decision) {
+    const it = items.find((x) => x.path === root.dataset.path);
+    if (!it) return;
+    const buttons = root.querySelectorAll("[data-decision]");
+    buttons.forEach((b) => { b.disabled = true; });
+    const result = root.querySelector(".md-result");
+    if (result) result.textContent = "Salvando…";
+    const area = root.querySelector("textarea");
+    const note = area ? area.value.trim() : "";
+    try {
+      if (!csrf) csrf = await getJSON("/api/gui/csrf");
+      const res = await fetch("/api/gui/media/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf.token },
+        body: JSON.stringify({ path: it.path, decision, note }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const next = data.item || { ...it, state: decision === "approve" ? "approved" : "rejected" };
+      items[items.indexOf(it)] = next;
+      counts = data.counts || counts;
+      renderFilters();
+      const message = decision === "approve"
+        ? "Aprovado. Agora ele aparece em \"Aprovados\"."
+        : "Recusado. Agora ele aparece em \"Recusados\".";
+      mirrorCard(next);
+      setRootState(root, next, message);
+      return true;
+    } catch (err) {
+      if (result) result.textContent = "Não deu: " + (err.message || err) + " — toque de novo para tentar outra vez.";
+      return false;
+    } finally {
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  }
+
+  function viewerHtml(it) {
+    const note = it.review && it.review.note
+      ? `<div class="md-meta">Sua nota: ${esc(it.review.note)}</div>` : "";
+    return `
+      <div class="md-player">${playerHtml(it)}</div>
+      <div class="md-head">
+        <span class="md-state ${STATE_BADGE[it.state] || "badge-neutral"}">${esc(STATE_LABEL[it.state] || it.state)}</span>
+        <span class="md-kind">${esc(KIND_ONE[it.kind] || it.kind)}</span>
+        <span class="md-size">${esc(fmtBytes(it.size))}</span>
+      </div>
+      ${metaHtml(it)}
+      ${note}
+      <details class="md-note"><summary>Adicionar nota</summary>
+        <textarea maxlength="2000" placeholder="O que está bom, o que mudar no próximo…"></textarea></details>
+      <div class="md-result" aria-live="polite"></div>`;
+  }
+
+  function openViewer(it) {
+    if (!it) return;
+    viewerPath = it.path;
+    byId("viewer-name").textContent = it.name;
+    byId("viewer-body").innerHTML = viewerHtml(it);
+    byId("viewer-bar").innerHTML = `
+      <div class="md-actions" data-path="${esc(it.path)}">
+        <button type="button" class="btn approve${it.state === "approved" ? " chosen" : ""}" data-decision="approve">Aprovar</button>
+        <button type="button" class="btn reject${it.state === "rejected" ? " chosen" : ""}" data-decision="reject">Recusar</button>
+      </div>`;
+    const backdrop = byId("viewer-backdrop");
+    backdrop.hidden = false;
+    backdrop.scrollTop = 0;
+    document.body.style.overflow = "hidden";
+  }
+
+  function closeViewer() {
+    viewerPath = null;
+    byId("viewer-backdrop").hidden = true;
+    byId("viewer-body").innerHTML = "";  // stops video / audio playback
+    byId("viewer-bar").innerHTML = "";
+    document.body.style.overflow = "";
+  }
+
+  // A decision leads to the next file, so the review run never leaves the thumb's reach.
+  function advanceViewer() {
+    const list = visible();
+    if (!list.length) { closeViewer(); return; }
+    const idx = list.findIndex((x) => x.path === viewerPath);
+    const next = idx >= 0 && idx + 1 < list.length ? list[idx + 1] : list[0];
+    if (next && next.path !== viewerPath) openViewer(next);
+    else closeViewer();
+  }
+
+  async function load(scrollToFocus) {
+    let d;
+    try { d = await getJSON("/api/gui/media"); }
+    catch (err) {
+      byId("items").innerHTML = `<div class="alert-banner">Não deu para carregar a galeria: ${esc(err.message || err)}
+        <button type="button" class="btn" data-retry>Atualizar de novo</button></div>`;
+      byId("items").querySelector("[data-retry]").addEventListener("click", () => load(false));
+      return;
+    }
+    items = d.items || [];
+    counts = d.counts || {};
+    if (focusPath && !stateInUrl) {
+      const focus = items.find((it) => it.path === focusPath);
+      if (focus) stateFilter = focus.state;
+    }
+    renderFilters();
+    renderList(true);
+    renderSource(d);
+    byId("last-updated").textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR", {
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+    if (scrollToFocus && focusPath) {
+      const focus = items.find((it) => it.path === focusPath);
+      if (focus) openViewer(focus);
+    }
+  }
+
+  document.addEventListener("click", async (ev) => {
+    const open = ev.target.closest("[data-open]");
+    if (open) {
+      const it = items.find((x) => x.path === open.dataset.open);
+      if (it) openViewer(it);
+      return;
+    }
+    const f = ev.target.closest("button[data-filter]");
+    if (f) { stateFilter = f.dataset.filter; renderFilters(); renderList(true); return; }
+    const k = ev.target.closest("button[data-kind]");
+    if (k) { kindFilter = k.dataset.kind; renderFilters(); renderList(true); return; }
+    const b = ev.target.closest("[data-decision]");
+    if (b) {
+      const root = b.closest("[data-path]");
+      if (!root) return;
+      const ok = await review(root, b.dataset.decision);
+      if (ok && root.id === "viewer-bar") setTimeout(advanceViewer, 700);
+      return;
+    }
+    if (ev.target.closest("#viewer-close")) { closeViewer(); return; }
+    if (ev.target === byId("viewer-backdrop")) { closeViewer(); return; }
+    if (ev.target.closest("#more")) { renderList(false); return; }
+    const top = ev.target.closest("#topbar-refresh");
+    if (top) { load(false); }
+  });
+  document.addEventListener("change", (ev) => {
+    if (ev.target.id === "front-select") { frontFilter = ev.target.value; renderList(true); }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !byId("viewer-backdrop").hidden) closeViewer();
+  });
+
+  load(true);
+  </script>
+</body>
+</html>

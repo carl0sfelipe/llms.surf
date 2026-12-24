@@ -64,7 +64,7 @@ const Cockpit = (() => {
     return `<svg class="gauge ${size}" viewBox="0 0 200 125" role="img" aria-label="${escH(w.label)}: PI ${piText}, ${escH(ZONE_PT[zone] || zone)}">` +
       bands + ticks + needle +
       `<text x="${CX}" y="${CY - 22}" text-anchor="middle" font-size="22" font-weight="700" fill="currentColor">${piText}</text>` +
-      `<text x="${CX}" y="${CY + 20}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">${escH(ZONE_PT[zone] || zone)}</text>` +
+      `<text x="${CX}" y="${CY + 20}" text-anchor="middle" font-size="13" fill="currentColor" opacity=".7">${escH(ZONE_PT[zone] || zone)}</text>` +
       `</svg>`;
   }
 

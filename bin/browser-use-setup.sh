@@ -31,7 +31,7 @@ write_shortcut() {  # name, extra env lines
 }
 write_shortcut bu-run
 write_shortcut bu-run-glm 'export BU_BASE_URL="${BU_BASE_URL:-https://api.z.ai/api/coding/paas/v4}"' \
-  'export BU_MODEL="${BU_MODEL:-glm-5.4}"' 'export BU_KEY_ENV="${BU_KEY_ENV:-ZAI_API_KEY}"'
+  'export BU_MODEL="${BU_MODEL:-glm-5.3-flash}"' 'export BU_KEY_ENV="${BU_KEY_ENV:-ZAI_API_KEY}"'
 write_shortcut bu-run-go 'export BU_BASE_URL="${BU_BASE_URL:-https://opencode.ai/zen/go/v1}"' \
   'export BU_MODEL="${BU_MODEL:-deepseek-v4.1-flash}"' 'export BU_KEY_ENV="${BU_KEY_ENV:-OPENCODE_GO_API_KEY}"'
 "$DATA/venv/bin/python" -c "import browser_use, importlib.metadata as m; print('browser-use', m.version('browser-use'))"

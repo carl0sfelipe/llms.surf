@@ -37,6 +37,8 @@ ZONE_GREEN_MAX = 1.05
 ZONE_YELLOW_MAX = 1.25
 MIN_HOURS = 1 / 60  # a reset in under a minute counts as one minute (no division by zero)
 DEFAULT_STALE_AFTER_S = 15 * 60
+ALERT_WARN_PCT = 0.80
+ALERT_EXHAUSTED_PCT = 1.00
 
 
 def parse_time(value) -> datetime | None:
@@ -84,7 +86,10 @@ def window_metrics(window: dict, reserve_pct: float, policy: str, now: datetime)
         v_now = _num(window["burn_rate_24h"]) / 24
     else:
         v_now = None
-    q_useful = max(0.0, limit * (1 - reserve_pct) - used)
+    # extra resets the owner can trigger before the scheduled one (e.g. GLM's weekly resets) each
+    # refill the window, so they add whole limits to what can still be spent before the reset
+    extra = max(0.0, _num(window.get("extra_resets")) or 0.0)
+    q_useful = max(0.0, limit * (1 - reserve_pct) + limit * extra - used)
     hours_to_reset = None
     reset_passed = reset_at is not None and reset_at <= now
     if reset_at is not None:
@@ -103,11 +108,25 @@ def window_metrics(window: dict, reserve_pct: float, policy: str, now: datetime)
     eta_hours = (q_useful / v_now) if (v_now and v_now > 0) else (0.0 if q_useful <= 0 else None)
     dry_before_reset = (not reset_passed and eta_hours is not None and hours_to_reset is not None
                         and eta_hours < hours_to_reset)
+    used_pct = round(used / limit, 4) if limit else None
+    remaining_pct = round(1.0 - used_pct, 4) if used_pct is not None else None
+    exhausted = used_pct is not None and used_pct >= ALERT_EXHAUSTED_PCT
+    if used_pct is None:
+        alert = None
+    elif exhausted:
+        alert = "exhausted"
+    elif used_pct >= ALERT_WARN_PCT:
+        alert = "warning"
+    else:
+        alert = None
     return {
         "window_id": str(window.get("window_id", "")),
         "label": str(window.get("label", window.get("window_id", ""))),
         "limit": limit, "used": used,
-        "used_pct": round(used / limit, 4) if limit else None,
+        "used_pct": used_pct,
+        "remaining_pct": remaining_pct,
+        "exhausted": exhausted,
+        "alert": alert,
         "reset_at": reset_at.strftime("%Y-%m-%dT%H:%M:%SZ") if reset_at else None,
         "hours_to_reset": round(hours_to_reset, 4) if hours_to_reset is not None else None,
         "q_useful": round(q_useful, 4),
@@ -120,6 +139,7 @@ def window_metrics(window: dict, reserve_pct: float, policy: str, now: datetime)
         "zone": "unknown" if reset_passed and policy != "UNLIMITED_BASELOAD" else zone_for(pi, q_useful, policy),
         "reset_passed": reset_passed,
         "estimated_rate": bool(window.get("rate_estimated")),
+        "extra_resets": int(extra),
     }
 
 
@@ -147,6 +167,9 @@ def subscription_metrics(sub: dict, now: datetime) -> dict:
         zone = windows[governing]["zone"] if governing is not None else "unknown"
     agent_blocked = any(w["used_pct"] is not None and w["used_pct"] >= cutoff for w in windows) \
         if cutoff < 1.0 else False
+    alerts = [w["alert"] for w in windows]
+    alert = "exhausted" if "exhausted" in alerts else ("warning" if "warning" in alerts else None)
+    exhausted = any(w["exhausted"] for w in windows)
     return {
         "id": str(sub.get("id", "")), "label": str(sub.get("label", sub.get("id", ""))),
         "provider": str(sub.get("provider", "")), "tier": str(sub.get("tier", "")),
@@ -159,6 +182,8 @@ def subscription_metrics(sub: dict, now: datetime) -> dict:
         "zone": zone,
         "agent_blocked": agent_blocked,
         "alarm": any(w["alarm"] for w in windows),
+        "alert": alert,
+        "exhausted": exhausted,
     }
 
 

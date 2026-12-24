@@ -35,6 +35,14 @@ from pathlib import Path
 STATES = ("queued", "running", "done", "failed")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9:._-]{0,80}$")
 AGY_DEFAULT_MODEL = os.environ.get("AGY_MODELO", "gemini-helium-high")  # english-ok: the queue's env var
+AGY_DEFAULT_EXECUTOR = "antigravity"
+# The model each queue executor runs when the task names none (the Beelink wrappers' defaults).
+QUEUE_EXECUTOR_MODELS = {"glm": "glm-5.3-flash", "deepseek": "deepseek-flash", "go": "deepseek-v4.1-flash",
+                         "dsh": "deepseek-flash", "browser-use": "deepseek-flash"}
+# Who bills and serves the call, by model prefix, then by executor.
+PROVIDER_LABELS = {"zai-coding": "Z.ai (plano Coding)", "opencode-go-key": "OpenCode Go", "deepseek": "DeepSeek API"}
+EXECUTOR_PROVIDERS = {"glm": "Z.ai (plano Coding)", "go": "OpenCode Go", "antigravity": "Google (Antigravity)",
+                      "copilot": "GitHub Copilot"}
 MAX_TEXT = 4000
 MAX_BODY = 16000
 MAX_STEPS = 200
@@ -237,6 +245,10 @@ ANSWERS = "respostas"
 ERROR_SUFFIX = ".erro.txt"
 HEADER_MODEL = "modelo:"
 HEADER_FOLDER = "pasta:"
+HEADER_EXECUTOR = "executor:"
+HEADER_TIME = "tempo:"
+HEADER_ALLOW = "libera:"
+PREAMBLE_STARTS = ("responda em", "responda ")  # the queue's fixed preamble line, not a title
 ST_RUNNING, ST_QUEUE, ST_NAME, ST_START = "rodando", "fila", "nome", "inicio"
 QUOTA_LEFT, QUOTA_MAX_NOW, QUOTA_PAUSE, QUOTA_RESET_5H, QUOTA_REASON = (
     "restante_pct", "maximo_agora", "pausa_ate", "renova_5h", "motivo")
@@ -280,6 +292,13 @@ def read_agy_quota(answers_dir: Path) -> dict | None:
     }
 
 
+def _task_name_title(name: str) -> str:
+    """'141-cauda-longa-noel' -> '141 · cauda longa noel' (the queue file name says what the task is)."""
+    num, _, rest = name.partition("-")
+    words = (rest or name).replace("-", " ").replace("_", " ").strip()
+    return f"{num} · {words}" if rest and num[:1].isdigit() else words
+
+
 def read_agy_queue(queue_dir: Path, machine: str | None = None,
                    tasks_dir: Path | None = None, answers_dir: Path | None = None,
                    include_body: bool = False) -> list[dict]:
@@ -290,6 +309,7 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
     items: list[dict] = []
     if not tasks_dir.is_dir():
         return items
+    silence = _read_json(answers_dir / "_silence.json").get("tasks") or {}
     status = _read_json(answers_dir / "_status.json")
     running = {}
     for entry in status.get(ST_RUNNING) or []:
@@ -303,7 +323,7 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
             lines = spec.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             continue
-        model, folder, body = AGY_DEFAULT_MODEL, "", []
+        model, folder, executor, body = "", "", "", []
         header = True
         for line in lines:
             if header and line.startswith(HEADER_MODEL):
@@ -312,9 +332,18 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
             if header and line.startswith(HEADER_FOLDER):
                 folder = line.split(":", 1)[1].strip()
                 continue
+            if header and line.startswith(HEADER_EXECUTOR):
+                executor = line.split(":", 1)[1].strip().lower()
+                continue
+            if header and line.startswith((HEADER_TIME, HEADER_ALLOW)):
+                continue
             header = False
             body.append(line)
+        executor = executor or AGY_DEFAULT_EXECUTOR
+        model = model or QUEUE_EXECUTOR_MODELS.get(executor, AGY_DEFAULT_MODEL)
         first = next((ln.strip().lstrip("#").strip() for ln in body if ln.strip()), name)
+        if first.lower().startswith(PREAMBLE_STARTS):
+            first = _task_name_title(name)
         answer_json = answers_dir / f"{name}.json"
         answer_md = answers_dir / f"{name}.md"
         error_txt = answers_dir / f"{name}{ERROR_SUFFIX}"
@@ -352,12 +381,18 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
             steps.append({"ts": updated, "text": f"started on {machine}"})
         item = {
             "id": f"agy:{machine}:{name}", "title": _clip(first, 200),
-            "agent": f"antigravity@{machine}", "machine": machine,
-            "model": model, "source": "agy-ponte", "task": name, "state": state,
+            "agent": f"{executor}@{machine}", "machine": machine,
+            "executor": executor, "model": model, "source": "agy-ponte", "task": name, "state": state,
             "summary": summary, "created_at": created, "updated_at": updated,
             "steps": steps, "thinking": [], "run_id": "", "usage": usage,
             "folder": folder, "duration_seconds": duration_s,
         }
+        item["provider"] = PROVIDER_LABELS.get(model.split("/", 1)[0]) or EXECUTOR_PROVIDERS.get(executor, "")
+        sample = silence.get(name)
+        if state == "running" and isinstance(sample, dict):
+            # one sample per minute from bin/silence-watch.py, run by the queue
+            item["silence"] = {k: sample.get(k) for k in
+                               ("state", "silent_seconds", "waiting_on", "limit", "retries")}
         live = live_path(answers_dir, name)
         item["live"] = live.is_file()
         if state == "running" and item["live"]:

@@ -9,6 +9,35 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="gui.css" />
+  <style>
+    /* Phone first: one-line folds whose bodies only enter the DOM when opened, so a closed
+       fold adds no tap targets and auto-refresh never has to fight the reader. */
+    .fold { margin: 0 0 var(--space-3); }
+    .fold > summary {
+      min-height: 44px; display: flex; align-items: center; cursor: pointer;
+      font-size: 15px; font-weight: 600; color: var(--fg-primary); list-style: none;
+    }
+    .fold > summary::-webkit-details-marker { display: none; }
+    .fold[open] > summary {
+      color: var(--fg-secondary); border-bottom: 1px solid var(--border-subtle);
+      margin-bottom: var(--space-2);
+    }
+    .fold .mc-group-title { margin-top: var(--space-3); }
+    .fold > .btn { margin: 0 0 var(--space-3); }
+    /* Numbers inside the pills read at body size. */
+    .mc-pill strong { font-size: 13px; }
+    .quota-label { font-size: 13px; }
+    /* Live tails and ids carry long tokens: wrap them so no card pushes the page sideways. */
+    @media (max-width: 768px) {
+      .mc-machines { grid-template-columns: minmax(0, 1fr); }
+    }
+    .mc-machines .panel { min-width: 0; max-width: 100%; }
+    .mc-machines .mc-task { overflow-wrap: anywhere; word-break: break-word; }
+    .mc-machines .mc-task * { overflow-wrap: anywhere; word-break: break-word; }
+    /* The report fold opens one tap deeper, but its summary is still a full tap target. */
+    .ver-mais > summary { min-height: 44px; }
+    .activity-note { font-size: 13px; color: var(--fg-secondary); margin: var(--space-1) 0 0; }
+  </style>
 </head>
 <body class="gui" data-page="home">
   <nav class="sidebar" id="sidebar"></nav>
@@ -18,47 +47,41 @@
         <h2 class="page-title">Agora</h2>
         <div class="mc-header-meta" id="last-updated">Carregando…</div>
       </div>
-      <a class="btn" href="objectives.html">Objetivos</a>
-      <button type="button" class="btn mc-refresh-btn" id="refresh-all">↻ Atualizar</button>
     </div>
+    <p class="page-plain">O que espera por você, o que está rodando e o que quebrou — nessa ordem.</p>
+    <details class="fold" id="about-fold">
+      <summary>Sobre esta tela</summary>
+      <p class="page-plain">A tela atualiza sozinha a cada 15 segundos, sem fechar o que você abriu
+        nem mexer na sua rolagem. O que está aqui embaixo, dobrado, é histórico e contexto.</p>
+    </details>
 
-    <!-- 1. Banner: o que precisa de você -->
-    <section id="needs-carlos" class="mc-need-banner">
-      <div class="mc-need-title">Verificando se algo precisa de você…</div>
-    </section>
+    <!-- 0. Espera por você: mídia sem revisão e tarefa que pede resposta (mesmo bloco das Frentes) -->
+    <section id="waiting-box" class="wt-box"><div class="wt-title">Espera por você</div><div class="empty-note">Conferindo…</div></section>
 
-    <!-- 2. Visão por máquina (máquinas ativas primeiro; beelink, omarchy e outras) -->
+    <!-- 1. Rodando agora: o que cada executor está fazendo e há quanto tempo -->
     <section id="machines-section" class="mc-machines">
-      <div class="panel"><div class="empty-note">Carregando agentes e cotas…</div></div>
+      <div class="panel"><div class="empty-note">Vendo o que está rodando…</div></div>
     </section>
 
-    <!-- 3. Saúde da infra -->
-    <section class="panel" id="infra-panel">
-      <div class="panel-header">
-        <h3 class="panel-title">Saúde da infra</h3>
-        <button type="button" class="btn" id="refresh-health" style="min-height:36px;padding:4px 12px;font-size:12px;">Verificar agora</button>
-      </div>
-      <div id="infra-machines" class="mc-health-machines"><div class="empty-note">Verificando máquinas…</div></div>
-      <div id="infra-optional"></div>
-      <div class="mc-group-title" style="margin-top:8px;">Sites</div>
-      <div id="infra-sites" class="mc-sites-grid"><div class="empty-note">Verificando sites…</div></div>
-      <div class="mc-header-meta" id="infra-meta" style="margin-top:8px;"></div>
+    <!-- 2. Precisa de atenção: falhas recentes e o que a infra apontou -->
+    <section id="needs-carlos" class="mc-need-banner">
+      <div class="mc-need-title">Vendo se algo precisa de você…</div>
     </section>
 
-    <!-- 4. Atalhos rápidos -->
+    <!-- 3. Saúde da infra: uma linha no topo, detalhe atrás de um toque -->
     <section class="panel">
-      <div class="panel-header">
-        <h3 class="panel-title">Atalhos</h3>
-        <a class="btn primary" href="delegations.html">Abrir Delegações</a>
-      </div>
-      <div class="mc-quick-links">
-        <a class="mc-quick-link" href="passos.html">Passo a passo</a>
-        <a class="mc-quick-link" href="dispatches.html">Despachos</a>
-        <a class="mc-quick-link" href="index.html">Execução ao vivo</a>
-        <a class="mc-quick-link" href="rings.html">Anéis</a>
-        <a class="mc-quick-link" href="hitl.html">Calibração</a>
-        <a class="mc-quick-link" href="incidents.html">Incidentes</a>
-      </div>
+      <details class="fold" id="infra-fold">
+        <summary id="infra-summary">Saúde da infra</summary>
+        <div class="fold-body" id="infra-body"></div>
+      </details>
+    </section>
+
+    <!-- 4. Atalhos: um toque mais longe, na mesma página -->
+    <section class="panel">
+      <details class="fold" id="atalhos-fold">
+        <summary>Atalhos para as outras telas</summary>
+        <div class="fold-body" id="atalhos-body"></div>
+      </details>
     </section>
 
     <div id="glossary"></div>
@@ -88,13 +111,16 @@
     done: "badge-neutral",
   };
   const DONE_INITIAL_CAP = 4;
-  const MACHINE_ORDER = ["beelink", "omarchy"];
+  const VISIBLE_CAP = 5;
 
   let stateHome = null;
   let stateDelegations = null;
   let stateHealth = null;
+  let stateHealthError = null;
   const expandedDone = new Set();
   const itemCache = new Map();
+  let shownRunning = VISIBLE_CAP;
+  let shownFailed = VISIBLE_CAP;
 
   const byId = (id) => document.getElementById(id);
 
@@ -168,7 +194,7 @@
     return `
       <div class="mc-quota">
         <div class="mc-quota-top">
-          <span>Cota restante</span>
+          <span class="quota-label">Cota restante</span>
           <span class="mc-quota-pct ${cls}">${pct != null ? esc(pct) + "%" : "sem dados"}</span>
         </div>
         ${pct != null ? `<div class="mc-bar"><div class="mc-bar-fill ${barCls}" style="width:${barW}%"></div></div>` : ""}
@@ -178,7 +204,7 @@
 
   function renderCountsLine(running, queued, failed, done) {
     return `
-      <div class="mc-counts-line">
+      <div class="mc-counts-line" data-scroll-x>
         <span class="mc-pill running"><strong>${running}</strong> rodando</span>
         <span class="mc-pill queued"><strong>${queued}</strong> na fila</span>
         <span class="mc-pill ${failed ? "failed" : ""}"><strong>${failed}</strong> ${failed === 1 ? "falha" : "falhas"}</span>
@@ -190,11 +216,17 @@
     itemCache.set(it.id, it);
     const badgeCls = STATE_BADGE[it.state] || "badge-neutral";
     const lbl = STATE_LABEL[it.state] || it.state;
+    const executor = it.executor || it.agent || it.machine || "";
     const meta = [];
+    if (executor) meta.push(`<span class="mc-meta-chip">${esc(executor)}</span>`);
+    if (it.state === "running" || it.state === "queued") {
+      const ago = fmtAgo(it.updated_at || it.created_at);
+      if (ago) meta.push(`<span class="mc-meta-chip">${esc(ago)}</span>`);
+    }
     if (it.model) meta.push(`<span class="mc-meta-chip">${esc(it.model)}</span>`);
     if (it.duration_seconds != null) meta.push(`<span class="mc-meta-chip">${esc(it.duration_seconds)}s</span>`);
+    if (it.state === "failed" && it.updated_at) meta.push(`<span class="mc-meta-date">${esc(fmtShortTs(it.updated_at))}</span>`);
     if (it.folder) meta.push(`<span class="mc-meta-chip">pasta: ${esc(shortPath(it.folder))}</span>`);
-    if (it.updated_at) meta.push(`<span class="mc-meta-date">${esc(fmtShortTs(it.updated_at))}</span>`);
     return `
       <button type="button" class="mc-task state-${esc(it.state)}" data-task-id="${esc(it.id)}">
         <div class="mc-task-top">
@@ -206,6 +238,14 @@
         ${it.state === "running" && it.live_tail && it.live_tail.length
           ? `<div class="mc-task-meta tt-tail">${esc(it.live_tail.map((e) => e.text).join(" · ").slice(0, 220))}</div>` : ""}
       </button>`;
+  }
+
+  // "ver mais" inside a visible list: cap now, the rest appears on tap (user action, not page load).
+  function listWithMore(cards, cap, onMore) {
+    if (cards.length <= cap) return { html: cards.join(""), extra: 0 };
+    const html = cards.slice(0, cap).join("") +
+      `<button type="button" class="mc-toggle-more" data-show-more="${onMore}">Mostrar mais ${cards.length - cap}</button>`;
+    return { html, extra: cards.length - cap };
   }
 
   function renderNeedsCarlos() {
@@ -228,7 +268,7 @@
         const crit = stateHome.disk.level === "critico";
         if (crit) hasCrit = true;
         items.push({
-          href: "#infra-panel",
+          href: "#infra-fold",
           badge: crit ? "badge-critical" : "badge-warning",
           tag: "disco",
           text: `beelink com apenas ${stateHome.disk.free_gb} GB livres`,
@@ -257,17 +297,15 @@
       }
     }
 
-    if (stateDelegations && stateDelegations.items) {
-      const failed = stateDelegations.items.filter((x) => x.state === "failed");
-      for (const f of failed.slice(0, 4)) {
-        hasCrit = true;
-        items.push({
-          taskId: f.id,
-          badge: "badge-critical",
-          tag: f.machine || "falhou",
-          text: `Falhou: ${f.title}`,
-        });
-      }
+    const failedItems = (stateDelegations && stateDelegations.items || []).filter((x) => x.state === "failed");
+    for (const f of failedItems.slice(0, 4)) {
+      hasCrit = true;
+      items.push({
+        taskId: f.id,
+        badge: "badge-critical",
+        tag: f.machine || f.executor || "falhou",
+        text: `Falhou: ${f.title}`,
+      });
     }
 
     if (stateHealth) {
@@ -275,7 +313,7 @@
       if (om && !om.online) {
         hasCrit = true;
         items.push({
-          href: "#infra-panel",
+          href: "#infra-fold",
           badge: "badge-critical",
           tag: "infra",
           text: `omarchy fora do ar (${formatHealthDetail(om.error) || "sem resposta"})`,
@@ -286,7 +324,7 @@
         hasCrit = true;
         const n = downSites.length;
         items.push({
-          href: "#infra-panel",
+          href: "#infra-fold",
           badge: "badge-critical",
           tag: "sites",
           text: `${n === 1 ? "1 site fora do ar" : `${n} sites fora do ar`}: ${downSites.map((s) => s.label).join(", ")}`,
@@ -302,7 +340,7 @@
 
     box.className = `mc-need-banner ${hasCrit ? "has-crit" : "has-action"}`;
     box.innerHTML =
-      `<div class="mc-need-title">Precisa de você (${items.length})</div>` +
+      `<div class="mc-need-title">Precisa de atenção (${items.length})</div>` +
       `<div class="mc-need-list">` +
       items.map((it) => {
         if (it.taskId) {
@@ -317,51 +355,20 @@
       `</div>`;
   }
 
-  function renderMachines() {
-    const host = byId("machines-section");
-    if (!stateDelegations) return;
-
-    const sources = stateDelegations.sources || [];
-    const items = stateDelegations.items || [];
+  // One flat activity view: running leads, then recent failures, the rest behind folds.
+  function allItems() {
+    const items = (stateDelegations && stateDelegations.items) || [];
     const activeRuns = (stateHome && stateHome.active_runs) || [];
-    const machineHealth = new Map();
-    if (stateHealth && stateHealth.machines) {
-      for (const m of stateHealth.machines) machineHealth.set(m.id, m);
-    }
-
-    const groups = new Map();
-    for (const name of MACHINE_ORDER) {
-      groups.set(name, { name, quota: null, present: false, items: [] });
-    }
-    for (const s of sources) {
-      if (s.machine) {
-        if (!groups.has(s.machine)) {
-          groups.set(s.machine, { name: s.machine, quota: null, present: false, items: [] });
-        }
-        const g = groups.get(s.machine);
-        g.quota = s.quota || null;
-        g.present = Boolean(s.present);
-      }
-    }
-
-    const otherItems = [];
-    for (const it of items) {
-      if (it.machine && groups.has(it.machine)) {
-        groups.get(it.machine).items.push(it);
-      } else {
-        otherItems.push(it);
-      }
-    }
-
     // Include running oracfit runs not already linked via active_delegations.
     const linkedRunIds = new Set(items.map((x) => x.run_id).filter(Boolean));
-    for (const r of activeRuns) {
-      if (r.run_id && linkedRunIds.has(r.run_id)) continue;
-      const runItem = {
+    const local = activeRuns
+      .filter((r) => !(r.run_id && linkedRunIds.has(r.run_id)))
+      .map((r) => ({
         id: `run:${r.run_id}`,
         title: r.task || r.run_id,
         agent: r.mode || "oracfit",
         machine: "",
+        executor: r.mode || "oracfit",
         model: r.model || "",
         state: "running",
         task: r.run_id,
@@ -370,109 +377,151 @@
         steps: [{ ts: r.started || "", text: "run started" }],
         thinking: [],
         _localOnly: true,
+      }));
+    return items.concat(local);
+  }
+
+  function updatedMs(it) {
+    const t = it.updated_at || it.created_at;
+    if (!t) return 0;
+    const ms = new Date(t).getTime();
+    return isNaN(ms) ? 0 : ms;
+  }
+
+  function fillQueue(body) {
+    const queued = allItems().filter((x) => x.state === "queued");
+    body.innerHTML = queued.length
+      ? `<div class="mc-task-list">${queued.map(renderTaskCard).join("")}</div>`
+      : `<div class="empty-note">Nada na fila agora.</div>`;
+  }
+
+  function fillDone(body) {
+    const done = allItems().filter((x) => x.state === "done");
+    if (!done.length) {
+      body.innerHTML = `<div class="empty-note">Nada concluído ainda.</div>`;
+      return;
+    }
+    const doneExpanded = expandedDone.has("__all__");
+    const shown = doneExpanded ? done : done.slice(0, DONE_INITIAL_CAP);
+    const extra = done.length - shown.length;
+    body.innerHTML = `<div class="mc-task-list">${shown.map(renderTaskCard).join("")}</div>` +
+      (extra > 0
+        ? `<button type="button" class="mc-toggle-more" data-expand-done="__all__">Mostrar mais ${extra} concluídas</button>`
+        : (doneExpanded && done.length > DONE_INITIAL_CAP
+          ? `<button type="button" class="mc-toggle-more" data-collapse-done="__all__">Mostrar menos</button>`
+          : ""));
+  }
+
+  function fillQuotas(body) {
+    const sources = (stateDelegations && stateDelegations.sources) || [];
+    const withQuota = sources.filter((s) => s.quota);
+    if (!withQuota.length) {
+      body.innerHTML = `<div class="empty-note">Nenhuma cota reportada agora. Sem esse dado não dá para saber quanto resta.</div>`;
+      return;
+    }
+    body.innerHTML = withQuota.map((s) =>
+      `<div class="mc-group-title">${esc(s.machine || "agente")}</div>${renderQuotaBlock(s.quota)}`).join("");
+  }
+
+  function fillOldFailed(body) {
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    const old = allItems().filter((x) => x.state === "failed" && updatedMs(x) < dayAgo);
+    body.innerHTML = old.length
+      ? `<div class="mc-task-list">${old.map(renderTaskCard).join("")}</div>`
+      : `<div class="empty-note">Nenhuma falha anterior a 24h.</div>`;
+  }
+
+  const FILLERS = { queue: fillQueue, done: fillDone, quota: fillQuotas, oldfail: fillOldFailed };
+
+  function fillFolds(root, openKeys) {
+    root.querySelectorAll("details.fold[data-fold]").forEach((fold) => {
+      const body = fold.querySelector(".fold-body");
+      if (!body) return;
+      const fill = FILLERS[fold.dataset.fold];
+      if (!fill) return;
+      const doFill = () => {
+        if (body.dataset.done) return;
+        body.dataset.done = "1";
+        fill(body);
       };
-      otherItems.unshift(runItem);
-    }
-
-    const homeActiveCount = (stateHome && Array.isArray(stateHome.active_delegations))
-      ? stateHome.active_delegations.length : 0;
-
-    // Sort machines with running/failed/queued tasks first so actionable work leads on mobile.
-    const orderedGroups = Array.from(groups.values()).sort((a, b) => {
-      const aActive = a.items.some((x) => x.state === "running" || x.state === "failed" || x.state === "queued") ? 0 : 1;
-      const bActive = b.items.some((x) => x.state === "running" || x.state === "failed" || x.state === "queued") ? 0 : 1;
-      if (aActive !== bActive) return aActive - bActive;
-      const ai = MACHINE_ORDER.indexOf(a.name);
-      const bi = MACHINE_ORDER.indexOf(b.name);
-      return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+      if ((openKeys && openKeys.has(fold.dataset.fold)) || fold.open) doFill();
+      fold.addEventListener("toggle", () => { if (fold.open) doFill(); });
     });
+  }
 
-    const cards = [];
-    for (const g of orderedGroups) {
-      const running = g.items.filter((x) => x.state === "running");
-      const queued = g.items.filter((x) => x.state === "queued");
-      const failed = g.items.filter((x) => x.state === "failed");
-      const done = g.items.filter((x) => x.state === "done");
-      const mh = machineHealth.get(g.name);
-      const dotCls = mh ? (mh.online ? "ok" : "crit") : (g.present ? "ok" : "unk");
-      const statusTxt = mh ? (mh.online ? "no ar" : "fora do ar") : (g.present ? "fila ok" : "sem fila");
-      const statusBadge = mh
-        ? (mh.online ? "badge-nominal" : "badge-critical")
-        : "badge-neutral";
+  // Auto-refresh must not close what the reader opened or move the page: remember open folds and scroll.
+  function foldsSnapshot() {
+    const open = new Set();
+    document.querySelectorAll("#machines-section details.fold[data-fold][open]").forEach((d) => {
+      open.add(d.dataset.fold);
+    });
+    return { open, y: window.scrollY };
+  }
 
-      const doneExpanded = expandedDone.has(g.name);
-      const shownDone = doneExpanded ? done : done.slice(0, DONE_INITIAL_CAP);
-      const extraDone = done.length - shownDone.length;
+  function foldsRestore(snap) {
+    if (!snap) return;
+    document.querySelectorAll("#machines-section details.fold[data-fold]").forEach((d) => {
+      if (snap.open.has(d.dataset.fold)) d.open = true;
+    });
+    window.scrollTo(0, snap.y);
+  }
 
-      let tasksHtml = "";
-      if (running.length) {
-        tasksHtml += `<div class="mc-group-title">Rodando agora (${running.length})</div>` +
-                     `<div class="mc-task-list">${running.map(renderTaskCard).join("")}</div>`;
-      } else {
-        tasksHtml += `<div class="empty-note" style="padding:2px 0;">Nenhum agente rodando agora.</div>`;
-      }
+  function renderActivity(snapOpen) {
+    const host = byId("machines-section");
+    if (!stateDelegations) return;
 
-      if (queued.length) {
-        tasksHtml += `<div class="mc-group-title">Na fila (${queued.length})</div>` +
-                     `<div class="mc-task-list">${queued.map(renderTaskCard).join("")}</div>`;
-      }
+    const all = allItems();
+    const running = all.filter((x) => x.state === "running");
+    const queued = all.filter((x) => x.state === "queued");
+    const failed = all.filter((x) => x.state === "failed");
+    const done = all.filter((x) => x.state === "done");
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    const recentFailed = failed.filter((x) => updatedMs(x) >= dayAgo);
+    const oldFailed = failed.length - recentFailed.length;
 
-      if (failed.length) {
-        tasksHtml += `<div class="mc-group-title">Falhou (${failed.length})</div>` +
-                     `<div class="mc-task-list">${failed.map(renderTaskCard).join("")}</div>`;
-      }
+    const runningList = listWithMore(running.map(renderTaskCard), shownRunning, "running");
+    const failedList = listWithMore(recentFailed.map(renderTaskCard), shownFailed, "failed");
 
-      const quotaHtml = renderQuotaBlock(g.quota);
+    host.innerHTML = `
+      <div class="panel">
+        ${renderCountsLine(running.length, queued.length, failed.length, done.length)}
+        <div class="mc-group-title">Rodando agora (${running.length})</div>
+        ${running.length ? `<div class="mc-task-list">${runningList.html}</div>`
+          : `<div class="empty-note">Nenhum agente rodando agora.</div>`}
+        <div class="mc-group-title">Quebrou nas últimas 24h (${recentFailed.length})</div>
+        ${recentFailed.length ? `<div class="mc-task-list">${failedList.html}</div>`
+          : `<div class="empty-note">Nada quebrado nas últimas 24h.</div>`}
+        ${oldFailed > 0 ? `<details class="fold" data-fold="oldfail"><summary>Falhas antigas (${oldFailed})</summary><div class="fold-body"></div></details>` : ""}
+        ${queued.length ? `<details class="fold" data-fold="queue"><summary>Na fila (${queued.length})</summary><div class="fold-body"></div></details>` : ""}
+        ${done.length ? `<details class="fold" data-fold="done"><summary>Concluídas (${done.length})</summary><div class="fold-body"></div></details>` : ""}
+        <details class="fold" data-fold="quota"><summary>Cotas dos agentes</summary><div class="fold-body"></div></details>
+      </div>`;
+    fillFolds(host, snapOpen);
+  }
 
-      let doneHtml = "";
-      if (done.length) {
-        doneHtml += `<div class="mc-group-title">Concluídas (${done.length})</div>` +
-                    `<div class="mc-task-list">${shownDone.map(renderTaskCard).join("")}</div>`;
-        if (extraDone > 0) {
-          const moreLbl = extraDone === 1 ? "Mostrar mais 1 concluída" : `Mostrar mais ${extraDone} concluídas`;
-          doneHtml += `<button type="button" class="mc-toggle-more" data-expand-done="${esc(g.name)}">${moreLbl}</button>`;
-        } else if (doneExpanded && done.length > DONE_INITIAL_CAP) {
-          doneHtml += `<button type="button" class="mc-toggle-more" data-collapse-done="${esc(g.name)}">Mostrar menos</button>`;
-        }
-      }
-
-      cards.push(`
-        <article class="mc-machine" data-machine="${esc(g.name)}">
-          <div class="mc-machine-head">
-            <h3 class="mc-machine-name"><span class="mc-dot ${dotCls}"></span>${esc(g.name)}</h3>
-            <span class="${statusBadge}">${esc(statusTxt)}</span>
-          </div>
-          ${renderCountsLine(running.length, queued.length, failed.length, done.length)}
-          ${tasksHtml}
-          ${quotaHtml}
-          ${doneHtml}
-        </article>`);
+  function updateInfraSummary() {
+    const el = byId("infra-summary");
+    if (!el) return;
+    if (stateHealthError) {
+      el.textContent = "Saúde da infra: não consegui verificar agora";
+      return;
     }
-
-    if (otherItems.length) {
-      const doneExpanded = expandedDone.has("__other__");
-      const activeOther = otherItems.filter((x) => x.state !== "done");
-      const doneOther = otherItems.filter((x) => x.state === "done");
-      const shownDone = doneExpanded ? doneOther : doneOther.slice(0, DONE_INITIAL_CAP);
-      const extraDone = doneOther.length - shownDone.length;
-      const moreLbl = extraDone === 1 ? "Mostrar mais 1 concluída" : `Mostrar mais ${extraDone} concluídas`;
-      cards.push(`
-        <article class="mc-machine" data-machine="other">
-          <div class="mc-machine-head">
-            <h3 class="mc-machine-name"><span class="mc-dot ok"></span>outros agentes</h3>
-            <span class="badge-neutral">${activeOther.length || homeActiveCount ? "ativo" : "tranquilo"}</span>
-          </div>
-          ${activeOther.length ? `<div class="mc-group-title">Ativas (${activeOther.length})</div><div class="mc-task-list">${activeOther.map(renderTaskCard).join("")}</div>` : ""}
-          ${doneOther.length ? `<div class="mc-group-title">Concluídas (${doneOther.length})</div><div class="mc-task-list">${shownDone.map(renderTaskCard).join("")}</div>` : ""}
-          ${extraDone > 0 ? `<button type="button" class="mc-toggle-more" data-expand-done="__other__">${moreLbl}</button>` : ""}
-        </article>`);
+    if (!stateHealth) {
+      el.textContent = "Saúde da infra: verificando…";
+      return;
     }
-
-    host.innerHTML = cards.join("");
+    const ms = (stateHealth.machines || []).filter((m) => m.kind !== "gpu");
+    const gpu = (stateHealth.machines || []).find((m) => m.kind === "gpu");
+    const online = ms.filter((m) => m.online).length + (gpu && gpu.present ? 1 : 0);
+    const total = ms.length + (gpu ? 1 : 0);
+    const sites = stateHealth.sites || [];
+    const so = sites.filter((s) => s.online).length;
+    el.textContent = `Saúde da infra: ${online}/${total} máquinas no ar · ${so}/${sites.length} sites`;
   }
 
   function renderHealth() {
     const machEl = byId("infra-machines");
+    if (!machEl) return;  // fold not opened yet: data stays in stateHealth until it is
     const optEl = byId("infra-optional");
     const sitesEl = byId("infra-sites");
     const metaEl = byId("infra-meta");
@@ -558,12 +607,48 @@
       `verificado em ${fmtShortTs(stateHealth.checked_at)}${stateHealth.cached ? " (cache)" : ""}`;
   }
 
+  function fillInfra(body) {
+    body.innerHTML = `
+      <button type="button" class="btn" id="refresh-health">Verificar agora</button>
+      <div id="infra-machines" class="mc-health-machines"><div class="empty-note">Vendo as máquinas…</div></div>
+      <div id="infra-optional"></div>
+      <div class="mc-group-title">Sites</div>
+      <div id="infra-sites" class="mc-sites-grid"><div class="empty-note">Vendo os sites…</div></div>
+      <div class="mc-header-meta" id="infra-meta" style="margin-top:8px;"></div>`;
+    byId("refresh-health").addEventListener("click", () => loadHealth(true));
+    if (stateHealthError) renderHealthError();
+    else if (stateHealth) renderHealth();
+  }
+
+  function renderHealthError() {
+    const machEl = byId("infra-machines");
+    if (!machEl) return;
+    machEl.innerHTML = `<div class="alert-banner">Não deu para verificar as máquinas: ${esc(stateHealthError.message || stateHealthError)}
+      <button type="button" class="btn" data-retry-health>Tentar de novo</button></div>`;
+    machEl.querySelector("[data-retry-health]").addEventListener("click", () => loadHealth(true));
+  }
+
+  function fillAtalhos(body) {
+    body.innerHTML = `<div class="mc-quick-links">
+        <a class="mc-quick-link" href="delegations.html">Delegações</a>
+        <a class="mc-quick-link" href="fronts.html">Frentes</a>
+        <a class="mc-quick-link" href="media.html">Galeria</a>
+        <a class="mc-quick-link" href="passos.html">Passo a passo</a>
+        <a class="mc-quick-link" href="dispatches.html">Despachos</a>
+        <a class="mc-quick-link" href="objectives.html">Objetivos</a>
+        <a class="mc-quick-link" href="index.html">Execução ao vivo</a>
+        <a class="mc-quick-link" href="rings.html">Anéis</a>
+        <a class="mc-quick-link" href="hitl.html">Calibração</a>
+        <a class="mc-quick-link" href="incidents.html">Incidentes</a>
+      </div>`;
+  }
+
   function renderTaskSheetContent(it, loadingBody) {
     const badgeCls = STATE_BADGE[it.state] || "badge-neutral";
     const lbl = STATE_LABEL[it.state] || it.state;
     const meta = [
       `<span class="${badgeCls}">${esc(lbl)}</span>`,
-      it.machine ? `<span>${esc(it.machine)}</span>` : "",
+      (it.executor || it.agent || it.machine) ? `<span>${esc(it.executor || it.agent || it.machine)}</span>` : "",
       it.model ? `<span class="mc-meta-chip">${esc(it.model)}</span>` : "",
       it.duration_seconds != null ? `<span>${esc(it.duration_seconds)}s</span>` : "",
       it.updated_at ? `<span class="mc-meta-date">${esc(fmtShortTs(it.updated_at))}</span>` : "",
@@ -574,7 +659,7 @@
 
     const requestText = it.request != null && it.request !== ""
       ? it.request
-      : (loadingBody ? "Carregando pedido…" : it.title || "—");
+      : (loadingBody ? "Buscando o pedido…" : it.title || "—");
 
     const steps = it.steps || [];
     const thinking = it.thinking || [];
@@ -590,7 +675,7 @@
 
     const responseText = it.response != null && it.response !== ""
       ? it.response
-      : (it.summary || (loadingBody ? "Carregando resposta…" : ""));
+      : (it.summary || (loadingBody ? "Buscando a resposta…" : ""));
     const responseHtml = responseText
       ? `<pre class="mc-pre">${esc(responseText)}</pre>`
       : `<div class="empty-note">${it.state === "running" ? "Ainda rodando — sem resposta final ainda." : (it.state === "queued" ? "Aguardando na fila." : "Sem resposta registrada.")}</div>`;
@@ -635,7 +720,7 @@
       if (activeSheetId === id) {
         renderTaskSheetContent(baseItem, false);
         byId("sheet-body").insertAdjacentHTML("afterbegin",
-          `<div class="alert-banner" style="margin-bottom:0;">Não foi possível carregar os detalhes: ${esc(err.message || err)}</div>`);
+          `<div class="alert-banner" style="margin-bottom:0;">Não deu para carregar os detalhes: ${esc(err.message || err)}</div>`);
       }
     }
   }
@@ -654,6 +739,7 @@
   }
 
   async function loadCore() {
+    const snap = foldsSnapshot();
     const [hRes, dRes] = await Promise.allSettled([
       getJSON("/api/gui/home"),
       getJSON("/api/gui/delegations"),
@@ -662,40 +748,68 @@
     if (dRes.status === "fulfilled") {
       stateDelegations = dRes.value;
     } else {
-      showError(byId("machines-section"), dRes.reason || new Error("falha ao carregar tarefas"));
+      const err = dRes.reason || new Error("falha ao buscar as tarefas");
+      byId("machines-section").innerHTML =
+        `<div class="alert-banner">Não deu para carregar o que está rodando: ${esc(err.message || err)}
+          <button type="button" class="btn" data-retry-core>Tentar de novo</button></div>`;
+      byId("machines-section").querySelector("[data-retry-core]")
+        .addEventListener("click", () => loadCore());
     }
     renderNeedsCarlos();
-    renderMachines();
+    renderWaiting(byId("waiting-box"), stateHome && stateHome.waiting);
+    renderActivity(snap && snap.open);
+    foldsRestore(snap);
     updateTimestamp();
   }
 
   async function loadHealth(force) {
     try {
       stateHealth = await getJSON(force ? "/api/gui/health?refresh=1" : "/api/gui/health");
-      renderHealth();
-      renderNeedsCarlos();
-      renderMachines();
+      stateHealthError = null;
     } catch (err) {
-      showError(byId("infra-sites"), err);
+      stateHealthError = err;
     }
+    updateInfraSummary();
+    if (byId("infra-machines")) {
+      if (stateHealthError) renderHealthError();
+      else renderHealth();
+    }
+    renderNeedsCarlos();
   }
 
   document.addEventListener("click", (ev) => {
+    const jump = ev.target.closest('a[href="#infra-fold"]');
+    if (jump) {
+      const fold = byId("infra-fold");
+      if (fold && !fold.open) fold.open = true;  // opens and fills through the toggle handler
+      return;
+    }
     const taskBtn = ev.target.closest("[data-task-id]");
     if (taskBtn) {
       openTaskSheet(taskBtn.dataset.taskId);
       return;
     }
+    const more = ev.target.closest("[data-show-more]");
+    if (more) {
+      const snap = foldsSnapshot();
+      if (more.dataset.showMore === "running") shownRunning += VISIBLE_CAP;
+      if (more.dataset.showMore === "failed") shownFailed += VISIBLE_CAP;
+      renderActivity(snap.open);
+      foldsRestore(snap);
+      return;
+    }
     const exp = ev.target.closest("[data-expand-done]");
     if (exp) {
       expandedDone.add(exp.dataset.expandDone);
-      renderMachines();
+      const body = exp.closest(".fold-body");
+      if (body) fillDone(body);
       return;
     }
     const col = ev.target.closest("[data-collapse-done]");
     if (col) {
       expandedDone.delete(col.dataset.collapseDone);
-      renderMachines();
+      const body = col.closest(".fold-body");
+      if (body) fillDone(body);
       return;
     }
   });
@@ -708,14 +822,20 @@
     if (ev.key === "Escape" && !byId("task-sheet-backdrop").hidden) closeTaskSheet();
   });
 
-  byId("refresh-all").addEventListener("click", () => { loadCore(); loadHealth(true); });
-  byId("refresh-health").addEventListener("click", () => loadHealth(true));
   document.addEventListener("DOMContentLoaded", () => {
     const topRefresh = document.getElementById("topbar-refresh");
     if (topRefresh) {
       topRefresh.hidden = false;
       topRefresh.addEventListener("click", () => { loadCore(); loadHealth(true); });
     }
+    const infra = byId("infra-fold");
+    const infraBody = byId("infra-body");
+    infra.addEventListener("toggle", () => {
+      if (infra.open) fillInfra(infraBody);
+    });
+    byId("atalhos-fold").addEventListener("toggle", (ev) => {
+      if (ev.target.open) fillAtalhos(byId("atalhos-body"));
+    });
   });
 
   loadCore();

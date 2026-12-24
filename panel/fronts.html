@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llms.surf — Frentes</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="gui.css" />
+  <style>
+    /* Short card per front: name, progress, running, waiting. History and files fold away. */
+    .fronts-about { margin: 0 0 var(--space-3); }
+    .fronts-about > summary {
+      min-height: 44px; display: flex; align-items: center; cursor: pointer;
+      font-size: 14px; color: var(--fg-secondary);
+    }
+    .fronts-about .page-plain { margin: 0 0 var(--space-2); }
+    .fr-card details.front-fold { border-top: 1px solid var(--border-subtle); margin-top: var(--space-3); }
+    .fr-card details.front-fold > summary {
+      min-height: 44px; display: flex; align-items: center; cursor: pointer;
+      font-size: 14px; font-weight: 600; color: var(--fg-primary); list-style: none;
+    }
+    .fr-card details.front-fold > summary::-webkit-details-marker { display: none; }
+    .fr-card details.front-fold[open] > summary { color: var(--fg-secondary); }
+    .fr-progress { font-size: 13px; }
+    .fr-run { min-height: 44px; }
+    .fr-run .fr-task { font-size: 13px; }
+    .fr-run .fr-live { font-size: 13px; }
+    .fr-row .fr-when { font-size: 13px; color: var(--fg-secondary); }
+    .fr-row .fr-excerpt { font-size: 13px; color: var(--fg-secondary); }
+    .fr-row .fr-task { font-size: 13px; }
+    /* Live tails and ids carry long tokens: wrap them so no card pushes the page sideways. */
+    .fr-card { min-width: 0; }
+    .fr-card .fr-run, .fr-card .fr-live, .fr-card .fr-row, .fr-card .fr-goal,
+    .fr-card .fr-stalled, .fr-card .fr-what { overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
+    .fr-wait { overflow-wrap: anywhere; }
+    .fr-group-title { font-size: 13px; }
+    .fr-goal { font-size: 14px; }
+    .fr-stalled { font-size: 14px; }
+    .fr-link { font-size: 14px; }
+  </style>
+</head>
+<body class="gui" data-page="fronts">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <div class="mc-header">
+      <div>
+        <h2 class="page-title">Frentes</h2>
+        <div class="mc-header-meta" id="last-updated">Carregando…</div>
+      </div>
+    </div>
+    <p class="page-plain">Cada plano dos seus objetivos é uma frente: o que roda nela agora e o que espera por você.</p>
+    <details class="fronts-about"><summary>Sobre esta tela</summary>
+      <p class="page-plain">Tarefa da fila que nenhum plano ligou aparece em &quot;Sem frente&quot;.
+      A tela atualiza sozinha a cada 15 segundos, sem fechar o que você abriu.</p>
+    </details>
+
+    <section id="waiting-box" class="wt-box"><div class="wt-title">Espera por você</div><div class="empty-note">Conferindo…</div></section>
+
+    <div class="telemetry-strip" id="tiles"></div>
+    <div id="fronts"><div class="empty-note">Carregando…</div></div>
+    <p class="page-sub" id="source"></p>
+  </main>
+  <script src="gui.js"></script>
+  <script>
+  "use strict";
+  // Frentes: um cartão por plano do objetivos.yml (GET /api/gui/fronts), com o bloco "Espera por você" no topo.
+  const KIND_ONE = { video: "vídeo", image: "imagem", audio: "áudio" };
+  const MEDIA_BADGE = { pending: "badge-warning", approved: "badge-nominal", rejected: "badge-critical" };
+  const MEDIA_LABEL = { pending: "aguardando", approved: "aprovado", rejected: "recusado" };
+
+  const byId = (id) => document.getElementById(id);
+
+  let frontsData = {};
+
+  function runHtml(r) {
+    // Queue data may lack "name"; fall back to the title so no line renders empty.
+    const idText = [r.machine, r.name || r.title].filter(Boolean).join(" · ");
+    return `<a class="fr-run" href="task.html?id=${encodeURIComponent(r.id)}">
+      ${idText ? `<span class="fr-task">${esc(idText)}</span>` : ""}
+      <span class="fr-title">${esc(r.title || r.name || "Tarefa sem título")}</span>
+      <span class="fr-live">${r.live ? "último: " + esc(r.live) : "sem registro ao vivo ainda"}${r.live_ts ? " · " + esc(fmtTs(r.live_ts)) : ""}</span>
+    </a>`;
+  }
+
+  function taskLink(t, label) {
+    return `<a class="fr-link" href="task.html?id=${encodeURIComponent(t.id)}" title="${esc(t.title || t.name)}">${esc(t.name || t.title || t.id)} ${label}</a>`;
+  }
+
+  function latestHtml(l) {
+    // Plain text first, "open" as the link: keeps the link a full-size, labeled tap target.
+    if (l.type === "answer") {
+      const failed = l.state !== "done";
+      const idText = [l.machine, l.name].filter(Boolean).join(" · ");
+      return `<div class="fr-row">
+        <span class="${failed ? "badge-critical" : "badge-neutral"}">${failed ? "erro" : "resposta"}</span>
+        <span class="fr-what">${esc(l.title || l.name || "sem título")} <a href="${esc(l.href)}">abrir</a>${idText ? ` <span class="fr-task">${esc(idText)}</span>` : ""}</span>
+        <span class="fr-when">${esc(fmtTs(l.ts))}</span>
+        ${l.excerpt ? `<span class="fr-excerpt">${esc(l.excerpt)}</span>` : ""}
+      </div>`;
+    }
+    return `<div class="fr-row">
+      <span class="${MEDIA_BADGE[l.state] || "badge-neutral"}">${esc(MEDIA_LABEL[l.state] || l.state)}</span>
+      <span class="fr-what">${esc(l.name || "arquivo sem nome")} <a href="${esc(l.href)}">abrir</a> <span class="fr-task">${esc(KIND_ONE[l.kind] || l.kind)} · ${esc(fmtBytes(l.size))}</span></span>
+      <span class="fr-when">${esc(fmtTs(l.ts))}</span>
+    </div>`;
+  }
+
+  function waitBox(f) {
+    const w = f.waiting || { media: 0, reply: 0, total: 0, replies: [] };
+    if (!w.total) return "";
+    const replies = (w.replies || []).map((r) =>
+      `<a class="fr-link" href="${esc(r.href)}">${esc(r.title)} <span class="badge-critical">pede resposta</span></a>`).join("");
+    const media = w.media
+      ? `<a class="fr-link" href="${esc(w.media_href || f.media_href)}">${pluralPt(w.media, "arquivo aguardando", "arquivos aguardando")} a sua revisão <span class="badge-warning">mídia</span></a>`
+      : "";
+    return `<div class="fr-wait"><div><strong>Espera por você (${w.total})</strong></div>${media}${replies}</div>`;
+  }
+
+  function frontHtml(f) {
+    const title = f.no_front ? "Sem frente" : (f.title || f.id);
+    const head = f.progress
+      ? `<span class="fr-progress">${f.progress.done}/${f.progress.total} ${pluralPt(f.progress.done, "tarefa feita", "tarefas feitas")} · ${f.progress.pct}%</span>`
+      : `<span class="fr-progress">${pluralPt(f.tasks_total, "tarefa da fila", "tarefas da fila")}</span>`;
+    const goal = f.no_front
+      ? `<div class="fr-goal">Tarefas da fila que nenhum plano ligou ainda. Para ligar, cite o nome da tarefa em <code>delegacoes</code> no objetivos.yml.</div>`
+      : (f.goal ? `<div class="fr-goal">Objetivo final: ${esc(f.goal)}${f.due ? ` · até ${esc(f.due)}` : ""}</div>` : "");
+    const running = f.running.length
+      ? f.running.map(runHtml).join("")
+      : '<div class="empty-note" style="padding:2px 0;">Nada rodando nesta frente agora.</div>';
+    // Queue and history stay one tap away: the card leads with what runs and what waits.
+    // Fold bodies fill only when opened, so a closed fold adds no tap targets to the page.
+    const queued = f.queued.map((t) => taskLink(t, '<span class="badge-neutral">na fila</span>')).join("");
+    const failed = f.failed.map((t) => taskLink(t, '<span class="badge-critical">falhou</span>')).join("");
+    const queueBlock = queued.length || failed.length
+      ? `<details class="front-fold" data-fold="queue"><summary>Fila: ${f.queued.length} na fila, ${f.failed.length} falhou</summary>
+           <div class="fold-body" data-fill="queue"></div>
+         </details>`
+      : "";
+    const latestCount = f.latest_total || f.latest.length;
+    const historyBlock = (f.latest.length || f.media_total)
+      ? `<details class="front-fold" data-fold="latest"><summary>Saiu por último (${latestCount})</summary>
+           <div class="fold-body" data-fill="latest"></div>
+         </details>`
+      : "";
+    const stalled = (f.stalled || []).length
+      ? `<div class="fr-stalled">Parado: ${f.stalled.map(esc).join(" · ")}</div>`
+      : "";
+    return `<section class="panel fr-card" id="front-${esc(f.id)}" data-front-id="${esc(f.id)}">
+      <div class="fr-head"><h3 class="fr-name">${esc(title)}</h3>${head}</div>
+      ${goal}
+      ${f.progress ? `<div class="fr-bar"><span style="width:${Math.max(0, Math.min(100, Number(f.progress.pct) || 0))}%"></span></div>` : ""}
+      ${stalled}
+      <div class="fr-group"><div class="fr-group-title">Rodando agora (${f.running.length})</div>${running}</div>
+      ${waitBox(f)}
+      ${queueBlock}
+      ${historyBlock}
+    </section>`;
+  }
+
+  function renderTiles(d) {
+    const fronts = (d.fronts || []).filter((f) => !f.no_front);
+    const running = (d.fronts || []).reduce((a, f) => a + f.running.length, 0);
+    const waiting = (d.waiting && d.waiting.ok) ? d.waiting.total : 0;
+    byId("tiles").innerHTML = `
+      <div class="data-tile"><div class="data-tile-label">frentes</div><div class="data-tile-value">${fronts.length}</div></div>
+      <div class="data-tile"><div class="data-tile-label">rodando agora</div><div class="data-tile-value ${running ? "warn" : "ok"}">${running}</div></div>
+      <div class="data-tile"><div class="data-tile-label">esperando você</div><div class="data-tile-value ${waiting ? "crit" : "ok"}">${waiting}</div></div>`;
+  }
+
+  // Fold bodies fill on first open (or on restore), keeping closed folds out of the tap count.
+  function fillFolds(root, openKeys) {
+    root.querySelectorAll("details.front-fold").forEach((fold) => {
+      const body = fold.querySelector(".fold-body");
+      if (!body || body.dataset.done) return;
+      const card = fold.closest(".fr-card");
+      const front = frontsData.fronts.find((f) => card && f.id === card.dataset.frontId);
+      if (!front) return;
+      const fill = () => {
+        body.dataset.done = "1";
+        if (body.dataset.fill === "queue") {
+          const queued = front.queued.map((t) => taskLink(t, '<span class="badge-neutral">na fila</span>')).join("");
+          const failed = front.failed.map((t) => taskLink(t, '<span class="badge-critical">falhou</span>')).join("");
+          body.innerHTML = `<div class="fr-group">
+            ${queued ? `<div class="fr-group-title">Na fila (${front.queued.length})</div><div class="fr-links">${queued}</div>` : ""}
+            ${failed ? `<div class="fr-group-title" style="margin-top:8px;">Falhou (${front.failed.length})</div><div class="fr-links">${failed}</div>` : ""}
+          </div>`;
+        } else {
+          body.innerHTML = `<div class="fr-group">
+            ${front.latest.length ? front.latest.map(latestHtml).join("") : '<div class="empty-note" style="padding:2px 0;">Nada saiu desta frente ainda.</div>'}
+            ${front.media_total ? `<a class="fr-link" href="${esc(front.media_href)}">Ver ${pluralPt(front.media_total, "arquivo", "arquivos")} desta frente na galeria →</a>` : ""}
+          </div>`;
+        }
+      };
+      if ((openKeys && openKeys.has(foldKey(card, fold))) || fold.open) fill();
+      fold.addEventListener("toggle", () => { if (fold.open) fill(); });
+    });
+  }
+
+  function foldKey(card, fold) {
+    return card.id + "#" + Array.from(card.querySelectorAll("details.front-fold")).indexOf(fold);
+  }
+
+  // Auto-refresh must not close what the reader opened or move the page: remember open folds and scroll.
+  function foldsSnapshot() {
+    const open = new Set();
+    document.querySelectorAll("#fronts details.front-fold[open]").forEach((d) => {
+      const card = d.closest(".fr-card");
+      if (card) open.add(foldKey(card, d));
+    });
+    return { open, y: window.scrollY };
+  }
+
+  function foldsRestore(snap) {
+    if (!snap) return;
+    document.querySelectorAll("#fronts details.front-fold").forEach((d) => {
+      const card = d.closest(".fr-card");
+      if (card && snap.open.has(foldKey(card, d))) d.open = true;
+    });
+    window.scrollTo(0, snap.y);
+  }
+
+  function errorBox(el, err) {
+    el.innerHTML = `<div class="alert-banner">Não deu para carregar as frentes: ${esc(err.message || err)}
+      <button type="button" class="btn" data-retry>Atualizar de novo</button></div>`;
+    el.querySelector("[data-retry]").addEventListener("click", () => load(false));
+  }
+
+  async function load(jumpToHash) {
+    let d;
+    const snap = jumpToHash ? null : foldsSnapshot();
+    try { d = await getJSON("/api/gui/fronts"); }
+    catch (err) { errorBox(byId("fronts"), err); return; }
+    frontsData = d;
+    renderWaiting(byId("waiting-box"), d.waiting);
+    renderTiles(d);
+    const fronts = d.fronts || [];
+    const o = d.objectives || {};
+    let note = "";
+    if (d.error) note = d.error;
+    else if (!o.present) note = o.path ? `Sem objetivos.yml em ${o.path}: toda tarefa da fila está em "Sem frente".` : (o.hint || "");
+    const host = byId("fronts");
+    host.innerHTML = d.error
+      ? `<div class="alert-banner">${esc(d.error)}</div>`
+      : (fronts.length ? fronts.map(frontHtml).join("") : '<div class="empty-note">Nenhuma frente e nenhuma tarefa na fila ainda.</div>');
+    byId("source").textContent = note || (o.path ? "Fonte: " + o.path : "");
+    byId("last-updated").textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR", {
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+    fillFolds(host, snap && snap.open);
+    foldsRestore(snap);
+    if (jumpToHash && location.hash) {  // link from the gallery: open on that front, once
+      const card = byId(decodeURIComponent(location.hash.slice(1)));
+      if (card) card.scrollIntoView({ block: "start" });
+    }
+  }
+
+  document.addEventListener("click", (ev) => {
+    if (ev.target.closest("#topbar-refresh")) load();
+  });
+
+  load(true);
+  setInterval(() => load(false), 15000);
+  </script>
+</body>
+</html>

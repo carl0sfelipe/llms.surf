@@ -75,6 +75,17 @@ def _derive(written: str, linked: list[dict]) -> str:
     return written
 
 
+def linked_names(plan: dict) -> set[str]:
+    """Every queue task name a plan links through `delegacoes`, found in the queue or not."""
+    names: set[str] = set()
+    for objective in plan.get("objectives") or []:
+        for task in objective.get("tasks") or []:
+            for link in task.get("links") or []:
+                if link.get("name"):
+                    names.add(str(link["name"]))
+    return names
+
+
 def build(repo: Path | None, logs_dir: Path) -> dict:
     if repo is None:
         return {"ok": True, "present": False, "plans": [],

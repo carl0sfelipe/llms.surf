@@ -65,6 +65,40 @@ GUI (2026-08-13) — endpoints READ-ONLY, exceto /api/ring-score:
   /api/gui/incidents   -> incidents/ + saida do incident.sh audit
   /api/gui/registry    -> model-registry.json + core/usage-limits.json
   /api/gui/corte       -> payload do corte-review.py (revisão do corte público)
+  /api/gui/cockpit     -> one read-only aggregate: quotas, balances, no-meter plans, activity, GPU,
+                          objectives and wastes, with freshness/error per source (bin/lib_cockpit.py)
+  /api/gui/fronts      -> one card per plan of objetivos.yml: running queue tasks (last live event),
+                          latest answers and media, how many items wait for the owner (bin/lib_fronts.py)
+  /api/gui/media       -> every media file of <queue>/respostas*/midia/ and ORACFIT_MEDIA_DIRS, with
+                          its task (number at the start of the name) and review state (bin/lib_media.py)
+  /api/gui/media/file  -> a media file, only from those folders (real path checked; a link that
+                          leaves them is refused), single `Range` supported (206), type by extension
+  /api/gui/media/review (POST) -> {path, decision: approve|reject, note} appends one line to
+                          <logs-dir>/media-reviews.jsonl; the state of a file is the last decision
+                          for its sha256, so a new or changed file is pending again
+
+SOUNDS (2026-12 — the "Gravar sons" screen, bin/lib_sounds.py) — sounds the AI voice says badly, recorded  # english-ok: screen name
+  by the owner on the phone. ORACFIT_SOUNDS_DIR; voices never leave the machine:
+  /api/gui/sounds       (GET)  {ok, configured, pending, sounds:[{id, say, hint, used_in, example_url,
+                               ready_url, recorded_at}]}
+  /api/gui/sounds/file  (GET/HEAD) ?id=&which=example|ready, by id only
+  /api/gui/sounds?id=   (POST) the raw audio body + X-CSRF-Token; the take is kept as it came and a
+                               cleaned copy is rebuilt
+
+VOTES (2026-12 — the "Votar" screen, bin/lib_votes.py) — the owner scores the videos, the voices and
+  the images, one round at a time, blind (no path, no origin before the vote; the origin comes after):
+  /api/gui/votes       (GET)  {ok, configured, pending, rounds:[{id, question, kind, voted,
+                               last_vote, options:[{id, label, media_url, kind}]}], skipped};
+                               reads ORACFIT_VOTES_DIR (rodadas.json), skipped counts invalid rounds
+  /api/gui/votes/file  (GET/HEAD) the media of one option, by round+option id only (never a browser
+                               path), only inside ORACFIT_VOTES_DIR/media or the gallery folders,
+                               same `Range` handling as the gallery (shared _send_media_file)
+  /api/gui/votes       (POST) {round, choice, scores:{option: 0..10}, comment<=1000} with
+                               X-CSRF-Token appends one line to votos.jsonl (file lock, mode 600,
+                               same file and format the quiz.christmas site writes) and regenerates
+                               votos-export.jsonl; ORACFIT_VOTES_HOOK, when set, runs afterwards in
+                               the background (parsed with shlex, no shell, 60s cap; a hook failure
+                               is logged and never drops the vote)
 
 ARENA (Milestone 4, docs/arena.md) — tournaments from bin/arena_orchestrator.py:
   /api/gui/arena            (GET)  list; local viewers only
@@ -87,9 +121,11 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from functools import partial
@@ -171,6 +207,15 @@ def active_delegations(logs_dir: Path, agy_queue: Path | None, active_runs: list
         out.append({k: it.get(k) for k in ("id", "title", "agent", "machine", "model", "state",
                                            "updated_at", "live_tail")})
     return out
+
+
+def waiting_payload(logs_dir: Path, agy_queue: Path | None) -> dict:
+    """What waits for the owner, for the home page. Never raises: when the check fails it says so
+    instead of counting zero (a wrong 'nothing waits' is worse than a visible failure)."""
+    try:
+        return lib_fronts.waiting(logs_dir, agy_queue)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
 
 
 def login_location(path: str, query: str = "") -> str:
@@ -276,12 +321,17 @@ acao_lib = _load_acao_lib()
 if str(BIN_DIR) not in sys.path:
     sys.path.insert(0, str(BIN_DIR))
 import lib_agy_actions  # noqa: E402
+import lib_cockpit  # noqa: E402
 import lib_delegations  # noqa: E402
+import lib_fronts  # noqa: E402
+import lib_media  # noqa: E402
 import lib_objectives  # noqa: E402
 import lib_pacing_sources  # noqa: E402
 import lib_secrets  # noqa: E402
 import lib_health  # noqa: E402
 import lib_mcp  # noqa: E402
+import lib_sounds  # noqa: E402
+import lib_votes  # noqa: E402
 
 MCP_PATH = "/mcp"
 MCP_BODY_MAX = 256 * 1024
@@ -319,6 +369,56 @@ def read_jsonl(path: Path) -> list[dict]:
         if isinstance(e, dict):
             out.append(e)
     return out
+
+
+def waste_report(usage_dir: Path, days: int) -> dict:
+    """Failures from usage.jsonl grouped by executor and cause, for the cockpit waste block.
+
+    Only delegate/queue failure rows inside the `days` window count. `repeat` is set when the same
+    (executor, cause) failed at least three times — the threshold at which a repeat earns a rule.
+    """
+    from datetime import datetime
+
+    path = Path(usage_dir) / "usage.jsonl"
+    rows = read_jsonl(path)
+    window_days = max(1, int(days))
+    cutoff = time.time() - window_days * 86400
+    groups: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        if row.get("result") != "failure":
+            continue
+        if row.get("source") not in ("delegate", "queue"):
+            continue
+        ts = row.get("ts")
+        if isinstance(ts, str) and ts:
+            try:
+                stamp = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                if stamp.timestamp() < cutoff:
+                    continue
+            except ValueError:
+                pass
+        extra = row.get("extra")
+        extra = extra if isinstance(extra, dict) else {}
+        executor = str(extra.get("engine") or "unknown")
+        cause = str(extra.get("cause") or "other")
+        seconds = extra.get("seconds")
+        if not isinstance(seconds, (int, float)):
+            seconds = 0
+        group = groups.setdefault((executor, cause), {
+            "executor": executor, "cause": cause,
+            "failures": 0, "minutes_lost": 0.0, "fix": "",
+        })
+        group["failures"] += 1
+        group["minutes_lost"] = round(group["minutes_lost"] + float(seconds) / 60.0, 1)
+        if not group["fix"]:
+            fix = extra.get("fix")
+            if isinstance(fix, str) and fix:
+                group["fix"] = fix
+    items = list(groups.values())
+    for group in items:
+        group["repeat"] = group["failures"] >= 3
+    items.sort(key=lambda g: (-g["failures"], g["executor"], g["cause"]))
+    return {"ok": True, "days": window_days, "waste": items}
 
 
 def checkpoint_sections(path: Path, hide_patterns: list[str]) -> dict[str, str]:
@@ -1185,6 +1285,21 @@ def incident_audit(root: Path) -> dict:
     return payload
 
 
+def auto_incidents(inc_dir: Path) -> list[dict]:
+    """What `incident.sh record` wrote: one entry per cause, latest first, with its last lines."""
+    out = []
+    for path in (inc_dir / "uso").glob("auto-*.md"):
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        meta = dict(ln.split(": ", 1) for ln in lines[:12] if ": " in ln)
+        out.append({"id": path.stem, "title": meta.get("titulo", path.stem),  # english-ok: front matter key
+                    "count": int(meta.get("count", "0")) if meta.get("count", "0").isdigit() else 0,
+                    "last": meta.get("last", ""), "recent": [ln[2:] for ln in lines if ln.startswith("- ")][-5:][::-1]})
+    return sorted(out, key=lambda i: i["last"], reverse=True)
+
+
 def summarize_central_tail(root: Path, n: int = 12) -> list[dict]:
     out = []
     for e in read_jsonl(root / "ledger" / "ledger.jsonl")[-n:]:
@@ -1521,7 +1636,13 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
 
     def _handle_rings(self) -> None:
         if self.ring_target is None:
-            self._json_response(404, {"ok": False, "error": "GUI subiu sem --ring-target (rode: oracfit hitl <target-dir>)"})
+            # No project linked to this panel is a normal state, not an error
+            # (the HITL page explains it and teaches how to link one).
+            self._json_response(200, {
+                "ok": True,
+                "configured": False,
+                "reason": "panel started without --ring-target: no project is linked to this GUI",
+            })
             return
         try:
             data = extract_target_rings(self.ring_target)
@@ -1533,6 +1654,15 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         data["ok"] = True
         self._json_response(200, data)
+
+    def _handle_gui_cockpit(self) -> None:
+        """One aggregated read for the owner's cockpit; a reader bug must not blank the panel."""
+        try:
+            payload = lib_cockpit.snapshot(self.logs_dir, self.agy_queue)
+        except Exception as exc:  # noqa: BLE001 — a reader bug must not take the whole page down
+            self._json_response(500, {"ok": False, "error": f"cockpit failed: {exc}"})
+            return
+        self._json_response(200, payload)
 
     def _handle_gui_home(self) -> None:
         root = self.oracfit_root
@@ -1569,6 +1699,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             "central_tail": summarize_central_tail(root),
             "disk": {"free_gb": free_gb, "level": disk_level},
             "audit": incident_audit(root),
+            "waiting": waiting_payload(self.logs_dir, self.agy_queue),
         })
 
     def _owner_actions_path(self) -> Path:
@@ -1728,8 +1859,23 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
                 items.append({"name": f.stem, "title": title, "path": str(f),
                               "mtime": f.stat().st_mtime})
         items.sort(key=lambda i: i["mtime"], reverse=True)
-        self._json_response(200, {"ok": True, "incidents": items[:40],
+        self._json_response(200, {"ok": True, "incidents": items[:40], "auto": auto_incidents(inc_dir),
                                   "total": len(items), "audit": incident_audit(self.oracfit_root)})
+
+    def _handle_gui_waste(self, qs: dict) -> None:
+        """GET /api/gui/waste?days=N — wasted dispatches from usage.jsonl, by executor and cause."""
+        days = 7
+        raw = (qs.get("days") or ["7"])[0]
+        try:
+            days = max(1, int(raw))
+        except (TypeError, ValueError):
+            days = 7
+        usage_dir = Path(os.environ.get("ORACFIT_USAGE_DIR", self.oracfit_root / ".dispatch" / "usage"))
+        try:
+            payload = waste_report(usage_dir, days)
+        except Exception as exc:  # noqa: BLE001
+            payload = {"ok": False, "error": str(exc)}
+        self._json_response(200, payload)
 
     def _handle_gui_freellmapi(self) -> None:
         """Read-only FreeLLMAPI gateway status. Provider keys live only in the gateway;
@@ -2144,6 +2290,17 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         # /api/gui/corte — payload do bin/corte-review.py --json (read-only:
         # o apply é do publish-cut no CLI, AD-14). Corte vem do env
         # ORACFIT_CORTE_DIR (default do próprio corte-review). Teto: regra 12.
+        raw_corte = os.environ.get("ORACFIT_CORTE_DIR") or str(Path.home() / "oracfit-public")
+        corte_dir = Path(raw_corte).resolve()
+        if not corte_dir.is_dir():
+            # No public cut folder on this machine is a normal state, not an
+            # error (the page explains it and teaches how to set one up).
+            self._json_response(200, {
+                "ok": True,
+                "configured": False,
+                "reason": f"public cut folder not found: {corte_dir}",
+            })
+            return
         cmd = ["python3", str(self.oracfit_root / "bin" / "corte-review.py"), "--json"]
         try:
             proc = subprocess.run(
@@ -2164,6 +2321,241 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self._json_response(500, {"ok": False, "error": "corte-review não devolveu JSON"})
             return
         self._json_response(200, payload)
+
+    # ── fronts + media gallery: list, file (Range), review ─────────────────
+
+    def _csrf_ok(self) -> bool:
+        """X-CSRF-Token must match this session's token and the request must be same-origin."""
+        supplied = self.headers.get("X-CSRF-Token", "")
+        return bool(supplied) and secrets.compare_digest(supplied, self._csrf_token()) and self._same_origin()
+
+    def _handle_gui_fronts(self) -> None:
+        try:
+            payload = lib_fronts.build(self.logs_dir, self.agy_queue)
+        except Exception as exc:  # noqa: BLE001 — the page shows the error instead of an empty list
+            self._json_response(500, {"ok": False, "error": str(exc)})
+            return
+        self._json_response(200, payload)
+
+    def _media_listing(self) -> dict:
+        """Every media file with its task, its fronts and its review state."""
+        return lib_media.build(self.logs_dir, self.agy_queue, plans=self._media_plans())
+
+    def _media_plans(self) -> list[dict]:
+        """The plans of objetivos.yml, to say which front each file belongs to."""
+        try:
+            return lib_objectives.build(self.agy_queue, self.logs_dir).get("plans") or []
+        except Exception:  # noqa: BLE001 — no readable plans: files show without a front
+            return []
+
+    def _handle_gui_media(self) -> None:
+        try:
+            payload = self._media_listing()
+        except Exception as exc:  # noqa: BLE001
+            self._json_response(500, {"ok": False, "error": str(exc)})
+            return
+        self._json_response(200, payload)
+
+    def _handle_gui_media_file(self, qs: dict[str, list[str]], head_only: bool = False) -> None:
+        """A media file from the allowed folders only. One `bytes=` range answers 206; a player that
+        gives up on a range midway is not an error."""
+        raw = (qs.get("path") or [""])[0]
+        if not raw:
+            self.send_error(400, "path is required")
+            return
+        verdict, target = lib_media.locate(raw, lib_media.media_roots(self.agy_queue))
+        if verdict == "outside":
+            self.send_error(403, "path is outside the media folders")
+            return
+        if verdict != "ok" or target is None:
+            self.send_error(404, "no such media file")
+            return
+        self._send_media_file(target, head_only)
+
+    def _send_media_file(self, target: Path, head_only: bool = False) -> None:
+        """The file sender the gallery and the votes screen share: the caller already checked that
+        the real path is inside an allowed folder. One `bytes=` range answers 206."""
+        try:
+            # the real path was checked above; O_NOFOLLOW keeps the last step of the open from
+            # becoming a link to somewhere else between the check and the open
+            fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        except OSError:
+            self.send_error(404, "no such media file")
+            return
+        with os.fdopen(fd, "rb") as source:
+            size = os.fstat(source.fileno()).st_size
+            rng = None if head_only else lib_media.parse_range(self.headers.get("Range"), size)
+            if rng == "unsatisfiable":
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            start, end = 0, size - 1
+            partial = rng is not None
+            if partial:
+                start, end = rng
+            self.send_response(206 if partial else 200)
+            self.send_header("Content-Type", lib_media.MEDIA_TYPES[target.suffix.lower()][1])
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if partial:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            if head_only:
+                return
+            try:
+                source.seek(start)
+                remaining = end - start + 1
+                while remaining > 0:
+                    chunk = source.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+
+    # ── sounds (recorded by the owner, lib_sounds.py) ────────────────────────
+    def _handle_gui_sounds_file(self, qs: dict[str, list[str]], head_only: bool = False) -> None:
+        target = lib_sounds.locate((qs.get("id") or [""])[0], (qs.get("which") or [""])[0])
+        if target is None or target.suffix.lower() not in lib_media.MEDIA_TYPES:
+            self.send_error(404, "no such sound")
+            return
+        self._send_media_file(target, head_only)
+
+    def _handle_sound_save(self, qs: dict[str, list[str]]) -> None:
+        if not self._csrf_ok():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            length = 0
+        if not 0 < length <= lib_sounds.MAX_BYTES:
+            self.close_connection = True  # the body was not read: this connection cannot be reused
+            self._json_response(413, {"ok": False, "error": "recording is empty or too big"})
+            return
+        data = self.rfile.read(length)
+        try:
+            out = lib_sounds.record((qs.get("id") or [""])[0], self.headers.get("Content-Type") or "", data)
+        except lib_sounds.SoundError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        except OSError as exc:
+            self._json_response(500, {"ok": False, "error": f"could not save ({type(exc).__name__})"})
+            return
+        self._json_response(200, {"ok": True, **out})
+
+    # ── votes ("Votar" screen, lib_votes.py) ─────────────────────────────────
+    def _handle_gui_votes(self) -> None:
+        try:
+            payload = lib_votes.payload(self.agy_queue)
+        except Exception as exc:  # noqa: BLE001 — the page shows the error instead of a blank screen
+            self._json_response(500, {"ok": False, "error": str(exc)})
+            return
+        self._json_response(200, payload)
+
+    def _handle_gui_votes_file(self, qs: dict[str, list[str]], head_only: bool = False) -> None:
+        """The media of one option, reached by round+option id only — never a path the browser sent.
+        The round file was checked when it loaded; the real path is checked again here, so a
+        rodadas.json changed between the two moments still cannot leave the allowed folders."""
+        round_id = (qs.get("round") or [""])[0]
+        option_id = (qs.get("option") or [""])[0]
+        verdict, target = lib_votes.locate_media(round_id, option_id, self.agy_queue)
+        if verdict == "outside":
+            self.send_error(403, "no media for this option inside the allowed folders")
+            return
+        if verdict != "ok" or target is None:
+            self.send_error(404, "no media file for this option")
+            return
+        self._send_media_file(target, head_only)
+
+    def _run_votes_hook(self) -> None:
+        """ORACFIT_VOTES_HOOK, when set, runs in the background after every recorded vote: parsed
+        with shlex, executed without a shell, capped at 60s. A failure never drops the vote — it
+        only shows in the server log."""
+        raw = os.environ.get(lib_votes.HOOK_ENV, "").strip()
+        if not raw:
+            return
+        try:
+            args = shlex.split(raw)
+        except ValueError as exc:
+            print(f"votes hook: could not parse {lib_votes.HOOK_ENV} ({exc})", flush=True)
+            return
+        if not args:
+            return
+
+        def run() -> None:
+            try:
+                proc = subprocess.run(args, timeout=60, capture_output=True, text=True)
+                if proc.returncode != 0:
+                    detail = " · ".join((proc.stderr.strip() or proc.stdout.strip())
+                                        .splitlines()[-3:])
+                    print(f"votes hook exited {proc.returncode}: {detail or 'no output'}", flush=True)
+            except subprocess.TimeoutExpired:
+                print("votes hook passed 60s and was stopped", flush=True)
+            except OSError as exc:
+                print(f"votes hook could not run ({exc})", flush=True)
+
+        threading.Thread(target=run, name="votes-hook", daemon=True).start()
+
+    def _handle_votes_save(self) -> None:
+        """Record one vote: append-only line in votos.jsonl, then the export is regenerated."""
+        if not self._csrf_ok():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        try:
+            record = lib_votes.record_vote(self.agy_queue, body.get("round"), body.get("choice"),
+                                           body.get("scores"), body.get("comment"))
+        except lib_votes.VoteError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        except OSError as exc:
+            self._json_response(500, {"ok": False,
+                                      "error": f"could not record the vote ({type(exc).__name__})"})
+            return
+        self._run_votes_hook()
+        # the round again, now with the origin of each option: the blind part is over for it
+        payload = lib_votes.payload(self.agy_queue)
+        round_data = next((r for r in payload["rounds"] if r["id"] == record["rodada"]), None)
+        self._json_response(200, {"ok": True, "ts": record["ts"], "round": round_data})
+
+    def _handle_media_review(self) -> None:
+        """approve | reject of one media file: one line in <logs>/media-reviews.jsonl, never a write
+        in the queue. The sha256 is taken from the file at this moment, so the decision is bound to
+        exactly the content the owner saw."""
+        if not self._csrf_ok():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        decision = body.get("decision")
+        note = body.get("note") if body.get("note") is not None else ""
+        if decision not in lib_media.DECISIONS or not isinstance(note, str):
+            self._json_response(400, {"ok": False,
+                                      "error": "decision must be approve or reject; note must be text"})
+            return
+        verdict, target = lib_media.locate(body.get("path"), lib_media.media_roots(self.agy_queue))
+        if verdict != "ok" or target is None:
+            self._json_response(400, {"ok": False,
+                                      "error": "path must be a media file inside the media folders"})
+            return
+        try:
+            digest = lib_media.sha256_of(target)
+            record = lib_media.append_review(self.logs_dir, target, digest, decision, note)
+            listing = self._media_listing()
+        except OSError as exc:
+            self._json_response(500, {"ok": False,
+                                      "error": f"could not record the decision ({type(exc).__name__})"})
+            return
+        item = next((m for m in listing["items"] if m["path"] == str(target)), None)
+        self._json_response(200, {"ok": True, "record": record, "item": item, "counts": listing["counts"]})
 
     def _handle_ring_score(self, body: dict) -> None:
         if self.ring_target is None:
@@ -2328,6 +2720,12 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/gui/subscriptions":
             self._json_response(200, lib_pacing_sources.build(self.agy_queue))
             return
+        if parsed.path == "/api/gui/cockpit":
+            self._handle_gui_cockpit()
+            return
+        if parsed.path == "/api/gui/waste":
+            self._handle_gui_waste(parse_qs(parsed.query))
+            return
         if parsed.path == "/api/gui/keys":
             self._json_response(200, lib_secrets.status())
             return
@@ -2336,6 +2734,27 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/objectives":
             self._json_response(200, lib_objectives.build(self.agy_queue, self.logs_dir))
+            return
+        if parsed.path == "/api/gui/fronts":
+            self._handle_gui_fronts()
+            return
+        if parsed.path == "/api/gui/media":
+            self._handle_gui_media()
+            return
+        if parsed.path == "/api/gui/media/file":
+            self._handle_gui_media_file(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/gui/sounds":
+            self._json_response(200, lib_sounds.payload())
+            return
+        if parsed.path == "/api/gui/sounds/file":
+            self._handle_gui_sounds_file(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/gui/votes":
+            self._handle_gui_votes()
+            return
+        if parsed.path == "/api/gui/votes/file":
+            self._handle_gui_votes_file(parse_qs(parsed.query))
             return
         if parsed.path == "/api/gui/live":
             self._handle_live(parse_qs(parsed.query))
@@ -2396,6 +2815,16 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/gui/media/file":  # headers only: same token check, same path check
+            self._handle_gui_media_file(parse_qs(parsed.query), head_only=True)
+            return
+        if parsed.path == "/api/gui/sounds/file":
+            self._handle_gui_sounds_file(parse_qs(parsed.query), head_only=True)
+            return
+        if parsed.path == "/api/gui/votes/file":
+            self._handle_gui_votes_file(parse_qs(parsed.query), head_only=True)
+            return
         super().do_HEAD()
 
     def do_POST(self) -> None:  # noqa: N802
@@ -2429,6 +2858,15 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/keys":
             self._handle_keys()
+            return
+        if parsed.path == "/api/gui/media/review":
+            self._handle_media_review()
+            return
+        if parsed.path == "/api/gui/sounds":
+            self._handle_sound_save(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/gui/votes":
+            self._handle_votes_save()
             return
         if parsed.path not in ("/api/message", "/api/ring-score", "/api/dispatch",
                                "/api/gui/decide", "/api/gui/acao",

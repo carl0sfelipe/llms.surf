@@ -287,11 +287,19 @@ class OracfitTodoHandler(base.OracfitPanelHandler):
         project = (qs.get("project") or [""])[0]
         target = self._resolve_target(project or None)
         if target is None:
+            if not project:
+                # No project linked to this panel is a normal state, not an error
+                # (the page explains it and teaches how to link one).
+                self._json_response(200, {
+                    "ok": True,
+                    "configured": False,
+                    "reason": "panel started without --ring-target: no project is linked to this GUI",
+                })
+                return
+            # A named project outside the fleet is a real client error -> 4xx stays.
             self._json_response(404, {
                 "ok": False,
-                "error": "GUI subiu sem --ring-target e sem frota wt-* (rode: oracfit gui --target <dir>)"
-                         if not project else
-                         "projeto fora da frota (só wt-* irmãos do --ring-target, sem path)",
+                "error": "project outside the fleet (only wt-* siblings of --ring-target, no path)",
             })
             return
         try:
@@ -402,6 +410,7 @@ def main() -> int:
         OracfitTodoHandler.owner_actions = base.acao_lib.resolve_path()
 
     httpd = ThreadingHTTPServer((args.bind, args.port), OracfitTodoHandler)
+    base.lib_cockpit.start_sampler(logs, OracfitTodoHandler.agy_queue)
     real_port = httpd.server_address[1]  # --port 0 = porta efêmera real aqui
     print(f"Oracfit panel http://{args.bind}:{real_port}/", flush=True)
     print(f"logs -> {logs} via /logs/")

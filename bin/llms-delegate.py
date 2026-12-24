@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -35,7 +36,7 @@ import lib_secrets  # noqa: E402
 ENGINES = {
     "ds": {"label": "DeepSeek API", "env": "DEEPSEEK_API_KEY", "model": "deepseek/deepseek-flash"},
     "go": {"label": "OpenCode Go", "env": "OPENCODE_GO_API_KEY", "model": "opencode-go-key/deepseek-v4.1-flash"},
-    "glm": {"label": "GLM Coding Plan", "env": "ZAI_API_KEY", "model": "zai-coding/glm-5.4"},
+    "glm": {"label": "GLM Coding Plan", "env": "ZAI_API_KEY", "model": "zai-coding/glm-5.3-flash"},
     # DSH and Copilot sign in through their own programs: no key from the panel, text output.
     "dsh": {"label": "DeepSeek Harness", "env": "", "model": "deepseek-flash",
             "cmd": ["{home}/.local/bin/dsh-run"], "model_env": "DSH_MODEL"},
@@ -44,6 +45,51 @@ ENGINES = {
 }
 MAX_STEPS = 60
 STEP_EVERY_S = 20
+
+
+def _slug(text: str) -> str:
+    """Short task slug for the usage record's file name (spaces would split the log glob)."""
+    s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return s[:40] or "task"
+
+
+def _last_useful_line(tail: list[str]) -> str:
+    """Last non-empty output line, for the usage record's error field."""
+    for line in reversed(tail):
+        if line.strip():
+            return line.strip()
+    return ""
+
+
+def _emit_usage(a, eng, model, ok: bool, rc: int, seconds: float, totals: dict,
+                tail: list[str]) -> None:
+    """Record the run in .dispatch/usage via emit-usage-feedback.sh.
+
+    The key never goes into the extra payload, and a failure here must never
+    crash the delegate (the dispatch result stands on its own).
+    """
+    try:
+        root = Path(__file__).resolve().parent.parent
+        extra = {
+            "engine": a.engine,
+            "model": model,
+            "seconds": round(seconds, 1),
+            "tokens": int(totals.get("tokens", 0)),
+            "cost": float(totals.get("cost", 0.0)),
+            "error": _last_useful_line(tail),
+        }
+        args = [str(root / "bin" / "emit-usage-feedback.sh"),
+                "--source", "delegate",
+                "--task", _slug(a.title),
+                "--result", "success" if ok else "failure",
+                "--workdir", str(a.workdir)]
+        if a.oracle:
+            args += ["--oracle", a.oracle]
+        args += ["--exit-code", str(rc),
+                 "--extra-json", json.dumps(extra, ensure_ascii=False)]
+        subprocess.run(args, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
 
 
 def _walk_numbers(doc, out: dict) -> None:
@@ -111,6 +157,7 @@ def main() -> int:
         env[eng["env"]] = key
     elif eng["env"] and not os.environ.get("ENGINE_CMD"):
         dl.set_state(a.logs_dir, did, "failed", f"no {eng['env']} in the panel's keys page")
+        _emit_usage(a, eng, model, False, 3, 0.0, {}, [f"no {eng['env']} in the panel's keys page"])
         print(did)
         return 3
 
@@ -134,6 +181,7 @@ def main() -> int:
                                 stderr=subprocess.STDOUT, text=True, bufsize=1)
     except FileNotFoundError:
         dl.set_state(a.logs_dir, did, "failed", f"{cmd[0]} is not installed")
+        _emit_usage(a, eng, model, False, 3, 0.0, {}, [f"{cmd[0]} is not installed"])
         print(did)
         return 3
     tail: list[str] = []
@@ -162,7 +210,8 @@ def main() -> int:
             dl.add_step(a.logs_dir, did, f"stopped after {a.timeout} s")
             break
     rc = proc.wait()
-    minutes = (time.monotonic() - started) / 60
+    seconds = time.monotonic() - started
+    minutes = seconds / 60
     usage = []
     if "tokens" in totals:
         usage.append(f"{totals['tokens']:,} tokens")
@@ -183,6 +232,7 @@ def main() -> int:
     if not ok and tail:
         dl.add_step(a.logs_dir, did, "last output: " + " | ".join(t[:120] for t in tail[-3:]))
     dl.set_state(a.logs_dir, did, "done" if ok else "failed", summary)
+    _emit_usage(a, eng, model, ok, rc, seconds, totals, tail)
     print(did)
     return 0 if ok else 1
 
