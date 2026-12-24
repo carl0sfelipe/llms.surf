@@ -58,6 +58,8 @@ MAX_CUTS = 2
 # A rate limit on a plan that still has quota means too many calls at once: wait, longer each time.
 RATE_LIMIT_EXIT = 2
 RATE_WAITS = [int(s) for s in os.environ.get("DISPATCH_FLEET_RATE_WAITS", "45,90,180,300").split(",")]
+# The last wait repeats up to this many refusals; then only the item gives up, never the plan.
+RATE_REFUSALS = 12
 QUOTA_LEFT_BELOW = 97
 IGNORED = [".dispatch/", "__pycache__/"]
 # opencode keeps its sessions in one local database: runs opened in the same second lock each other
@@ -362,10 +364,14 @@ def work_on(item: dict, lanes: dict, closed: dict, env: dict) -> dict:
             result["passed"] = True
             break
         use = lane_use(lane_name, lanes[lane_name]) if code == RATE_LIMIT_EXIT else None
-        if use is not None and use < QUOTA_LEFT_BELOW and waits < len(RATE_WAITS):
+        if use is not None and use < QUOTA_LEFT_BELOW:
+            if waits == RATE_REFUSALS:
+                result["why"] = f"{lane_name} refused {waits + 1} calls with its plan at {use:g}%: too many at once"
+                break
+            pause = RATE_WAITS[min(waits, len(RATE_WAITS) - 1)]
             print(f"{item['name']}: too many calls at once on {lane_name} (plan at {use:g}%), "
-                  f"waiting {RATE_WAITS[waits]} s", flush=True)
-            time.sleep(RATE_WAITS[waits])
+                  f"waiting {pause} s", flush=True)
+            time.sleep(pause)
             waits += 1
             words = words or "the provider refused the call before the work was finished"
         elif code in QUOTA_EXITS:
