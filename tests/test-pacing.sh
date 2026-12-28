@@ -77,7 +77,7 @@ check "cockpit leaks no raw gh field, login or nvidia-smi" '! echo "$COCKPIT" | 
 check "owner file provides the real subscriptions" 'mkdir -p "$TMP/home/.config/llms-surf" && printf "{\"schema_version\":\"1.0\",\"updated_at\":\"%s\",\"subscriptions\":[{\"id\":\"mine\",\"label\":\"Mine\",\"policy\":\"BURN_FAST\",\"windows\":[{\"window_id\":\"d\",\"limit\":10,\"used\":1,\"reset_at\":\"2099-01-01T00:00:00Z\",\"burn_rate_1h\":1}]}]}" "$(date -u +%FT%TZ)" > "$TMP/home/.config/llms-surf/subscriptions.json" && curl -s "${AUTH[@]}" "$B/api/gui/subscriptions" | grep -q "\"id\": \"mine\""'
 check "quota shows used/remaining percentages and alerts" 'curl -s "${AUTH[@]}" "$B/api/gui/subscriptions" | python3 -c "import json,sys; d=json.load(sys.stdin); w=[s for s in d[\"subscriptions\"] if s[\"id\"]==\"mine\"][0][\"windows\"][0]; print(w[\"used_pct\"], w[\"remaining_pct\"], w[\"alert\"])" | grep -qx "0.1 0.9 None"'
 check "broken owner file keeps the last good state" 'printf "{ nope" > "$TMP/home/.config/llms-surf/subscriptions.json" && touch -d "+5 seconds" "$TMP/home/.config/llms-surf/subscriptions.json" && R=$(curl -s "${AUTH[@]}" "$B/api/gui/subscriptions") && echo "$R" | grep -q "\"id\": \"mine\"" && echo "$R" | grep -q "\"stale\": true"'
-check "cockpit page, gauges and menu"       'curl -s "${AUTH[@]}" "$B/subscriptions.html" | grep -q "cockpit.js" && curl -s "${AUTH[@]}" "$B/cockpit.js" | grep -q "gaugeSvg" && curl -s "${AUTH[@]}" "$B/gui.js" | grep -q "subscriptions.html"'
+check "cockpit page, gauges and menu"       'S=$(curl -s "${AUTH[@]}" "$B/subscriptions.html"); C=$(curl -s "${AUTH[@]}" "$B/cockpit.js"); G=$(curl -s "${AUTH[@]}" "$B/gui.js"); grep -q "cockpit.js" <<<"$S" && grep -q "gaugeSvg" <<<"$C" && grep -q "subscriptions.html" <<<"$G"'
 check "gauge renders in node"               'node -e "const C=require(\"$ROOT/panel/cockpit.js\"); const s=C.gaugeSvg({label:\"x\",pi:0.9,zone:\"green\"}); if(!/<svg/.test(s)||!/0.90/.test(s)) process.exit(1)"'
 
 echo "── provider keys ──"
@@ -116,7 +116,8 @@ check "custom plan refuses a bad variable name" 'keys -H "X-CSRF-Token: $CSRF" -
 check "custom plan refuses a taken variable" 'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"add_plan\",\"plan\":{\"label\":\"Dup\",\"env\":\"KIMI_API_KEY\"}}" | grep -q " 400$"'
 check "built-in plan cannot be removed"     'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"remove_plan\",\"provider\":\"fakecli\"}" | grep -q " 400$"'
 check "removing a custom plan drops its key" 'keys -H "X-CSRF-Token: $CSRF" -d "{\"action\":\"remove_plan\",\"provider\":\"custom-kimi-pro\"}" | grep -q "\"removed\": true" && ! grep -q KIMI_API_KEY "$TMP/home/.config/llms-surf/secrets.env"'
-check "keys page and menu"                  'curl -s "${AUTH[@]}" "$B/keys.html" | grep -q "autocomplete=\"new-password\"" && curl -s "${AUTH[@]}" "$B/gui.js" | grep -q "keys.html"'
+# read whole, then search: with pipefail, grep leaving early makes curl fail now and then
+check "keys page and menu"                  'K=$(curl -s "${AUTH[@]}" "$B/keys.html"); G=$(curl -s "${AUTH[@]}" "$B/gui.js"); grep -q "autocomplete=\"new-password\"" <<<"$K" && grep -q "keys.html" <<<"$G"'
 
 echo
 echo "=== result: $pass PASS, $fail FAIL ==="

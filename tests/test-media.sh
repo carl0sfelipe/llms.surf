@@ -143,7 +143,7 @@ expect "a file reaches a front through its task" "$LIST" \
 expect "every folder is declared, the absent one too" "$LIST" \
   "[[r['kind'], r.get('machine'), r['present']] for r in d['roots']]" \
   '[["queue", "beelink", true], ["extra", null, true], ["extra", null, true], ["extra", null, false]]'
-expect "a new file is pending" "$LIST" "d['counts']" '{"pending": 6, "approved": 0, "rejected": 0}'
+expect "a new file is pending" "$LIST" "d['counts']" '{"pending": 6, "approved": 0, "rejected": 0, "archived": 0}'
 
 echo "── file route ──"
 check "whole file with the right type" \
@@ -197,7 +197,7 @@ check "an unknown decision is refused"              'review -H "X-CSRF-Token: $C
 check "a note that is not text is refused"          'review -H "X-CSRF-Token: $CSRF" -d "{\"path\":\"$HERO\",\"decision\":\"approve\",\"note\":5}" | grep -q " 400$"'
 R=$(review -H "X-CSRF-Token: $CSRF" -d "$BODY")
 expect "approve answers with the new state" "${R% *}" \
-  "[d['item']['state'], d['counts']]" '["approved", {"pending": 5, "approved": 1, "rejected": 0}]'
+  "[d['item']['state'], d['counts']]" '["approved", {"pending": 5, "approved": 1, "rejected": 0, "archived": 0}]'
 expect "the ledger keeps one line: time, file, sha256, decision, note" "$(tail -n 1 "$LOGS/media-reviews.jsonl")" \
   "[sorted(d), d['path'], d['sha256'], d['decision'], d['note']]" \
   "[[\"decision\", \"note\", \"path\", \"sha256\", \"ts\", \"v\"], \"$HERO\", \"$(sha256sum "$HERO" | cut -d' ' -f1)\", \"approve\", \"bom gancho\"]"
@@ -224,7 +224,7 @@ review -H "X-CSRF-Token: $CSRF" -d "{\"path\":\"$HERO\",\"decision\":\"reject\"}
 check "the last decision wins: rejected"            "[ \"\$(state_of 001-hero.mp4)\" = \"['rejected']\" ]"
 review -H "X-CSRF-Token: $CSRF" -d "{\"path\":\"$HERO\",\"decision\":\"approve\"}" >/dev/null
 check "the last decision wins: approved again"      "[ \"\$(state_of 001-hero.mp4)\" = \"['approved']\" ]"
-expect "counts follow" "$(media_list)" "d['counts']" '{"pending": 5, "approved": 1, "rejected": 0}'
+expect "counts follow" "$(media_list)" "d['counts']" '{"pending": 5, "approved": 1, "rejected": 0, "archived": 0}'
 check "every decision is in the ledger"             '[ "$(grep -c "\"decision\"" "$LOGS/media-reviews.jsonl")" = 3 ]'
 check "a review never writes the queue"             '[ "$Q_BEFORE" = "$(cd "$Q" && find . -type f -exec sha1sum {} + | sort)" ]'
 

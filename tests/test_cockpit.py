@@ -696,6 +696,9 @@ class ExecutorRows(unittest.TestCase):
     def test_advice_follows_the_zone(self):
         snap = self.snap()
         snap["quotas"][0]["zone"] = "blue"
+        # the short window still runs dry before its reset: that wins over a zone counted with extra resets
+        self.assertEqual(self.rows(snap)["glm:glm"]["advice"], "brake_now")
+        snap["quotas"][0]["windows"][0]["v_now"] = 5.0
         self.assertEqual(self.rows(snap)["glm:glm"]["advice"], "accelerate")
         snap["quotas"][0]["exhausted"] = True
         self.assertEqual(self.rows(snap)["glm:glm"]["advice"], "wait_reset")

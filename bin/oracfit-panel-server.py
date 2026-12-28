@@ -65,6 +65,18 @@ GUI (2026-08-13) — endpoints READ-ONLY, exceto /api/ring-score:
   /api/gui/incidents   -> incidents/ + saida do incident.sh audit
   /api/gui/registry    -> model-registry.json + core/usage-limits.json
   /api/gui/corte       -> payload do corte-review.py (revisão do corte público)
+  /api/gui/delegations -> the one list of dispatches every page reads (bin/lib_dispatches.py): queue,
+                          connector, runs, ledgers and agent sessions, each once, with its board card
+  /api/gui/delegations/<id> -> one of them with its timeline: thoughts, calls, plan, files, answer;
+                          ?rev= answers {unchanged:true} while nothing changed
+  /api/gui/pace        -> "too fast here": hold, save, wait or spend, per plan (bin/lib_pace_alerts.py)
+  /api/gui/open        -> everything that waits for the owner, from every source, and what was let go
+  /api/gui/archive (POST) -> {op: archive|restore, keys} + X-CSRF-Token: "let it go", valid on every page
+                          (bin/lib_archive.py); nothing is deleted
+  /api/gui/boards, /api/gui/board?id= (GET) -> the Kanban boards kept on this machine (bin/lib_board.py)
+  /api/gui/board (POST) -> {board, op: create|update|delete|link|unlink, id, set, dispatch} + X-CSRF-Token
+  /api/gui/board/dispatch (POST) -> hand a card to a queue executor (needs ORACFIT_AGY_ACTIONS=1)
+  /api/agent/session (POST) -> a session reported by bin/session-report.py on another machine; Bearer only
   /api/gui/cockpit     -> one read-only aggregate: quotas, balances, no-meter plans, activity, GPU,
                           objectives and wastes, with freshness/error per source (bin/lib_cockpit.py)
   /api/gui/fronts      -> one card per plan of objetivos.yml: running queue tasks (last live event),
@@ -190,11 +202,11 @@ def safe_next(raw) -> str:
     return raw
 
 
-def active_delegations(logs_dir: Path, agy_queue: Path | None, active_runs: list[dict]) -> list[dict]:
+def active_delegations(root: Path, logs_dir: Path, agy_queue: Path | None, active_runs: list[dict]) -> list[dict]:
     """Running and queued delegations for the home page (agents on every machine), minus the ones
     whose dispatch run is already listed among the live runs. Never raises: home must load."""
     try:
-        items = lib_delegations.build(logs_dir, agy_queue)["items"]
+        items = lib_dispatches.build(root, logs_dir, agy_queue)["items"]
     except Exception:  # noqa: BLE001
         return []
     live = {str(r.get("run_id", "")) for r in active_runs}
@@ -205,7 +217,7 @@ def active_delegations(logs_dir: Path, agy_queue: Path | None, active_runs: list
         if it.get("run_id") and it["run_id"] in live:
             continue
         out.append({k: it.get(k) for k in ("id", "title", "agent", "machine", "model", "state",
-                                           "updated_at", "live_tail")})
+                                           "updated_at", "live_tail", "card")})
     return out
 
 
@@ -321,13 +333,18 @@ acao_lib = _load_acao_lib()
 if str(BIN_DIR) not in sys.path:
     sys.path.insert(0, str(BIN_DIR))
 import lib_agy_actions  # noqa: E402
+import lib_archive  # noqa: E402
+import lib_board  # noqa: E402
 import lib_cockpit  # noqa: E402
 import lib_delegations  # noqa: E402
+import lib_dispatches  # noqa: E402
 import lib_fronts  # noqa: E402
 import lib_media  # noqa: E402
 import lib_objectives  # noqa: E402
+import lib_pace_alerts  # noqa: E402
 import lib_pacing_sources  # noqa: E402
 import lib_secrets  # noqa: E402
+import lib_sessions  # noqa: E402
 import lib_health  # noqa: E402
 import lib_mcp  # noqa: E402
 import lib_sounds  # noqa: E402
@@ -775,11 +792,12 @@ def normalize_dispatch(source: str, e: dict) -> dict | None:
                 ("oracle", e.get("oracle_status")),
                 ("runner", e.get("runner_exit")),
             ]),
+            "id": lib_dispatches.ledger_id("ledger", e),
             "log_file": e.get("log_file"),
         }
     if source == "escalate":
         return {
-            "source": source, "task": e.get("task_name"),
+            "source": source, "task": e.get("task_name"), "id": lib_dispatches.ledger_id(source, e),
             "model": e.get("model") or e.get("tier") or "",
             "ts": e.get("ts"), "duration_s": e.get("duration_s"),
             "ok": e.get("result") in ("success", "already-passing"),
@@ -796,7 +814,7 @@ def normalize_dispatch(source: str, e: dict) -> dict | None:
         else:
             detail = ""
         return {
-            "source": source, "task": e.get("run_id"),
+            "source": source, "task": e.get("run_id"), "id": lib_dispatches.ledger_id(source, e),
             "model": f"{len(items)} itens" if items else "",
             "ts": e.get("ts"), "duration_s": e.get("total_s"),
             "ok": bool(total is not None and okn == total),
@@ -968,6 +986,7 @@ def failure_runs(root: Path, logs_dir: Path) -> list[dict]:
     """Falhas sem pass mais recente na mesma task e sem linha em decisions.jsonl."""
     runs = dispatch_sources(root, logs_dir)["runs"]
     decided = _decided_keys(logs_dir)
+    gone = lib_archive.Archive(logs_dir)
     out: list[dict] = []
     for row in runs:
         if row.get("ok"):
@@ -984,10 +1003,11 @@ def failure_runs(root: Path, logs_dir: Path) -> list[dict]:
         if later_pass:
             continue
         key = _run_key(row)
-        if key in decided:
+        if key in decided or gone.has(f"dispatch:{row['id']}"):
             continue
         out.append({
             "run_key": key,
+            "id": row["id"],
             "task": task,
             "when": ts,
             "why_failed": _why_failed(row),
@@ -1049,7 +1069,8 @@ def build_gui_steps(
     failures = failure_runs(root, logs_dir)
     specs = pending_specs(workdir, runs, logs_dir)
     acoes_path = owner_actions if owner_actions is not None else acao_lib.resolve_path()
-    abertas = acao_lib.open_list(acoes_path)
+    gone = lib_archive.Archive(logs_dir)
+    abertas = [a for a in acao_lib.open_list(acoes_path) if not gone.has(f"action:{a['id']}")]  # english-ok: name already in use here
 
     modelos = {
         "id": "modelos",
@@ -1693,7 +1714,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         self._json_response(200, {
             "ok": True,
             "active_runs": active_runs,
-            "active_delegations": active_delegations(self.logs_dir, self.agy_queue, active_runs),
+            "active_delegations": active_delegations(root, self.logs_dir, self.agy_queue, active_runs),
             "open_rings": open_rings,
             "to_score": to_score,
             "ring_target": str(self.ring_target) if self.ring_target else None,
@@ -1709,7 +1730,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         return acao_lib.resolve_path()
 
     def _steps_payload(self) -> dict:
-        return build_gui_steps(
+        steps = build_gui_steps(
             self.oracfit_root,
             self.logs_dir,
             self.ring_target,
@@ -1717,6 +1738,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self._gui_workdir(),
             self._owner_actions_path(),
         )
+        # so this page never says "all done" while another one lists what waits
+        steps["waiting"] = waiting_payload(self.logs_dir, self.agy_queue).get("total", 0)
+        return steps
 
     def _handle_gui_steps(self) -> None:
         self._json_response(200, self._steps_payload())
@@ -1730,8 +1754,8 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if choice not in DECIDE_CHOICES:
             self._json_response(400, {"ok": False, "error": "escolha inválida"})
             return
-        keys = {f["run_key"] for f in failure_runs(self.oracfit_root, self.logs_dir)}
-        if run_key not in keys:
+        failures = {f["run_key"]: f for f in failure_runs(self.oracfit_root, self.logs_dir)}
+        if run_key not in failures:
             self._json_response(400, {"ok": False,
                                       "error": "essa falha não existe ou já foi decidida"})
             return
@@ -1741,6 +1765,10 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         with dest.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": ts, "run_key": run_key, "choice": choice},
                                ensure_ascii=False) + "\n")
+        if choice == "descartar":  # english-ok: the choice id; letting it go here lets it go on every page
+            lib_archive.write(self.logs_dir, "archive", [f"dispatch:{failures[run_key]['id']}"],
+                              {f"dispatch:{failures[run_key]['id']}": failures[run_key]["task"]})
+            lib_dispatches.forget()
         next_id = self._steps_payload()["current"]
         self._json_response(200, {"ok": True, "next": next_id})
 
@@ -2155,7 +2183,10 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self._json_response(400, {"ok": False, "error": "discard needs confirm: true"})
             return
         try:
-            out = lib_agy_actions.run(self.agy_queue, did, action, str(body.get("text", "")))
+            if action == "start":
+                out = lib_agy_actions.start(self.agy_queue, did)
+            else:
+                out = lib_agy_actions.run(self.agy_queue, did, action, str(body.get("text", "")))
         except lib_agy_actions.ActionError as exc:
             lib_agy_actions.record(self.logs_dir, {"action": action, "id": did, "ok": False,
                                                    "error": str(exc)})
@@ -2165,6 +2196,192 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self._json_response(504, {"ok": False, "error": "git took too long; try again"})
             return
         lib_agy_actions.record(self.logs_dir, {**out, "text_chars": len(str(body.get("text", "")))})
+        lib_dispatches.forget()
+        self._json_response(200, out)
+
+    # ── the one list of dispatches, the boards, sessions of other machines ───
+    def _dispatches(self) -> dict:
+        return lib_dispatches.build(self.oracfit_root, self.logs_dir, self.agy_queue)
+
+    def _handle_board_read(self, qs: dict[str, list[str]]) -> None:
+        board = (qs.get("id") or [""])[0]
+        try:
+            payload = lib_board.payload(self.logs_dir, board, self._dispatches()["items"], self._pace_alerts())
+        except lib_board.BoardError as exc:
+            self._json_response(404, {"ok": False, "error": str(exc)})
+            return
+        payload["dispatch_from_board"] = {
+            "enabled": self.actions_enabled and self.agy_queue is not None,
+            "machines": [m for m, _t, _a in lib_delegations.agy_queues(self.agy_queue)] if self.agy_queue else [],
+            "executors": [{"id": e, "model": lib_delegations.QUEUE_EXECUTOR_MODELS.get(e, "")} for e in lib_agy_actions.EXECUTORS]}
+        rev = lib_dispatches.revision(payload)
+        if (qs.get("rev") or [""])[0] == rev:
+            self._json_response(200, {"ok": True, "rev": rev, "unchanged": True})
+            return
+        self._json_response(200, {**payload, "rev": rev})
+
+    _pace: dict = {"at": 0.0, "alerts": [], "reading": None}
+    _pace_lock = threading.Lock()
+
+    def _pace_alerts(self) -> list[dict]:
+        """What each plan's pace asks for now (lib_pace_alerts). Reading every meter can take seconds
+        (some ask a service, one walks a git history), so it happens in the background, at most twice a
+        minute, and a page gets the last answer; only the very first one waits, and not for long."""
+        state, lock = OracfitPanelHandler._pace, OracfitPanelHandler._pace_lock
+
+        def read() -> None:
+            alerts = state["alerts"]
+            try:
+                alerts = lib_pace_alerts.build(lib_pacing_sources.build(self.agy_queue)["subscriptions"])
+            except Exception as exc:  # noqa: BLE001 — a meter that fails must not take a page down
+                print(f"pace alerts failed: {exc}", flush=True)
+            with lock:
+                state.update({"at": time.monotonic(), "alerts": alerts, "reading": None})
+
+        with lock:
+            first = not state["at"]
+            if state["reading"] is None and (first or time.monotonic() - state["at"] > 30):
+                state["reading"] = threading.Thread(target=read, name="pace-alerts", daemon=True)
+                state["reading"].start()
+            reading = state["reading"]
+        if first and reading is not None:
+            reading.join(1.5)
+        return state["alerts"]
+
+    def _open_things(self) -> dict:
+        """Everything that waits for the owner, from every source (lib_archive.open_things)."""
+        items = self._dispatches()["items"]
+        bodies = lib_delegations.build(self.logs_dir, self.agy_queue, include_body=True)["items"]
+        boards = [{"id": name, "cards": lib_board.deciding(self.logs_dir, name)} for name in lib_board.names(self.logs_dir)]
+        gone = lib_archive.Archive(self.logs_dir)
+        return lib_archive.open_things(
+            items, lib_fronts.reply_rows(self.logs_dir, bodies, self.agy_queue),
+            lib_media.build(self.logs_dir, self.agy_queue, items=bodies)["items"], lib_votes.payload(self.agy_queue, gone).get("rounds") or [],
+            self._media_plans(), acao_lib.open_list(self._owner_actions_path()), boards, gone)
+
+    def _handle_open_things(self) -> None:
+        try:
+            found = self._open_things()
+        except Exception as exc:  # noqa: BLE001 — a wrong "nothing waits" is worse than a visible failure
+            self._json_response(500, {"ok": False, "error": str(exc)})
+            return
+        entries = lib_archive.Archive(self.logs_dir).entries
+        archived = sorted(({"key": k, **e} for k, e in entries.items()), key=lambda e: e["ts"], reverse=True)
+        self._json_response(200, {"ok": True, **found, "archived": archived[:500], "archived_total": len(archived),
+                                  "actions_enabled": self.actions_enabled})
+
+    def _handle_archive(self) -> None:
+        """Let things go, or bring them back. A task still in the queue would run anyway, so it also
+        leaves the queue (its file moves to the discarded folder) when actions are on."""
+        body = self._csrf_body()
+        if body is None:
+            return
+        op, keys = str(body.get("op", "")), body.get("keys")
+        notes: list[str] = []
+        still_queued: list[str] = []  # left every list, but the queue may still run it
+        try:
+            if op == "archive" and isinstance(keys, list):
+                things = {k: t for t in self._open_things()["things"] for k in t["keys"]}
+                queued = {f"dispatch:{it['id']}": it for it in self._dispatches()["items"] if it["state"] == "queued" and it["source"] == "agy-ponte"}
+                titles = {it_key: str((things.get(it_key) or {}).get("title") or "") for it_key in keys if isinstance(it_key, str)}
+                for key in keys:
+                    if isinstance(key, str) and not titles.get(key):
+                        found = lib_dispatches.find(self.oracfit_root, self.logs_dir, self.agy_queue, key.removeprefix("dispatch:"))
+                        titles[key] = found["title"] if found else key.split(":", 1)[-1]
+                discarded = []
+                for key in [k for k in keys if k in queued]:
+                    if not self.actions_enabled:
+                        still_queued.append(queued[key]["title"])
+                        continue
+                    try:
+                        lib_agy_actions.run(self.agy_queue, queued[key]["id"], "discard")
+                        discarded.append(key)
+                    except (lib_agy_actions.ActionError, subprocess.TimeoutExpired) as exc:
+                        still_queued.append(queued[key]["title"])
+                        notes.append(str(exc))
+                out = lib_archive.write(self.logs_dir, op, keys, titles, discarded)
+            else:
+                before = lib_archive.Archive(self.logs_dir).entries
+                out = lib_archive.write(self.logs_dir, op, keys)
+                for key in out["keys"]:
+                    if (before.get(key) or {}).get("discarded") and self.agy_queue is not None:
+                        try:
+                            lib_agy_actions.undiscard(self.agy_queue, key.removeprefix("dispatch:"))
+                        except (lib_agy_actions.ActionError, subprocess.TimeoutExpired) as exc:
+                            notes.append(str(exc))
+        except ValueError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        lib_dispatches.forget()
+        self._json_response(200, {**out, "notes": notes, "still_queued": still_queued})
+
+    def _csrf_body(self) -> dict | None:
+        """The JSON body of a write from the page, or None after answering why not."""
+        if not self._csrf_ok():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return None
+        return self._read_json_body()
+
+    def _handle_board_write(self) -> None:
+        body = self._csrf_body()
+        if body is None:
+            return
+        changes = body.get("set")
+        try:
+            card = lib_board.apply(self.logs_dir, str(body.get("board", "")), str(body.get("op", "")), str(body.get("id", "")),
+                                   changes if isinstance(changes, dict) else {}, str(body.get("dispatch", "")))
+        except lib_board.BoardError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        lib_dispatches.forget()
+        self._json_response(200, {"ok": True, "card": card})
+
+    def _handle_board_dispatch(self) -> None:
+        """Hand a card to an agent: writes a queue task that carries the card's id."""
+        if not self.actions_enabled or self.agy_queue is None:
+            self._json_response(403, {"ok": False, "error": "actions are off on this panel "
+                                      "(set ORACFIT_AGY_ACTIONS=1 in the service and restart it)"})
+            return
+        body = self._csrf_body()
+        if body is None:
+            return
+        board, cid = str(body.get("board", "")), str(body.get("id", ""))
+        try:
+            data = lib_board.load(self.logs_dir, board)
+            card = data["cards"].get(cid) if data else None
+            if card is None:
+                raise lib_board.BoardError("no such card")
+            title = f"{card['num']} {card['title']}".strip()
+            out = lib_agy_actions.create(self.agy_queue, str(body.get("machine", "")), title, str(body.get("text", "")),
+                                         str(body.get("executor", "")), str(body.get("folder", "")), f"{board}/{cid}", body.get("park") is True)
+            lib_board.apply(self.logs_dir, board, "link", cid, dispatch=out["id"])
+        except (lib_board.BoardError, lib_agy_actions.ActionError) as exc:
+            lib_agy_actions.record(self.logs_dir, {"action": "create", "card": f"{board}/{cid}"[:120], "ok": False, "error": str(exc)})
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        except subprocess.TimeoutExpired:
+            self._json_response(504, {"ok": False, "error": "git took too long; try again"})
+            return
+        lib_agy_actions.record(self.logs_dir, {**out, "card": f"{board}/{cid}"})
+        lib_dispatches.forget()
+        self._json_response(200, out)
+
+    def _handle_agent_session(self) -> None:
+        """bin/session-report.py on another machine: only with the token in the Authorization header, so
+        a page open in the owner's browser cannot post here with the cookie."""
+        header = self.headers.get("Authorization", "")
+        if self.auth_token is None or not header.startswith("Bearer "):
+            self._json_response(403, {"ok": False, "error": "needs a panel with a token, sent as Authorization: Bearer"})
+            return
+        body = self._read_json_body(lib_sessions.REMOTE_BODY_MAX)
+        if body is None:
+            return
+        try:
+            out = lib_sessions.save_remote(self.logs_dir, body)
+        except ValueError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        lib_dispatches.forget()
         self._json_response(200, out)
 
     def _handle_keys(self) -> None:
@@ -2270,7 +2487,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         workdir = self._gui_workdir()
         server = lib_mcp.McpServer(
-            self.logs_dir, self.agy_queue,
+            self.logs_dir, self.agy_queue, root=self.oracfit_root,
             dispatch_fn=self._mcp_dispatch if self.dispatch_enabled else None,
             spec_dir=(workdir / ".dispatch" / "delegations") if workdir is not None else None,
         )
@@ -2452,7 +2669,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
     # ── votes ("Votar" screen, lib_votes.py) ─────────────────────────────────
     def _handle_gui_votes(self) -> None:
         try:
-            payload = lib_votes.payload(self.agy_queue)
+            payload = lib_votes.payload(self.agy_queue, lib_archive.Archive(self.logs_dir))
         except Exception as exc:  # noqa: BLE001 — the page shows the error instead of a blank screen
             self._json_response(500, {"ok": False, "error": str(exc)})
             return
@@ -2522,7 +2739,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         self._run_votes_hook()
         # the round again, now with the origin of each option: the blind part is over for it
-        payload = lib_votes.payload(self.agy_queue)
+        payload = lib_votes.payload(self.agy_queue, lib_archive.Archive(self.logs_dir))
         round_data = next((r for r in payload["rounds"] if r["id"] == record["rodada"]), None)
         self._json_response(200, {"ok": True, "ts": record["ts"], "round": round_data})
 
@@ -2705,18 +2922,34 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self._handle_gui_dispatches()
             return
         if parsed.path == "/api/gui/delegations":
-            self._json_response(200, lib_delegations.build(self.logs_dir, self.agy_queue))
+            self._json_response(200, self._dispatches())
             return
         if parsed.path.startswith("/api/gui/delegations/"):
             did = unquote(parsed.path[len("/api/gui/delegations/"):])
             if not lib_delegations.ID_RE.match(did):
                 self._json_response(400, {"ok": False, "error": "invalid delegation id"})
                 return
-            item = lib_delegations.get(self.logs_dir, did, self.agy_queue)
+            item = lib_dispatches.detail(self.oracfit_root, self.logs_dir, self.agy_queue, did)
             if item is None:
                 self._json_response(404, {"ok": False, "error": "delegation not found"})
                 return
-            self._json_response(200, {"ok": True, "item": item})
+            rev = lib_dispatches.revision(item)
+            if (parse_qs(parsed.query).get("rev") or [""])[0] == rev:
+                self._json_response(200, {"ok": True, "rev": rev, "unchanged": True})
+                return
+            self._json_response(200, {"ok": True, "rev": rev, "item": item})
+            return
+        if parsed.path == "/api/gui/pace":
+            self._json_response(200, {"ok": True, "alerts": self._pace_alerts()})
+            return
+        if parsed.path == "/api/gui/open":
+            self._handle_open_things()
+            return
+        if parsed.path == "/api/gui/boards":
+            self._json_response(200, {"ok": True, "boards": lib_board.listing(self.logs_dir)})
+            return
+        if parsed.path == "/api/gui/board":
+            self._handle_board_read(parse_qs(parsed.query))
             return
         if parsed.path == "/api/gui/subscriptions":
             self._json_response(200, lib_pacing_sources.build(self.agy_queue))
@@ -2856,6 +3089,18 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/delegations/action":
             self._handle_delegation_action()
+            return
+        if parsed.path == "/api/gui/board":
+            self._handle_board_write()
+            return
+        if parsed.path == "/api/gui/archive":
+            self._handle_archive()
+            return
+        if parsed.path == "/api/gui/board/dispatch":
+            self._handle_board_dispatch()
+            return
+        if parsed.path == "/api/agent/session":
+            self._handle_agent_session()
             return
         if parsed.path == "/api/gui/keys":
             self._handle_keys()

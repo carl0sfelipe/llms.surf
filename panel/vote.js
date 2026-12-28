@@ -59,6 +59,7 @@ let bestLabel = null;     // label of the option chosen in the vote just saved
 let bestRoundId = null;   // id of the round saved last, to walk to the next pending one
 const drafts = new Map(); // round id -> {best, scores:{}, comment}
 let csrf = null;
+let announced = false;
 let saving = false;
 
 function draftKey(id) { return "oracfit.vote.draft." + id; }
@@ -222,7 +223,8 @@ function renderRound(round) {
       <button type="button" class="vt-btn primary" id="vt-save">${esc(VT.save)}</button>
       <details class="vt-details" id="vt-save-wrap"><summary style="display:none"></summary>
         <div id="vt-save-detail"></div></details>
-    </div>`;
+    </div>
+    ${round.voted ? "" : `<div style="margin-top:var(--space-3); text-align:right">${letGoButton([`vote:${round.id}`], round.question)}</div>`}`;
   updateSaveBar();
 }
 
@@ -317,8 +319,10 @@ function openRound(round, fresh) {
   renderRound(round);
 }
 
+const isOpen = (r) => !r.voted && !r.archived;
+
 function openFirstPending() {
-  const round = (data ? data.rounds : []).find((r) => !r.voted);
+  const round = (data ? data.rounds : []).find(isOpen);
   if (round) { openRound(round, false); return; }
   renderAllDone();
 }
@@ -326,8 +330,8 @@ function openFirstPending() {
 function advance() {
   if (!data || !bestRoundId) { openFirstPending(); return; }
   const after = data.rounds.findIndex((r) => r.id === bestRoundId);
-  const next = data.rounds.slice(after + 1).find((r) => !r.voted)
-    || data.rounds.find((r) => !r.voted);
+  const next = data.rounds.slice(after + 1).find(isOpen)
+    || data.rounds.find(isOpen);
   if (next) { openRound(next, false); return; }
   renderAllDone();
 }
@@ -399,6 +403,8 @@ async function saveVote() {
     }
     dropDraft(savedRound.id);
     renderSaved(savedRound);
+    announced = true;
+    panelChanged();  // the other pages count what waits
   } catch (err) {
     updateSaveBar("error", err); // everything stays on the screen; the button offers a retry
   } finally {
@@ -459,5 +465,18 @@ stage.addEventListener("play", (ev) => {
   stage.querySelectorAll("video, audio").forEach((m) => { if (m !== target) m.pause(); });
   followCaption(target);
 }, true);
+
+// The round on screen was let go or brought back, here or on another page.
+document.addEventListener("panel:changed", async () => {
+  if (announced) { announced = false; return; }
+  if (saving) return;
+  const showing = current && current.id;
+  let next;
+  try { next = await getJSON("/api/gui/votes"); } catch (_) { return; }
+  if (!next || next.ok === false || !next.configured) return;
+  data = next;
+  const round = showing && data.rounds.find((r) => r.id === showing);
+  if (!showing || !round || !isOpen(round)) openFirstPending();
+});
 
 load();

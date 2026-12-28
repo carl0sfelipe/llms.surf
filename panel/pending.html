@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llms.surf — Espera por você</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="gui.css" />
+  <style>
+  /* Everything that waits for the owner — tokens from gui.css only. */
+  .pd-season { border: 1px solid var(--data-primary); border-radius: var(--radius); background: rgba(255, 184, 0, .06); padding: 14px; margin-bottom: 16px; }
+  .pd-season h3, .pd-group { font-size: 16px; margin: 0 0 6px; }
+  .pd-group { margin: 20px 0 8px; display: flex; justify-content: space-between; gap: 8px; } .pd-group span { color: var(--fg-secondary); font-weight: 500; }
+  .pd-season p { margin: 0 0 10px; font-size: 14px; }
+  .pd-check { display: flex; gap: 10px; align-items: center; min-height: 48px; border-top: 1px solid var(--border-subtle); font-size: 14px; cursor: pointer; }
+  .pd-check input { width: 22px; height: 22px; flex: none; accent-color: var(--data-secondary); } .pd-check span { min-width: 0; overflow-wrap: anywhere; flex: 1; }
+  .pd-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pd-check small { display: block; color: var(--fg-secondary); font-size: 13px; }
+  .pd-item { border: 1px solid var(--border-default); border-radius: var(--radius); background: var(--bg-surface); padding: 10px 12px; margin-bottom: 8px; min-width: 0; }
+  .pd-item strong { font-size: 15px; overflow-wrap: anywhere; }
+  .pd-text { font-size: 14px; margin: 4px 0 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .pd-meta { font-size: 13px; color: var(--fg-secondary); }
+  .pd-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .pd-act .btn { min-height: 44px; flex: 1 1 auto; }
+  .pd-wide { width: 100%; min-height: 46px; margin-top: 10px; }
+  .pd-fold > summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; color: var(--data-secondary); font-size: 15px; }
+  .pd-old { display: flex; align-items: center; gap: 10px; min-height: 48px; border-top: 1px solid var(--border-subtle); font-size: 14px; } .pd-old span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body class="gui" data-page="pending">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <h2 class="page-title">Espera por você</h2>
+    <p class="page-plain">Tudo que depende de você, de todas as páginas. Avance, ou deixe pra lá: sai de todas as telas e dá para trazer de volta.</p>
+    <div id="body"><div class="empty-note">Carregando…</div></div>
+  </main>
+  <script src="gui.js"></script>
+  <script src="task-list.js"></script>
+  <script>
+  "use strict";
+  // Data: /api/gui/open (bin/lib_archive.open_things). Letting go: gui.js letGo / bringBack.
+  const bodyEl = document.getElementById("body");
+  const GROUPS = [["decide", "Só você decide", ["reply", "card", "vote", "action"]], ["media", "Para olhar e aprovar", ["media"]], ["failed", "Pararam no caminho", ["failed"]],
+    ["ready", "Prontos para começar", ["ready"]], ["queued", "Na fila", ["queued"]], ["front", "Frentes abertas", ["front"]]];
+  const KIND = { reply: "pergunta de um robô", card: "cartão do Kanban", vote: "votação", action: "passo seu", media: "mídia", failed: "despacho que falhou", ready: "despacho guardado", queued: "despacho na fila", front: "frente" };
+  const GO = { answer: "Responder", decide: "Decidir", vote: "Votar", review: "Olhar", open: "Abrir" };
+  const shown = {};
+  const unchecked = new Set();
+  let data = null, lastSig = "";
+
+  const keyOf = (t) => t.keys[0];
+  function goButton(t) {
+    if (t.go === "retry" && keyOf(t).startsWith("dispatch:agy:")) return `<button type="button" class="btn primary" data-dp-act="retry" data-id="${esc(keyOf(t).slice(9))}">Tentar de novo</button><a class="btn" href="${esc(t.href)}">Ver</a>`;
+    if (t.go === "start") return `<button type="button" class="btn primary" data-dp-act="start" data-id="${esc(keyOf(t).slice(9))}">Começar agora</button><a class="btn" href="${esc(t.href)}">Ver</a>`;
+    return `<a class="btn primary" href="${esc(t.href)}">${GO[t.go] || "Abrir"}</a>`;
+  }
+  const metaOf = (t) => joinMeta(KIND[t.kind], t.keys.length > 1 ? pluralPt(t.keys.length, "arquivo", "arquivos") : "", t.kind === "front" ? "" : t.front, t.ts ? fmtTs(t.ts) : "");
+  const itemHtml = (t) => `<article class="pd-item"><span class="pd-meta">${esc(metaOf(t))}</span><strong class="pd-name">${esc(t.title)}</strong>
+    ${t.text ? `<p class="pd-text">${esc(t.text)}</p>` : ""}<div class="pd-act">${goButton(t)}${letGoButton(t.keys, t.title, t.kind === "front" ? "Encerrar a frente" : "Deixa pra lá")}</div></article>`;
+
+  function seasonHtml(s) {
+    const list = data.things.filter((t) => t.season === s.id);
+    const picked = list.filter((t) => !unchecked.has(keyOf(t)));
+    const cap = shown[s.id] || 5;
+    return `<section class="pd-season"><h3>${esc(s.label)} já passou</h3>
+      <p>Separei ${pluralPt(list.length, "coisa que parece", "coisas que parecem")} ser de ${esc(s.label)}. Desmarque o que ainda vale e guarde o resto de uma vez.</p>
+      ${list.slice(0, cap).map((t) => `<label class="pd-check"><input type="checkbox" data-pick="${esc(keyOf(t))}"${unchecked.has(keyOf(t)) ? "" : " checked"} /><span><span class="pd-name">${esc(t.title)}</span><small>${esc(metaOf(t))}</small></span></label>`).join("")}
+      ${list.length > cap ? `<button type="button" class="see-more" data-more="${esc(s.id)}">ver mais ${list.length - cap}</button>` : ""}
+      <button type="button" class="btn primary pd-wide" data-season="${esc(s.id)}"${picked.length ? "" : " disabled"}>Deixar pra lá ${picked.length === list.length ? `as ${list.length}` : `${picked.length} de ${list.length}`}</button></section>`;
+  }
+
+  function render() {
+    const seasonal = new Set(data.seasons.map((s) => s.id));
+    const rest = data.things.filter((t) => !seasonal.has(t.season));
+    let html = data.seasons.map(seasonHtml).join("");
+    for (const [id, title, kinds] of GROUPS) {
+      const list = rest.filter((t) => kinds.includes(t.kind));
+      if (!list.length) continue;
+      const cap = shown[id] || 5;
+      html += `<h3 class="pd-group">${title}<span>${list.length}</span></h3>${list.slice(0, cap).map(itemHtml).join("")}`;
+      if (list.length > cap) html += `<button type="button" class="see-more" data-more="${id}">ver mais ${list.length - cap}</button>`;
+      if (list.length > 5 && id !== "decide" && id !== "front") html += `<button type="button" class="btn pd-wide let-go" data-all="${id}">Deixar pra lá todos os ${list.length}</button>`;
+    }
+    if (!data.things.length) html += '<div class="empty-note">Nada esperando você. Tudo em dia.</div>';
+    if (data.archived.length) {
+      const cap = shown.archived || 5;
+      html += `<details class="pd-fold" data-keep="old"${shown.oldOpen ? " open" : ""}><summary>Deixados pra lá (${data.archived_total})</summary>
+        ${data.archived.slice(0, cap).map((a) => `<div class="pd-old"><span>${esc(a.title || a.key.split(":").slice(1).join(":"))}<br><small class="pd-meta">${esc(fmtTs(a.ts))}</small></span><button type="button" class="btn" data-back="${esc(a.key)}">Trazer de volta</button></div>`).join("")}
+        ${data.archived.length > cap ? `<button type="button" class="see-more" data-more="archived">ver mais ${data.archived.length - cap}</button>` : ""}</details>`;
+    }
+    const y = window.scrollY;
+    bodyEl.innerHTML = html;
+    window.scrollTo(0, y);
+    const fold = bodyEl.querySelector("[data-keep=old]");
+    if (fold) fold.addEventListener("toggle", () => { shown.oldOpen = fold.open; });
+  }
+
+  async function load() {
+    try {
+      const d = await getJSON("/api/gui/open");
+      const sig = JSON.stringify([d.things, d.archived]);
+      data = d;
+      if (sig !== lastSig) { lastSig = sig; render(); }
+    } catch (err) {
+      if (!data) bodyEl.innerHTML = `<div class="empty-note">Não deu para conferir o que espera por você agora.</div><button type="button" class="btn" id="retry">Tentar de novo</button>
+        <details class="ver-mais"><summary>Detalhe técnico</summary><pre>${esc(err.message || err)}</pre></details>`;
+    }
+  }
+
+  document.addEventListener("change", (ev) => {
+    const box = ev.target.closest("[data-pick]");
+    if (!box) return;
+    if (box.checked) unchecked.delete(box.dataset.pick); else unchecked.add(box.dataset.pick);
+    render();
+  });
+  document.addEventListener("click", async (ev) => {
+    const b = ev.target.closest("[data-more],[data-season],[data-all],[data-back],#retry");
+    if (!b) return;
+    if (b.id === "retry") { load(); return; }
+    if (b.dataset.more) { shown[b.dataset.more] = (shown[b.dataset.more] || 5) + 15; render(); return; }
+    b.disabled = true;
+    if (b.dataset.back) await bringBack([b.dataset.back]);
+    else {
+      const kinds = b.dataset.all && GROUPS.find(([id]) => id === b.dataset.all)[2];
+      const seasonal = new Set(data.seasons.map((s) => s.id));
+      const list = b.dataset.season ? data.things.filter((t) => t.season === b.dataset.season && !unchecked.has(keyOf(t))) : data.things.filter((t) => kinds.includes(t.kind) && !seasonal.has(t.season));
+      await letGo(list.flatMap((t) => t.keys));
+    }
+    b.disabled = false;
+  });
+  document.addEventListener("panel:changed", load);
+  load();
+  setInterval(() => { if (!document.hidden) load(); }, 15000);
+  </script>
+</body>
+</html>

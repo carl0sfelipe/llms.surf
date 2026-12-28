@@ -13,7 +13,10 @@ Tools:
   step      add a step or a reasoning note to an item; optionally change its state.
   finish    close an item as done or failed, with a summary.
   status    one item, or the whole list (counts + the newest items).
-  events    the steps and reasoning of one item.
+  events    the steps, calls and reasoning of one item.
+  boards    the owner's Kanban boards; with an id, its cards (short form).
+  card      one card: text, decision, dependencies and the dispatches that worked on it.
+  card_update  change a card or create one, so what an agent decides shows on the board at once.
 
 Protocol: JSON-RPC 2.0 over HTTP POST; methods initialize, notifications/initialized, ping,
 tools/list, tools/call. No server-sent events: every answer is a single application/json body,
@@ -25,12 +28,17 @@ import json
 from pathlib import Path
 from typing import Callable
 
+import lib_board
 import lib_delegations as dl
+import lib_dispatches
+import lib_sessions
 
 PROTOCOL_VERSION = "2025-06-18"
 SERVER_INFO = {"name": "llms-surf", "version": "0.1.0"}
 
 _STR = {"type": "string"}
+_CARD = {**_STR, "description": "Optional board card this work belongs to, as <board>/<card id>. Links the two in the panel."}
+_CARD_TEXT = ("title", "detail", "note", "doer", "support", "status", "stage", "recommendation", "num")
 
 TOOLS = [
     {
@@ -47,6 +55,7 @@ TOOLS = [
                 "adapter": {**_STR, "description": "Runner adapter, e.g. antigravity, opencode, claude-code."},
                 "mode": {**_STR, "description": "llms.surf mode id (default: normal)."},
                 "model": {**_STR, "description": "Optional model id from model-registry.json."},
+                "card": _CARD,
             },
             "required": ["title", "spec", "adapter"],
         },
@@ -61,6 +70,7 @@ TOOLS = [
                 "title": {**_STR, "description": "What the work is, in a few words."},
                 "agent": {**_STR, "description": "Who does it, e.g. 'claude (cloud thread)'."},
                 "model": {**_STR, "description": "Model name, if known."},
+                "card": _CARD,
             },
             "required": ["title", "agent"],
         },
@@ -100,6 +110,28 @@ TOOLS = [
         "inputSchema": {"type": "object", "properties": {"id": _STR, "limit": {"type": "integer"}},
                         "required": ["id"]},
     },
+    {
+        "name": "boards",
+        "description": "Without id: the owner's Kanban boards. With id: the cards of that board, in column order, short form.",
+        "inputSchema": {"type": "object", "properties": {"id": _STR, "status": {**_STR, "description": "Only this column."}}},
+    },
+    {
+        "name": "card",
+        "description": "One card with its text, the owner's decision, what it depends on and the dispatches linked to it.",
+        "inputSchema": {"type": "object", "properties": {"board": _STR, "id": _STR}, "required": ["board", "id"]},
+    },
+    {
+        "name": "card_update",
+        "description": ("Change fields of a card, or create it with create=true. Put a question for the owner in "
+                        "`recommendation`, with what you recommend: the card then asks for a decision. The owner's "
+                        "decision field cannot be written from here."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"board": _STR, "id": _STR, "create": {"type": "boolean"}, **{k: _STR for k in _CARD_TEXT},
+                           "order": {"type": "number"}, "depends": {"type": "array", "items": _STR}},
+            "required": ["board", "id"],
+        },
+    },
 ]
 
 
@@ -113,8 +145,9 @@ class McpServer:
 
     def __init__(self, logs_dir: Path, agy_queue: Path | None = None,
                  dispatch_fn: Callable[..., dict] | None = None,
-                 spec_dir: Path | None = None) -> None:
+                 spec_dir: Path | None = None, root: Path | None = None) -> None:
         self.logs_dir = Path(logs_dir)
+        self.root = Path(root) if root is not None else Path(__file__).resolve().parent.parent
         self.agy_queue = agy_queue
         self.dispatch_fn = dispatch_fn
         self.spec_dir = spec_dir
@@ -143,7 +176,8 @@ class McpServer:
                     "serverInfo": SERVER_INFO,
                     "instructions": ("llms.surf connector. Every piece of work you do or delegate "
                                      "should appear in the owner's panel: call track when you start, "
-                                     "step as you go (kind='thinking' for reasoning), finish at the end."),
+                                     "step as you go (kind='thinking' for reasoning), finish at the end. Pass "
+                                     "card=<board>/<card id> when the work is a card of a board."),
                 })
             if method == "ping":
                 return _result(mid, {})
@@ -168,7 +202,7 @@ class McpServer:
     def call(self, name: str, args: dict) -> dict:
         if name == "track":
             return dl.create(self.logs_dir, _req(args, "title"), _req(args, "agent"),
-                             str(args.get("model", "")), source="mcp", state="running")
+                             str(args.get("model", "")), source="mcp", state="running", card=self._card_of(args))
         if name == "step":
             did = self._known(_req(args, "id"))
             dl.add_step(self.logs_dir, did, _req(args, "text"), str(args.get("kind") or "step"))
@@ -185,9 +219,9 @@ class McpServer:
         if name == "status":
             if args.get("id"):
                 return {"ok": True, "item": self._item(str(args["id"]))}
-            data = dl.build(self.logs_dir, self.agy_queue)
+            data = lib_dispatches.build(self.root, self.logs_dir, self.agy_queue, fresh=True)
             slim = [{k: it.get(k) for k in ("id", "title", "agent", "model", "state", "updated_at",
-                                            "summary")} for it in data["items"][:20]]
+                                            "summary", "card")} for it in data["items"][:20]]
             return {"ok": True, "counts": data["counts"], "items": slim, "sources": data["sources"]}
         if name == "events":
             item = self._item(_req(args, "id"))
@@ -196,12 +230,15 @@ class McpServer:
                 limit = 50
             if limit < 0:
                 raise ToolError("limit must be zero or more")
-            merged = sorted([{"kind": "step", **s} for s in item["steps"]] +
-                            [{"kind": "thinking", **t} for t in item["thinking"]],
-                            key=lambda e: (e.get("ts") or "", e.get("seq") or float("inf")))
+            merged = item["events"]
             return {"ok": True, "id": item["id"], "state": item["state"], "events": merged[-limit:] if limit else []}
         if name == "delegate":
             return self._delegate(args)
+        if name in ("boards", "card", "card_update"):
+            try:
+                return self._board_call(name, args)
+            except lib_board.BoardError as exc:
+                raise ToolError(str(exc)) from exc
         raise ToolError(f"unknown tool: {name}")
 
     def _delegate(self, args: dict) -> dict:
@@ -215,7 +252,7 @@ class McpServer:
                             "use track/step/finish to report work instead")
         if "## oracle" not in spec.lower():
             raise ToolError("spec needs an '## Oracle' section: the command that proves the work exists")
-        created = dl.create(self.logs_dir, title, adapter, model, source="mcp", state="queued")
+        created = dl.create(self.logs_dir, title, adapter, model, source="mcp", state="queued", card=self._card_of(args))
         did = created["id"]
         task = did.replace("d-", "dlg-", 1)
         spec_path = self.spec_dir / f"{task}.md"
@@ -233,6 +270,41 @@ class McpServer:
         dl.add_step(self.logs_dir, did, f"dispatch started (adapter {adapter}, mode {mode})")
         return {"ok": True, "id": did, "task": task, "log": answer.get("log")}
 
+    def _card_of(self, args: dict) -> dict | None:
+        """The card named by `card`, checked: a link to a card that does not exist helps nobody."""
+        raw = args.get("card")
+        if not raw:
+            return None
+        ref = lib_sessions.card_ref(f"card: {raw}")
+        data = lib_board.load(self.logs_dir, ref["board"]) if ref else None
+        if not data or ref["id"] not in data["cards"]:
+            raise ToolError(f"unknown card: {raw} (use <board>/<card id>; see the boards tool)")
+        return ref
+
+    def _board_call(self, name: str, args: dict) -> dict:
+        if name == "boards" and not args.get("id"):
+            return {"ok": True, "boards": lib_board.listing(self.logs_dir)}
+        board = _req(args, "id" if name == "boards" else "board")
+        if name == "card_update":
+            changes = {k: args[k] for k in (*_CARD_TEXT, "order", "depends") if k in args}
+            card = lib_board.apply(self.logs_dir, board, "create" if args.get("create") is True else "update", _req(args, "id"),
+                                   changes, by="claude")
+            lib_dispatches.forget()
+            return {"ok": True, "card": card}
+        items = lib_dispatches.build(self.root, self.logs_dir, self.agy_queue, fresh=True)["items"]
+        data = lib_board.payload(self.logs_dir, board, items)
+        if name == "card":
+            card = next((c for c in data["cards"] if c["id"] == _req(args, "id")), None)
+            if card is None:
+                raise ToolError(f"unknown card: {args['id']}")
+            return {"ok": True, "card": card}
+        rank = {c[0]: i for i, c in enumerate(data["meta"]["columns"])}
+        cards = sorted((c for c in data["cards"] if not args.get("status") or c["status"] == args["status"]),
+                       key=lambda c: (rank.get(c["status"], 99), c["order"]))
+        return {"ok": True, "board": board, "columns": data["meta"]["columns"], "stages": data["meta"]["stages"],
+                "cards": [{**{k: c[k] for k in ("id", "num", "title", "status", "stage", "doer", "support", "depends", "alert")},
+                           "needs_decision": lib_board.needs_decision(c), "dispatches": [d["id"] for d in c["dispatches"]]} for c in cards]}
+
     def _known(self, did: str) -> str:
         if not dl.ID_RE.match(did) or did.startswith("agy:"):
             raise ToolError(f"unknown id: {did}")
@@ -241,7 +313,8 @@ class McpServer:
         return did
 
     def _item(self, did: str) -> dict:
-        item = dl.get(self.logs_dir, did, self.agy_queue)
+        lib_dispatches.forget()
+        item = lib_dispatches.detail(self.root, self.logs_dir, self.agy_queue, did)
         if item is None:
             raise ToolError(f"unknown id: {did}")
         return item

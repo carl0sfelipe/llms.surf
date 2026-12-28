@@ -159,7 +159,7 @@ python3 "$ROOT/bin/oracfit-panel-server.py" --panel-dir "$ROOT/panel" --logs-dir
 SERVER_PID=$!
 for _ in $(seq 1 50); do curl -s -o /dev/null "$BASE/login" && break; sleep 0.1; done
 check "session survives a server restart"            '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Cookie: oracfit_auth=$COOKIE" "$BASE/delegations.html")" = 200 ]'
-check "home links to Delegations"            'curl -s "${AUTH[@]}" "$BASE/home.html" | grep -q "href=\"delegations.html"'  # english-ok: pt-BR UI label
+check "home links to the dispatches"      'curl -s "${AUTH[@]}" "$BASE/home.html" | grep -q "href=\"dispatches.html\""'
 check "list needs the token"            '[ "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/gui/delegations")" = 401 ]'
 LIST=$(curl -s "${AUTH[@]}" "$BASE/api/gui/delegations")
 check "list has the agy items"          'echo "$LIST" | grep -q "agy:omarchy:001-disk" && echo "$LIST" | grep -q "agy:beelink:009-hosting"'
@@ -220,15 +220,16 @@ check "health marks 200 and 303 online, 502 offline" 'echo "$HEALTH_OUT" | pytho
 check "health probes omarchy and caches result"     'echo "$HEALTH_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"omarchy\"] and d[\"cached2\"]"'
 check "health handles missing and present 4090 report" 'echo "$HEALTH_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert (not d[\"gpu_absent\"]) and d[\"gpu_present\"] and d[\"gpu_has_text\"]"'
 check "mobile menu drawer present in gui.js"       'curl -s "${AUTH[@]}" "$BASE/gui.js" | grep -q "menu-toggle" && curl -s "${AUTH[@]}" "$BASE/gui.js" | grep -q "nav-backdrop"'
-check "new home has machine cards, infra and task sheet" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "machines-section" <<<"$H" && grep -q "infra-fold" <<<"$H" && grep -q "task-sheet-backdrop" <<<"$H"'
-check "page is served"                  'curl -s "${AUTH[@]}" "$BASE/delegations.html" | grep -q "Delegações"'  # english-ok: pt-BR UI label
+check "home has machine cards, infra and the shared dispatch card" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "machines-section" <<<"$H" && grep -q "infra-fold" <<<"$H" && grep -q "DispatchList.card" <<<"$H"'
+check "the old delegations address leads to the one list" 'curl -s "${AUTH[@]}" "$BASE/delegations.html" | grep -q "location.replace(.dispatches.html. + location.search)"'
 # english-ok-begin: asserting literal pt-BR UI strings in panel pages
-check "home uses pt-BR labels"          'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "Precisa de atenção" <<<"$H" && grep -q "Mostrar mais" <<<"$H" && grep -q "<h4>Pedido</h4>" <<<"$H" && grep -q "<h4>Progresso" <<<"$H" && grep -q "Resposta" <<<"$H" && grep -q "rodando" <<<"$H" && grep -q "na fila" <<<"$H" && grep -q "falhou" <<<"$H" && grep -q "concluída" <<<"$H"'
-check "delegations uses pt-BR labels"   'D=$(curl -s "${AUTH[@]}" "$BASE/delegations.html"); grep -q "agora" <<<"$D" && grep -q "rodando" <<<"$D" && grep -q "na fila" <<<"$D" && grep -q "falhou" <<<"$D" && grep -q "concluídas" <<<"$D" && grep -q "sem dados desta fonte ainda" <<<"$D"'
-check "delegations collapses absent sources and has no English plural" 'D=$(curl -s "${AUTH[@]}" "$BASE/delegations.html"); ! grep -q "} steps" <<<"$D" && grep -q "data-keep=\"absent\"" <<<"$D" && ! grep -q "badge-warning.*absent" <<<"$D"'
-check "counts come before the task list" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "mc-counts-line" <<<"$H" && curl -s "${AUTH[@]}" "$BASE/delegations.html" | tr -d "\n" | grep -q "id=\"chips\".*id=\"items\""'
+check "home uses pt-BR labels"          'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "Precisa de atenção" <<<"$H" && grep -q "Mostrar mais" <<<"$H" && grep -q "rodando" <<<"$H" && grep -q "na fila" <<<"$H" && grep -q "concluída" <<<"$H"'
+check "dispatches uses pt-BR labels"    'D=$(curl -s "${AUTH[@]}" "$BASE/dispatches.html"); T=$(curl -s "${AUTH[@]}" "$BASE/task-list.js"); grep -q "Agora" <<<"$D" && grep -q "Falharam" <<<"$D" && grep -q "Terminaram" <<<"$D" && grep -q "rodando" <<<"$T" && grep -q "na fila" <<<"$T" && grep -q "falhou" <<<"$T"'
+check "a queue that went silent is said on the page" 'curl -s "${AUTH[@]}" "$BASE/dispatches.html" | grep -q "parou de dar sinal"'
+check "counts come before the task list" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "mc-counts-line" <<<"$H" && curl -s "${AUTH[@]}" "$BASE/dispatches.html" | tr -d "\n" | grep -q "id=\"chips\".*id=\"runs\""'
 # english-ok-end
-if [ -x /usr/bin/chromium ] && [ -d /home/beelink/.hermes/hermes-agent/node_modules/playwright ]; then
+CHROMIUM="${CHROMIUM:-/usr/bin/chromium}"; PLAYWRIGHT="${PLAYWRIGHT:-/home/beelink/.hermes/hermes-agent/node_modules/playwright}"
+if [ -x "$CHROMIUM" ] && [ -d "$PLAYWRIGHT" ]; then
   # Separate server with no store/events files so missing sources are exercised end-to-end.
   UI_LOGS="$TMP/ui-empty-logs"; mkdir -p "$UI_LOGS"
   UI_Q="$TMP/ui-queue"; mkdir -p "$UI_Q/tarefas" "$UI_Q/respostas"  # english-ok: queue dir names
@@ -240,18 +241,18 @@ if [ -x /usr/bin/chromium ] && [ -d /home/beelink/.hermes/hermes-agent/node_modu
     --port "$UI_PORT" --bind 127.0.0.1 --auth-token "$TOKEN" --agy-queue "$UI_Q" >>"$TMP/ui-server.log" 2>&1 &
   UI_PID=$!
   for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$UI_PORT/login" && break; sleep 0.1; done
-  UI_OUT=$(TOKEN="$TOKEN" UI_PORT="$UI_PORT" node -e '
-const { chromium } = require("/home/beelink/.hermes/hermes-agent/node_modules/playwright");
+  UI_OUT=$(TOKEN="$TOKEN" UI_PORT="$UI_PORT" CHROMIUM="$CHROMIUM" PLAYWRIGHT="$PLAYWRIGHT" node -e '
+const { chromium } = require(process.env.PLAYWRIGHT);
 (async () => {
-  const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ["--no-sandbox", "--headless=shell"] });
   const base = "http://127.0.0.1:" + process.env.UI_PORT;
   const results = {};
   for (const vp of [{ width: 360, height: 800 }, { width: 400, height: 800 }]) {
     const ctx = await browser.newContext({ viewport: vp, extraHTTPHeaders: { Authorization: "Bearer " + process.env.TOKEN } });
     const page = await ctx.newPage();
-    for (const pg of ["/home.html", "/delegations.html"]) {
+    for (const pg of ["/home.html", "/dispatches.html?filter=done"]) {
       await page.goto(base + pg, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(pg === "/home.html" ? "#machines-section details[data-fold]" : ".dl-card", { timeout: 15000, state: "attached" });
+      await page.waitForSelector(pg === "/home.html" ? "#machines-section details[data-fold]" : ".dp-item", { timeout: 15000, state: "attached" });
       await page.waitForTimeout(300);
       const r = await page.evaluate(() => {
         const vw = window.innerWidth;
@@ -265,7 +266,6 @@ const { chromium } = require("/home/beelink/.hermes/hermes-agent/node_modules/pl
           if (rect.right > vw + 1) clipped++;
         }
         const txt = document.body.innerText;
-        const absentEl = document.querySelector("details[data-keep=absent]");
         return {
           overflow: docSw > vw,
           clipped,
@@ -276,8 +276,7 @@ const { chromium } = require("/home/beelink/.hermes/hermes-agent/node_modules/pl
           hasFullFolderVisible: txt.includes("/home/carlos/very/deep/project/path/exceeding/mobile/viewport/sub"),
           hasCutDate: /\b\d{2}:\s*$/.test(txt),
           hasCompleteDate: /\d{2}\/\d{2} \d{2}:\d{2}/.test(txt),
-          absentCollapsed: absentEl ? !absentEl.open : null,
-          absentBadBadge: absentEl ? Boolean(absentEl.querySelector(".badge-warning, .badge-critical")) : false,
+          techCollapsed: !(document.querySelector("details[data-keep=tech]") || { open: false }).open,
         };
       });
       results[vp.width + pg] = r;
@@ -290,9 +289,9 @@ const { chromium } = require("/home/beelink/.hermes/hermes-agent/node_modules/pl
 ')
   kill "$UI_PID" 2>/dev/null; wait "$UI_PID" 2>/dev/null
   check "no horizontal overflow or clipping at 360/400px" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert all((not v[\"overflow\"]) and v[\"clipped\"]==0 for v in d.values()), d"'
-  check "cards leave the step count to the task page, never 1 steps" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/delegations.html\"]; assert not v[\"hasOneStep\"] and not v[\"hasWrongPlural\"], v"'  # english-ok: pt-BR test description
-  check "rendered absent sources stay collapsed without warning/red" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/delegations.html\"]; assert v[\"absentCollapsed\"] is True and not v[\"absentBadBadge\"], v"'
-  check "cards never show the full folder nor a cut date" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/delegations.html\"]; assert not v[\"hasFullFolderVisible\"] and not v[\"hasCutDate\"], v"'
+  check "cards leave the step count to the task page, never 1 steps" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/dispatches.html?filter=done\"]; assert not v[\"hasOneStep\"] and not v[\"hasWrongPlural\"], v"'  # english-ok: pt-BR test description
+  check "the technical block stays collapsed" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/dispatches.html?filter=done\"]; assert v[\"techCollapsed\"] is True, v"'
+  check "cards never show the full folder nor a cut date" 'echo "$UI_OUT" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d[\"360/dispatches.html?filter=done\"]; assert not v[\"hasFullFolderVisible\"] and not v[\"hasCutDate\"], v"'
 fi
 check "mcp without token is refused"    '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/mcp" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")" = 401 ]'
 check "mcp with a wrong path token"     '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$BASE/mcp/wrong-token-1234567" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")" = 401 ]'
@@ -301,7 +300,7 @@ INIT=$(rpc "$MCP" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"prot
 check "initialize"                      'echo "$INIT" | grep -q "\"name\": \"llms-surf\""'
 check "notification gets 202"           '[ "$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" "$MCP" -d "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}")" = 202 ]'
 TOOLS=$(rpc "$MCP" '{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
-check "six tools listed"                '[ "$(echo "$TOOLS" | python3 -c "import json,sys; print(len(json.load(sys.stdin)[\"result\"][\"tools\"]))")" = 6 ]'
+check "nine tools listed"               '[ "$(echo "$TOOLS" | python3 -c "import json,sys; print(len(json.load(sys.stdin)[\"result\"][\"tools\"]))")" = 9 ]'
 TRACK=$(rpc "$MCP" '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"track","arguments":{"title":"Cloud thread work","agent":"claude (cloud)"}}}')
 DID=$(echo "$TRACK" | python3 -c "import json,sys; print(json.load(sys.stdin)['result']['structuredContent']['id'])")
 check "track returns an id"             'echo "$DID" | grep -q "^d-"'
@@ -411,7 +410,7 @@ check "a task without a live file says so"     'curl -s "${AUTH[@]}" "$B2/api/gu
 check "live feed needs the token"              '[ "$(curl -s -o /dev/null -w "%{http_code}" "$B2/api/gui/live?id=agy:beelink:022-busy")" = 401 ]'
 check "running task carries its last actions"  'curl -s "${AUTH[@]}" "$B2/api/gui/delegations" | python3 -c "import json,sys; d=json.load(sys.stdin); it=[i for i in d[\"items\"] if i[\"id\"]==\"agy:beelink:022-busy\"][0]; print(it[\"live_tail\"][-1][\"text\"])" | grep -qx "half done"'
 check "home lists the running task with its tail" 'curl -s "${AUTH[@]}" "$B2/api/gui/home" | grep -q "half done"'
-check "task page and tools are served"         'curl -s "${AUTH[@]}" "$B2/task.html" | grep -q "task-tools.js" && curl -s "${AUTH[@]}" "$B2/task-tools.js" | grep -q "api/gui/live"'
+check "task page and the shared list code are served" 'T=$(curl -s "${AUTH[@]}" "$B2/task.html"); J=$(curl -s "${AUTH[@]}" "$B2/task-list.js"); grep -q "task-list.js" <<<"$T" && grep -q "api/gui/delegations/action" <<<"$J"'
 
 echo "── objectives ──"
 OBJ=$(curl -s "${AUTH[@]}" "$B2/api/gui/objectives")

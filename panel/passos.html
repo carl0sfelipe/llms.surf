@@ -108,7 +108,7 @@
     const item = cur.item || {};
     const specs = (cur.specs || []).map((s) => s.path).join(",");
     return [d.current, d.position, d.total, cur.remaining || 0,
-            item.run_key || "", item.id || "", specs].join("|");
+            item.run_key || "", item.id || "", specs, d.waiting || 0].join("|");
   }
 
   // Queue names arrive raw ("v001-s2-imagens"); read them as words, keep the raw name one tap away.
@@ -616,7 +616,13 @@
     const why = step.why
       ? `<details class="porque"><summary>Por quê?</summary><p>${esc(step.why)}</p></details>`
       : "";
-    $("passo-agora").innerHTML = `
+    const ownerItem = step.id === "dono" && step.item ? step.item.id : ""; // english-ok: step id from the shipped API
+    const others = step.id === "pronto" ? Number(d.waiting) || 0 : 0;
+    // english-ok-begin: on-screen text and class names already shipped
+    $("passo-agora").innerHTML = others ? `
+      <h2 class="passo-title">Os passos acabaram.</h2>
+      <p class="passo-plain">Fora daqui, ainda ${others === 1 ? "há 1 coisa esperando" : `há ${others} coisas esperando`} você.</p>
+      <p><a class="btn primary" data-primary href="pending.html">Ver o que espera por você</a></p>` : `
       ${askedHTML(step)}
       <h2 class="passo-title">${esc(title)}</h2> <!-- english-ok: h2 class already shipped -->
       <p class="passo-plain">${esc(step.plain || "")}</p>
@@ -625,8 +631,10 @@
       ${donoStepsHTML(step)}
       ${actionHTML(step)}
       ${ajudaHTML(step)}
+      ${ownerItem ? `<p>${letGoButton([`action:${ownerItem}`], title)}</p>` : ""}
       ${why}
       ${rawHtml}`;
+    // english-ok-end
     bindActions(step);
   }
 
@@ -657,6 +665,7 @@
     if (primary) { e.preventDefault(); primary.click(); }
   });
 
+  document.addEventListener("panel:changed", () => load({ focus: false }));
   load({ focus: true });
   setInterval(() => load({ focus: false }), 15000);
   </script>

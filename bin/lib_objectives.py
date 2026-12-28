@@ -19,6 +19,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import lib_archive
 import lib_delegations as dl
 
 FILE_NAME = "objetivos.yml"  # english-ok: file name in the owner's queue repo
@@ -75,6 +76,26 @@ def _derive(written: str, linked: list[dict]) -> str:
     return written
 
 
+def task_fronts(repo: Path | None) -> dict[str, list[str]]:
+    """Queue task name -> ids of the plans that link it. Reads only the file, no task states."""
+    if repo is None:
+        return {}
+    try:
+        doc = _yaml_load((Path(repo) / FILE_NAME).read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001 — build() reports a broken file; here it just links nothing
+        return {}
+    out: dict[str, list[str]] = {}
+    for index, p in enumerate(_as_list(doc.get(K_PLANS) if isinstance(doc, dict) else None)):
+        if not isinstance(p, dict):
+            continue
+        pid = str(p.get(K_ID) or f"plan-{index + 1}")
+        for o in _as_list(p.get(K_OBJECTIVES)):
+            for t in _as_list(o.get(K_TASKS)) if isinstance(o, dict) else []:
+                for name in _as_list(t.get(K_LINKS)) if isinstance(t, dict) else []:
+                    out.setdefault(str(name), []).append(pid)
+    return out
+
+
 def linked_names(plan: dict) -> set[str]:
     """Every queue task name a plan links through `delegacoes`, found in the queue or not."""
     names: set[str] = set()
@@ -103,6 +124,7 @@ def build(repo: Path | None, logs_dir: Path) -> dict:
         if it.get("source") == "agy-ponte":
             by_name.setdefault(str(it.get("task")), []).append(it)
     plans = []
+    gone = lib_archive.Archive(logs_dir)
     for p in _as_list(doc.get(K_PLANS) if isinstance(doc, dict) else None):
         if not isinstance(p, dict):
             continue
@@ -139,5 +161,6 @@ def build(repo: Path | None, logs_dir: Path) -> dict:
             "total": total, "done": done,
             "progress_pct": round(100 * done / total) if total else 0,
             "stalled": stalled,
+            "archived": gone.has(f"front:{p.get(K_ID) or f'plan-{len(plans) + 1}'}"),
         })
     return {"ok": True, "present": True, "path": str(path), "plans": plans}

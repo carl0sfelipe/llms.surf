@@ -24,7 +24,7 @@ expect() {  # expect <description> <json document> <python expression over d> <e
   if [ "$got" = "$4" ]; then ok "$1"; else not "$1"; echo "    got: $got" >&2; fi
 }
 
-if [ ! -x /usr/bin/chromium ] || [ ! -d "$HOME/.hermes/hermes-agent/node_modules/playwright" ]; then
+if [ ! -x "${CHROMIUM:=/usr/bin/chromium}" ] || [ ! -d "${PLAYWRIGHT:=$HOME/.hermes/hermes-agent/node_modules/playwright}" ]; then
   echo "FAIL: headless Chromium or Playwright is missing — the 412 px capture cannot run" >&2
   exit 1
 fi
@@ -177,7 +177,7 @@ cat > "$TMP/capture.js" <<'JS'
 "use strict";
 const { chromium } = require(process.env.PW);
 (async () => {
-  const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ["--no-sandbox", "--headless=shell"] });
   const base = "http://127.0.0.1:" + process.env.PORT;
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, extraHTTPHeaders: { Authorization: "Bearer " + process.env.TOKEN } });
   const page = await ctx.newPage();
@@ -224,7 +224,7 @@ const { chromium } = require(process.env.PW);
   console.log(JSON.stringify(out));
 })().catch((err) => { console.error(err.message); process.exit(1); });
 JS
-UI_OUT=$(TOKEN="$TOKEN" PORT="$PORT" PW="$HOME/.hermes/hermes-agent/node_modules/playwright" SHOT="$SHOT" node "$TMP/capture.js") || UI_OUT='{"error": "browser run failed"}'
+UI_OUT=$(TOKEN="$TOKEN" PORT="$PORT" PW="$PLAYWRIGHT" CHROMIUM="$CHROMIUM" SHOT="$SHOT" node "$TMP/capture.js") || UI_OUT='{"error": "browser run failed"}'
 echo "    $(printf '%s' "$UI_OUT" | head -c 500)…" >&2
 
 check "browser run completed without an error" '! grep -q "\"error\"" <<<"$UI_OUT"'

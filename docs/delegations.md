@@ -1,11 +1,12 @@
 # Delegations — one to-do list of everything handed to an agent
 
-Page: `panel/delegations.html` (sidebar, "Observar" group → Delegations). API: `GET /api/gui/delegations`.
-Code: `bin/lib_delegations.py` (the list), `bin/lib_mcp.py` (the connector), mounted by
-`bin/oracfit-panel-server.py`.
+Page: `panel/dispatches.html` (menu: Despachos). API: `GET /api/gui/delegations` (the list) and
+`GET /api/gui/delegations/<id>` (one, with its thoughts and calls). Code: `bin/lib_dispatches.py` (joins
+every source), `bin/lib_delegations.py` (the store and the queue), `bin/lib_mcp.py` (the connector),
+mounted by `bin/oracfit-panel-server.py`. How the pages fit together: [one-panel.md](one-panel.md).
 
 Each row is one delegation: title, agent/model, state (`queued`, `running`, `done`, `failed`),
-its steps with times, and the agent's reasoning notes. The page refreshes every 3 seconds.
+its steps with times, and the agent's reasoning notes. The page refreshes every 4 seconds.
 
 ## Sources (each declared on the page, present or absent)
 
@@ -18,7 +19,8 @@ its steps with times, and the agent's reasoning notes. The page refreshes every 
 ## The llms.surf connector (MCP)
 
 `POST /mcp` on the same address as the panel speaks MCP (Streamable HTTP, JSON answers).
-Tools: `delegate`, `track`, `step`, `finish`, `status`, `events`.
+Tools: `delegate`, `track`, `step`, `finish`, `status`, `events`, and for the Kanban `boards`, `card`,
+`card_update`.
 
 - `track` / `step` / `finish`: an agent that works somewhere else (a cloud chat, a thread) reports
   its own work, so it shows up in the list as it goes. `step` with `kind: "thinking"` adds reasoning.
@@ -44,7 +46,7 @@ Test: `bash tests/test-delegations.sh`.
 
 ## Owner actions, live feed, objectives
 
-- **Actions** (task page `task.html?id=…` and the home task sheet): retry (removes the queue's
+- **Actions** (task page `task.html?id=…` and the lists): start (moves a parked task into the queue), retry (removes the queue's
   error file), message (new task on the same queue pointing at the original and its answer),
   discard (moves the task file to `descartadas/` in the queue repo; never deletes; refused while
   running). Each is one commit pushed to the queue repo, under the queue runner's own git lock.
@@ -53,8 +55,8 @@ Test: `bash tests/test-delegations.sh`.
   same-site `Origin`; discard also needs `confirm: true`. Every attempt goes to
   `<logs>/delegation-actions.jsonl`.
 - **Live feed**: the queue runner writes `<answers dir>/<name>.live.jsonl` while a task runs.
-  `GET /api/gui/live?id=…&offset=N` returns the whole lines after byte N; the page polls every
-  2.5 s while the task runs and shows the saved log once it ends. Field names are read in English
+  `GET /api/gui/live?id=…&offset=N` returns the whole lines after byte N. The task page reads the same
+  log through the detail endpoint, every 3 s while the task runs. Field names are read in English
   or the queue's Portuguese (`t`/`ts`/`hora`, `type`/`tipo`, `content`/`texto`/`conteudo`; the runner's format is in the queue README). Running tasks carry
   `live_tail` (last 3 events) for the home cards.
 - **Objectives**: `objetivos.yml` at the root of the queue repo, plan > objective > task. A task
