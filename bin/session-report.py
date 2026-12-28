@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """session-report.py — show the agents of this machine in a panel that runs on another one.
 
-    session-report.py --panel https://panel.example [--token-file FILE] [--every 10] [--quotas] [--once]
+    session-report.py --panel https://panel.example [--token-file FILE] [--every 10] [--quotas] [--marks-to DIR] [--once]
 
 Reads the opencode sessions of this machine (bin/lib_sessions.py, read-only) and sends the ones that
 changed to POST /api/agent/session of the panel: title, state, the last events, the plan. That is how
@@ -9,6 +9,9 @@ an agent started by hand or by a loose service, outside the queue, shows up in D
 else is read, unless --quotas is given: then what the plans measured on this machine have left goes too,
 once a minute (percentages, reset hours and balances; bin/lib_quota_relay.py). Keys in tool output are
 replaced by [key], and the token is never printed.
+
+--marks-to brings something back: what the owner changed on the boards of that panel, one file per board in
+DIR, written only when it changes. It is how a board that also lives elsewhere learns of it.
 
 The token is the panel's password: ORACFIT_GUI_TOKEN or --token-file (default
 ~/.config/llms-surf/panel-token, mode 600). It only travels over https, or http inside this machine
@@ -36,6 +39,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -49,6 +53,9 @@ import lib_sessions as ls  # noqa: E402
 
 HEARTBEAT_S = 120
 QUOTAS_S = 60
+MARKS_S = 60
+MARKS_MAX = 20_000_000
+BOARD_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 EVENTS = 120
 PRIVATE_EXTRA = ipaddress.ip_network("100.64.0.0/10")  # carrier-grade NAT range, used by Tailscale
 
@@ -86,6 +93,26 @@ def post(panel: str, token: str, body: dict) -> tuple[bool, str]:
         return False, str(getattr(exc, "reason", exc))
 
 
+def fetch_marks(panel: str, token: str, folder: Path) -> tuple[bool, str]:
+    req = urllib.request.Request(panel.rstrip("/") + "/api/gui/board/marks", headers={"Authorization": f"Bearer {token}", "User-Agent": "llms-surf-sessions"})
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=20) as res:
+            boards = json.loads(res.read(MARKS_MAX)).get("boards") or []
+        folder.mkdir(parents=True, exist_ok=True)
+        for board in boards:
+            if not BOARD_NAME.match(str(board.get("board"))):
+                continue
+            path = folder / f"{board['board']}.json"
+            text = json.dumps(board, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+            if not (path.is_file() and path.read_text(encoding="utf-8") == text):
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(text, encoding="utf-8")
+                os.replace(tmp, path)
+        return True, f"{len(boards)} boards"
+    except (urllib.error.URLError, OSError, ValueError, AttributeError, TypeError) as exc:
+        return False, str(getattr(exc, "reason", exc))
+
+
 def round_once(panel: str, token: str, sent: dict[str, str]) -> tuple[int, int]:
     """Send every session whose content changed since the last accepted send. Returns (sent, refused)."""
     found = ls.local_sessions()
@@ -117,6 +144,7 @@ def main() -> int:
     ap.add_argument("--token-file", type=Path, default=Path("~/.config/llms-surf/panel-token"))
     ap.add_argument("--every", type=int, default=10, help="seconds between rounds")
     ap.add_argument("--quotas", action="store_true", help="also send what the plans measured here have left")
+    ap.add_argument("--marks-to", type=Path, help="folder for what the owner changed on the panel's boards")
     ap.add_argument("--once", action="store_true")
     a = ap.parse_args()
     if not safe_panel(a.panel):
@@ -130,7 +158,7 @@ def main() -> int:
             print(f"ERROR: no token: set ORACFIT_GUI_TOKEN or write {a.token_file} ({type(exc).__name__})", file=sys.stderr)
             return 3
     sent: dict[str, str] = {}
-    last_beat = last_quotas = 0.0
+    last_beat = last_quotas = last_marks = 0.0
     while True:
         good, bad = round_once(a.panel, token, sent)
         if not good and not bad and time.time() - last_beat > HEARTBEAT_S or a.once and not good and not bad:
@@ -148,6 +176,12 @@ def main() -> int:
             last_quotas = time.time()
             if not ok:
                 print(f"quotas not accepted: {why}", file=sys.stderr)
+                bad += a.once
+        if a.marks_to and time.time() - last_marks > MARKS_S:
+            ok, why = fetch_marks(a.panel, token, a.marks_to.expanduser())
+            last_marks = time.time()
+            if not ok:
+                print(f"marks not read: {why}", file=sys.stderr)
                 bad += a.once
         if a.once:
             print(f"{good} sent, {bad} refused")

@@ -102,6 +102,21 @@ A card with `play` (an https link) is something the owner tests: the page opens 
 Boards live only on the machine: `python3 bin/board-import.py --logs-dir <logs> --board <id> file.json`
 brings one in, and running it again only brings what is newer; `--export` writes one out.
 
+## A board that also lives somewhere else
+
+A panel on a private network cannot be written by everybody who works on a board. Then the board has an
+original elsewhere, and the two sides are kept equal by files:
+
+- **in**: `<queue>/boards/<board>.json`, in the import format, is taken when it changes;
+- **out**: `GET /api/gui/board/marks`, written as one file per board by `bin/session-report.py --marks-to`,
+  has only the fields changed on this panel, each with its hour.
+
+Whoever keeps the original applies the marks and writes their `until` in the file's `meta.seen`. A file
+never undoes a change made here after its `seen`, however new it is, and once both sides agree nothing is
+sent again.
+
+`bin/session-report-install.sh install|status|remove` keeps the report running on a computer.
+
 ## Pace alerts
 
 `bin/lib_pace_alerts.py`, `/api/gui/pace`, shown on top of the pages: hold (the short window runs dry

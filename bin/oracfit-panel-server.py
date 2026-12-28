@@ -74,6 +74,7 @@ GUI (2026-08-13) — endpoints READ-ONLY, exceto /api/ring-score:
   /api/gui/archive (POST) -> {op: archive|restore, keys} + X-CSRF-Token: "let it go", valid on every page
                           (bin/lib_archive.py); nothing is deleted
   /api/gui/boards, /api/gui/board?id= (GET) -> the Kanban boards kept on this machine (bin/lib_board.py); id=all joins them
+  /api/gui/board/marks (GET) -> per board, what was changed here since the last import, for whoever keeps the original
   /api/gui/projects (GET, POST) -> the owner's projects: what moves and waits in each, what belongs to none (bin/lib_projects.py)
   /api/gui/board (POST) -> {board, op: create|update|delete|link|unlink, id, set, dispatch} + X-CSRF-Token
   /api/gui/board/dispatch (POST) -> hand a card to a queue executor (needs ORACFIT_AGY_ACTIONS=1)
@@ -2205,6 +2206,8 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
 
     # ── the one list of dispatches, the boards, sessions of other machines ───
     def _dispatches(self) -> dict:
+        for problem in lib_board.take_inbox(self.logs_dir, self.agy_queue / "boards" if self.agy_queue else None):
+            print(f"[board inbox] {problem}", flush=True)
         return lib_dispatches.build(self.oracfit_root, self.logs_dir, self.agy_queue)
 
     def _projects(self) -> dict[str, dict]:
@@ -2229,6 +2232,10 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         lib_dispatches.forget()
         self._json_response(200, {"ok": True, "project": project})
+
+    def _handle_board_marks(self) -> None:
+        """What was changed here and the file each board came from does not have yet (session-report --marks-to)."""
+        self._json_response(200, {"ok": True, "boards": [lib_board.marks(self.logs_dir, name) for name in lib_board.names(self.logs_dir)]})
 
     def _handle_board_read(self, qs: dict[str, list[str]]) -> None:
         board = (qs.get("id") or [""])[0]
@@ -2982,6 +2989,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/projects":
             self._handle_projects()
+            return
+        if parsed.path == "/api/gui/board/marks":
+            self._handle_board_marks()
             return
         if parsed.path == "/api/gui/board":
             self._handle_board_read(parse_qs(parsed.query))

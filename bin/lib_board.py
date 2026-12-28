@@ -41,7 +41,7 @@ TEXT_FIELDS = {"num": 40, "short": 60, "title": 400, "detail": 20000, "note": 40
                "suggestion": 400, "recommendation": 8000, "decision": 8000, "decided_at": 40,
                "play": 600, "blocks": 60, "result": 10, "report": 8000, "played_at": 40}
 RESULTS = ("", "ok", "problem")
-META_FIELDS = ("title", "columns", "stages", "agents", "notes", "about", "dispatch", "supports", "live_stage", "order", "play_label")
+META_FIELDS = ("title", "columns", "stages", "agents", "notes", "about", "dispatch", "supports", "live_stage", "order", "play_label", "seen")
 MAX_CARDS = 3000
 ALL = "all"  # the general view, not a board: no board may take this name
 BY = ("owner", "claude", "import")
@@ -104,6 +104,7 @@ def fold(records: list[dict]) -> dict:
     meta: dict = {"title": "", "columns": COLUMNS, "stages": [], "agents": DEFAULT_AGENTS, "notes": {}, "about": "", "dispatch": {},
                   "supports": [], "live_stage": "", "order": 0}
     cards: dict[str, dict] = {}
+    gone: dict[str, str] = {}
     for rec in records:
         op, cid, ts = rec.get("op"), str(rec.get("id") or ""), str(rec.get("ts") or "")
         if op == "meta" and isinstance(rec.get("set"), dict):
@@ -111,15 +112,23 @@ def fold(records: list[dict]) -> dict:
         elif op == "card" and cid and isinstance(rec.get("set"), dict):
             card = cards.setdefault(cid, {"id": cid, "num": "", "short": "", "title": "", "detail": "", "note": "", "doer": "", "support": "",
                                           "status": "queue", "stage": "", "order": 1e6, "depends": [], "suggestion": "", "recommendation": "",
-                                          "decision": "", "decided_at": "", "play": "", "blocks": "", "result": "", "report": "", "played_at": "", "base": {}, "dispatches": [], "created_at": ts, "status_at": ts})
+                                          "decision": "", "decided_at": "", "play": "", "blocks": "", "result": "", "report": "", "played_at": "", "base": {},
+                                          "dispatches": [], "created_at": ts, "status_at": ts, "touched": {}, "imported_at": ""})
             changes = rec["set"]
             at = str(rec.get("at") or ts)
             if "status" in changes:
                 card["status_at"] = at
             card.update(changes)
             card["updated_at"], card["by"] = at, rec.get("by", "")
+            gone.pop(cid, None)
+            if rec.get("by") == "import":
+                card["imported_at"] = max(card["imported_at"], at)
+                card["touched"] = {k: t for k, t in card["touched"].items() if k not in changes}
+            else:
+                card["touched"].update({k: at for k in changes})
         elif op == "delete":
-            cards.pop(cid, None)
+            if (cards.pop(cid, None) or {}).get("imported_at"):
+                gone[cid] = ts
         elif op in ("link", "unlink") and cid in cards and rec.get("dispatch"):
             did, have = str(rec["dispatch"]), cards[cid]["dispatches"]
             if op == "link" and did not in have:
@@ -127,7 +136,7 @@ def fold(records: list[dict]) -> dict:
             elif op == "unlink":
                 cards[cid]["dispatches"] = [d for d in have if d != did]
                 cards[cid].setdefault("unlinked", []).append(did)
-    return {"meta": meta, "cards": cards}
+    return {"meta": meta, "cards": cards, "gone": gone}
 
 
 def load(logs_dir: Path, board: str) -> dict | None:
@@ -227,15 +236,20 @@ def start(logs_dir: Path, board: str, title: str) -> None:
 
 
 def import_board(logs_dir: Path, board: str, doc: dict) -> dict:
-    """Bring a board in, or bring newer cards into one that exists. A card changed here after its
-    `updated_at` in the file is kept as it is; cards that are only here are kept too."""
+    """Bring a board in, or bring newer cards into one that exists. Cards that are only here are kept.
+
+    What was changed here is decided field by field. A file whose meta has `seen` (the hour of the last
+    `marks` its owner took from here) never undoes a change made here after that hour, however new the
+    file is. Without `seen`, a change made here after the card's `updated_at` stays."""
     cards = doc.get("cards")
     if not isinstance(cards, list) or not isinstance(doc.get("meta"), dict):
         raise BoardError("the file needs `meta` and `cards`")
     current = load(logs_dir, board)
     meta = {k: v for k, v in doc["meta"].items() if k in META_FIELDS}
     columns = meta.get("columns") or (current or {"meta": {"columns": COLUMNS}})["meta"]["columns"]
-    records: list[dict] = [{"op": "meta", "set": meta, "by": "import"}]
+    seen = doc["meta"].get("seen")
+    seen = seen if isinstance(seen, str) else None
+    records: list[dict] = [] if current and all(current["meta"].get(k) == v for k, v in meta.items()) else [{"op": "meta", "set": meta, "by": "import"}]
     added = updated = kept = 0
     for raw in cards:
         cid = str(raw.get("id") or "")
@@ -245,16 +259,70 @@ def import_board(logs_dir: Path, board: str, doc: dict) -> dict:
         clean = clean_card({k: v for k, v in raw.items() if k not in ("id", "updated_at")}, columns)
         have = current["cards"].get(cid) if current else None
         if have is None:
+            if current and current["gone"].get(cid, "") > (seen if seen is not None else at):
+                kept += 1  # deleted here, and the file does not know it yet
+                continue
             added += 1
-        elif all(have.get(k) == v for k, v in clean.items()) or (have.get("updated_at") or "") >= at:
-            kept += 1
-            continue
         else:
-            clean = {k: v for k, v in clean.items() if have.get(k) != v}
-            updated += 1
+            take = {}
+            for k, v in clean.items():
+                mine = have["touched"].get(k, "")
+                if mine and mine > (seen if seen is not None else at):
+                    if have.get(k) == v:
+                        take[k] = v  # both sides agree: no longer a change made only here
+                elif have.get(k) != v and (mine or at > have["imported_at"]):
+                    take[k] = v
+                elif mine:
+                    take[k] = v
+            if seen is not None:  # the other side took it and does not store the field: settled too
+                take.update({k: have[k] for k, t in have["touched"].items() if t <= seen and k not in clean})
+            if not take:
+                kept += 1
+                continue
+            updated += any(have.get(k) != v for k, v in take.items())
+            kept += all(have.get(k) == v for k, v in take.items())
+            clean = take
         records.append({"op": "card", "id": cid, "set": clean, "by": "import", **({"at": at} if at else {})})
-    append(logs_dir, board, records)
+    if records:
+        append(logs_dir, board, records)
     return {"ok": True, "board": board, "added": added, "updated": updated, "kept": kept}
+
+
+def marks(logs_dir: Path, board: str) -> dict:
+    """What was changed on this panel and the file the board came from does not have yet: for each card
+    the changed fields and their hour. Whoever keeps that file applies them and writes `until` in the
+    file's `meta.seen`; the next import then stops sending them."""
+    data = _known(logs_dir, board)
+    changes, last = [], ""
+    for card in data["cards"].values():
+        if not card["touched"]:
+            continue
+        fields = [k for k in card["touched"] if k in TEXT_FIELDS or k in ("order", "depends")]
+        changes.append({"id": card["id"], "num": card["num"], "title": card["title"], "new": not card["imported_at"],
+                        "set": {k: card[k] for k in fields}, "at": {k: card["touched"][k] for k in fields}})
+        last = max(last, *card["touched"].values())
+    last = max([last, *data["gone"].values()])
+    return {"board": board, "until": last, "changes": changes, "deleted": [{"id": k, "at": v} for k, v in data["gone"].items() if v > str(data["meta"].get("seen") or "")]}
+
+
+_inbox: dict[str, tuple] = {}
+
+
+def take_inbox(logs_dir: Path, folder: Path | None) -> list[str]:
+    """Import <folder>/<board>.json when the file is new or changed. That is how a board that also lives
+    somewhere else reaches a panel nobody can write to. Returns what went wrong, once per file version."""
+    errors = []
+    for path in sorted(folder.glob("*.json")) if folder and folder.is_dir() else []:
+        try:
+            st = path.stat()
+            mark = (st.st_size, st.st_mtime_ns)
+            if _inbox.get(f"{logs_dir}:{path}") == mark or not BOARD_RE.match(path.stem):
+                continue
+            _inbox[f"{logs_dir}:{path}"] = mark
+            import_board(logs_dir, path.stem, json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
+            errors.append(f"{path.name}: {type(exc).__name__}: {str(exc)[:200]}")
+    return errors
 
 
 # ── cards and dispatches ─────────────────────────────────────────────────────
@@ -313,7 +381,7 @@ def payload(logs_dir: Path, board: str, items: list[dict], pace_alerts: list[dic
         placed = place(card, mine)
         if placed["status"] not in known_columns:  # a board without that column keeps the owner's
             placed = {"status": card["status"], "auto": False, "alert": placed["alert"]}
-        view = {k: v for k, v in card.items() if k not in ("dispatches", "unlinked")}
+        view = {k: v for k, v in card.items() if k not in ("dispatches", "unlinked", "touched", "imported_at")}
         cards.append({**view, "archived": gone.has(f"card:{board}/{card['id']}", card.get("updated_at", "")), "chosen_status": card["status"], **placed, "dispatches": [_dispatch_view(it) for it in mine]})
     states = {}
     for name, about in (data["meta"]["agents"] or {}).items():
