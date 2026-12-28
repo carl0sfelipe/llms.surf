@@ -97,6 +97,8 @@ ok "every session is accepted, and the quotas too"     "$(python3 "$ROOT/bin/ses
 ok "the panel shows them with the machine's name"      "$(far /api/gui/delegations | python3 -c "import json,sys; print(sorted((i['title'][:12], i['machine'], i['state']) for i in json.load(sys.stdin)['items'] if i['state']=='running'))")" "[('Mostrar o pr', 'oficina', 'running')]"
 ok "and opens the thought there"                       "$(far /api/gui/delegations/oc:oficina:aaaaaaaa-0000-4000-8000-000000000001 | grep -c 'Vou editar de outro jeito')" 1
 python3 "$ROOT/bin/lib_projects.py" --logs-dir "$TMP/far/logs" <(echo '[{"id":"loja","title":"Loja"}]') >/dev/null
+mkdir -p "$TMP/far/no-queue/boards"; printf '{"meta":{"title":"Feira"},"cards":[{"id":"1","title":"Suco","status":"queue"}]}' > "$TMP/far/no-queue/boards/feira.json"
+ok "a board waiting in the queue is there from the first page" "$(far /api/gui/boards | grep -c '"feira"')" 1
 CS=$(far /api/gui/csrf | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
 curl -s -o /dev/null -X POST -H "Authorization: Bearer $T" -H "X-CSRF-Token: $CS" -H 'Content-Type: application/json' -d '{"board":"loja","op":"create","id":"9","set":{"title":"Bolo de milho"}}' "$B/api/gui/board"
 python3 "$ROOT/bin/session-report.py" --panel "$B" --token-file "$TMP/token" --marks-to "$TMP/marks" --once >/dev/null 2>&1

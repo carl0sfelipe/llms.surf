@@ -2205,12 +2205,16 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         self._json_response(200, out)
 
     # ── the one list of dispatches, the boards, sessions of other machines ───
-    def _dispatches(self) -> dict:
+    def _take_boards(self) -> None:
         for problem in lib_board.take_inbox(self.logs_dir, self.agy_queue / "boards" if self.agy_queue else None):
             print(f"[board inbox] {problem}", flush=True)
+
+    def _dispatches(self) -> dict:
+        self._take_boards()
         return lib_dispatches.build(self.oracfit_root, self.logs_dir, self.agy_queue)
 
     def _projects(self) -> dict[str, dict]:
+        self._take_boards()
         return lib_projects.registry(self.logs_dir, lib_board.titles(self.logs_dir))
 
     def _handle_projects(self) -> None:
@@ -2985,7 +2989,8 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self._handle_open_things()
             return
         if parsed.path == "/api/gui/boards":
-            self._json_response(200, {"ok": True, "boards": lib_board.listing(self.logs_dir), "projects": list(self._projects().values())})
+            projects = list(self._projects().values())  # first: it takes in the boards that wait in the queue
+            self._json_response(200, {"ok": True, "boards": lib_board.listing(self.logs_dir), "projects": projects})
             return
         if parsed.path == "/api/gui/projects":
             self._handle_projects()
