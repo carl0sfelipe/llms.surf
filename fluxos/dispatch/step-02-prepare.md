@@ -36,6 +36,7 @@ Preencha a seção `## Objetivo` do artefato. A spec precisa de:
 - **Máximo de 3–4 arquivos** por dispatch quando o executor for modelo free.
 - **Bloco de dados verificados**: liste explicitamente os números, prazos, nomes e fontes que o executor pode usar, e proíba qualquer outro. Campo que você não decidiu vai marcado `[A DEFINIR]`, nunca em branco — branco é preenchido por invenção, por qualquer redator.
 - **Comando de verificação** que teste propriedade do conteúdo, não existência do arquivo.
+- **Tela no claro e no escuro**, quando o trabalho muda uma tela: abrir nos dois, no tamanho do celular, e anexar uma imagem de cada.
 - **Mensagem de commit** exata.
 
 A seção `## Passos` lista os passos em ordem.
