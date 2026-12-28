@@ -81,10 +81,10 @@ try:
 except Exception:
     pass
 # US (\\x1f), NAO tab: tab e IFS whitespace e campos vazios colapsam.
-# tier:expensive resolve deepseek-v4-pro (fora do catalogo free -> provider
-# vazio, keyless default 1); com tab o bash lia KEYLESS como PROVIDER=1,
-# pulava o unico ref, e o stub nunca rodava — test-owner-question e
-# test-go-live-local vermelhos em todo push sem auth.json.
+# tier:expensive resolves deepseek-v4.1-flash (outside the free catalog -> empty
+# provider, keyless default 1); with tab bash read KEYLESS as PROVIDER=1,
+# skipped the only ref, and the stub never ran — test-owner-question and
+# test-go-live-local failed on every push without auth.json.
 FS = "\x1f"
 for r in refs:
     prov, keyless = meta.get(r, ("", True))

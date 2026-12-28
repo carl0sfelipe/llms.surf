@@ -9,7 +9,7 @@ only argument, the answer goes to stdout as text, the exit code says how it went
 
 Model: any OpenAI-compatible endpoint, so a local model can replace the paid one later.
     BU_BASE_URL   default https://api.deepseek.com
-    BU_MODEL      default deepseek-flash (v4-pro only when the owner asks)
+    BU_MODEL      default deepseek-flash (V4.1 Flash only)
     BU_KEY_ENV    name of the key in the panel's secrets file (default DEEPSEEK_API_KEY;
                   empty for a local endpoint that takes no key)
     BU_HEADERS    JSON of extra HTTP headers (OpenCode Go wants {"x-opencode-session": "<id>"})

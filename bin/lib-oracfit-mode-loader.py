@@ -38,6 +38,7 @@ RATE_LIMIT_MAX_S = 3600
 
 REGISTRY_PATH = Path(__file__).resolve().parent.parent / "model-registry.json"
 FREE_CATALOG_PATH = Path(__file__).resolve().parent.parent / "data" / "free-catalog.json"
+DEEPSEEK_V41_FLASH = "deepseek-v4.1-flash"
 
 # Status de id que reprova na porta (E5-M2): stampado por
 # `bin/audit-registry-ids.sh --stamp` no model-registry.json.
@@ -48,13 +49,13 @@ DEAD_ID_STATUSES = ("FANTASMA", "NAO-ENCONTRADO", "NAO-VERIFICADO")
 # (data/free-catalog.json), que reprova loud na ausência em vez de servir id
 # podre (classe do incidente E5).
 _DEFAULT_TIERS = {
-    "mid": "deepseek-v4-pro",
+    "mid": DEEPSEEK_V41_FLASH,
     "expensive": "claude-sonnet-5",
     "vision": "gemini-3.6-flash",
 }
 _TIER_FALLBACKS = {
     "mid": "deepseek-v4-flash-openrouter",
-    "expensive": "deepseek-v4-pro",
+    "expensive": DEEPSEEK_V41_FLASH,
     "vision": None,
 }
 
@@ -748,7 +749,7 @@ def resolve_tier(tier, registry_path=None, catalog_path=None):
 
         elif tier == "mid":
             for m in models:
-                if m.get("id") == "deepseek-v4-pro":
+                if m.get("id") == DEEPSEEK_V41_FLASH:
                     print(m["id"])
                     return
             for m in models:
@@ -764,9 +765,13 @@ def resolve_tier(tier, registry_path=None, catalog_path=None):
 
         elif tier == "expensive":
             for m in models:
+                if m.get("id") == DEEPSEEK_V41_FLASH:
+                    print(m["id"])
+                    return
+            for m in models:
                 mid = m.get("id", "")
                 t = m.get("tier", "")
-                if t == "paid" and ("frontier" in mid.lower() or "pro" in mid.lower()):
+                if t == "paid" and "frontier" in mid.lower():
                     print(m["id"])
                     return
             for m in models:
