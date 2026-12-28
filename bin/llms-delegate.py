@@ -35,6 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lib_delegations as dl  # noqa: E402
 import lib_secrets  # noqa: E402
+import lib_sessions  # noqa: E402
 
 ENGINES = {
     "ds": {"label": "DeepSeek API", "env": "DEEPSEEK_API_KEY", "model": "deepseek/deepseek-flash"},
@@ -140,6 +141,7 @@ def main() -> int:
     ap.add_argument("--logs-dir", required=True, type=Path)
     ap.add_argument("--model", default="")
     ap.add_argument("--oracle", default="")
+    ap.add_argument("--card", default="", help="board card this work belongs to: <board>/<card id>")
     ap.add_argument("--timeout", type=int, default=3 * 3600)
     a = ap.parse_args()
 
@@ -149,7 +151,8 @@ def main() -> int:
     spec = a.spec.read_text(encoding="utf-8")
     if a.preamble and a.preamble.is_file():
         spec = a.preamble.read_text(encoding="utf-8").rstrip("\n") + "\n\n---\n\n" + spec
-    did = dl.create(a.logs_dir, a.title, eng["label"], model, source="llms-delegate", state="running")["id"]
+    did = dl.create(a.logs_dir, a.title, eng["label"], model, source="llms-delegate", state="running",
+                    card=lib_sessions.card_ref(f"card: {a.card}") or lib_sessions.card_ref(spec))["id"]
     dl.add_step(a.logs_dir, did, f"engine {eng['label']}, model {model}, workdir {a.workdir}")
     if a.oracle:
         dl.add_step(a.logs_dir, did, f"oracle: {a.oracle}")
@@ -206,6 +209,7 @@ def main() -> int:
     atexit.register(lambda: proc.poll() is None and stop_group())
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     tail: list[str] = []
+    session = ""
     assert proc.stdout is not None
     for line in proc.stdout:
         line = line.rstrip("\n")
@@ -218,6 +222,9 @@ def main() -> int:
             event = None
         if isinstance(event, dict):
             _walk_numbers(event, totals)
+            if not session and lib_sessions.SESSION_RE.match(str(event.get("sessionID") or "")):
+                session = str(event["sessionID"])
+                dl.append(a.logs_dir, {"op": "link", "id": did, "session_id": session})
             text = describe(event)
         else:
             text = " ".join(line.split())[:300] or None

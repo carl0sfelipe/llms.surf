@@ -12,22 +12,18 @@
   <style>
   /* Local styles for the dispatch list and form — tokens from gui.css only, no new colors. */
   main a { color: var(--data-secondary); }
-  .ds-run {
-    border: 1px solid var(--border-default); border-radius: var(--radius);
-    background: var(--bg-surface); padding: 10px 12px; margin-bottom: 8px;
-    overflow-wrap: anywhere; word-break: break-word; max-width: 100%; box-sizing: border-box;
-  }
-  .ds-run-top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
-  .ds-verdict { font-weight: 600; font-size: 13px; }
-  .ds-verdict.ok { color: var(--data-success); }
-  .ds-verdict.bad { color: var(--data-alert-critical); }
-  .ds-when { color: var(--fg-secondary); font-size: 13px; }
-  .ds-name { display: block; font-size: 15px; font-weight: 600; color: var(--fg-primary); margin: 2px 0; }
-  .ds-extra { display: block; font-size: 13px; color: var(--fg-secondary); }
   .ds-details > summary {
     min-height: 44px; display: flex; align-items: center; cursor: pointer;
     font-size: 13px; color: var(--data-secondary);
   }
+  .ds-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .ds-chips button { font: inherit; font-size: 14px; flex: none; min-height: 44px; padding: 0 13px; border-radius: 22px; cursor: pointer;
+    border: 1px solid var(--border-default); background: transparent; color: var(--fg-secondary); }
+  .ds-chips [aria-pressed="true"] { background: var(--bg-surface-active); color: var(--fg-primary); font-weight: 600; }
+  .ds-search { font: inherit; font-size: 16px; width: 100%; min-height: 44px; padding: 0 12px; margin-bottom: 10px; color: var(--fg-primary);
+    background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 8px; }
+  .ds-warn { border: 1px solid var(--data-alert-warning); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; font-size: 14px; }
+  .ds-group { font-size: 14px; margin: 16px 0 8px; color: var(--fg-secondary); font-weight: 600; }
   .ds-pre {
     font-family: var(--font-mono); font-size: 13px; color: var(--fg-secondary);
     white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;
@@ -61,36 +57,32 @@
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
     <h2 class="page-title">Despachos</h2>
-    <p class="page-plain">Tarefas que a fila entregou a robôs. Verde passou no teste automático, vermelho não passou.</p> <!-- english-ok: user-facing screen text in simple Portuguese (panel UI rule) -->
+    <p class="page-plain">O que cada robô está fazendo agora, o que espera e o que já terminou. Toque em um para ver o que ele pensou e fez.</p>
+    <div id="queues"></div>
+    <div class="ds-chips" id="chips" role="group" aria-label="Filtrar despachos"></div>
+    <input id="search" class="ds-search" type="search" placeholder="Buscar pelo nome…" aria-label="Buscar despacho" hidden />
+    <div id="runs"><div class="empty-note">Carregando…</div></div>
 
     <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Despachos recentes</h3></div>
-      <div id="runs"><div class="empty-note">Carregando…</div></div>
-    </section>
-
-    <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Entregar uma tarefa a um robô</h3></div>
+      <div class="panel-header"><h3 class="panel-title">Entregar um spec do projeto</h3></div>
       <div id="dispatch-area"><div class="empty-note">Carregando…</div></div>
     </section>
 
     <details class="ds-details" data-keep="tech">
-      <summary>Placar, fontes e avisos técnicos</summary> <!-- english-ok: user-facing screen text in simple Portuguese (panel UI rule) -->
+      <summary>Placar, fontes e avisos técnicos</summary>
       <div class="telemetry-strip" id="tiles"></div>
       <h4 class="ds-tech" style="margin:12px 0 4px;">Fontes declaradas</h4>
       <div id="sources"></div>
       <p class="ds-tech">Cada acontecimento fica anotado em cadernos de registro ("ledgers"),
-        declarados um a um. Fonte que não existe aparece como ausente, nunca some do placar.</p> <!-- english-ok: user-facing screen text in simple Portuguese (panel UI rule) -->
+        declarados um a um. Fonte que não existe aparece como ausente, nunca some do placar.</p>
     </details>
     <div id="glossary"></div>
   </main>
 
   <script src="gui.js"></script>
+  <script src="task-list.js"></script>
   <script>
   "use strict";
-  // english-ok-begin: every line below renders user-facing screen text in simple Portuguese
-  // (panel UI rule). dispatches.html is missing from PANEL_UI_FILES in bin/check-english.py,
-  // unlike the other panel pages; adding it there makes these markers unnecessary.
-
   // Keep the open/closed state of <details data-keep> across auto-refresh renders.
   function snapshotOpen(root) {
     const m = {};
@@ -103,52 +95,54 @@
     });
   }
 
-  function runRow(r, idx) {
-    const verdict = r.ok
-      ? '<span class="ds-verdict ok">passou</span>'
-      : '<span class="ds-verdict bad">falhou</span>';
-    const when = joinMeta(fmtDur(r.duration_s), fmtTs(r.ts));
-    const model = r.model && r.model !== "?"
-      ? `<span class="ds-extra">modelo: ${esc(r.model)}</span>` : "";
-    const detail = r.detail
-      ? `<details class="ds-details" data-keep="det-${idx}"><summary>Detalhe técnico</summary>
-           <div class="ds-tech">${esc(r.detail)}</div></details>` : "";
-    const items = (r.items || []).length
-      ? `<details class="ds-details" data-keep="it-${idx}"><summary>${r.items.length} itens do lote</summary>
-           <div class="ds-pre">${esc(r.items.map((i) => `${i.ok ? "ok" : "falhou"} ${i.task} (${fmtDur(i.duration_s)})`).join("\n"))}</div></details>`
-      : "";
-    return `
-      <div class="ds-run">
-        <div class="ds-run-top">${verdict}<span class="ds-when">${esc(when)}</span></div>
-        <span class="ds-name">${esc(r.task || "(sem nome)")}</span>
-        <span class="ds-extra">${esc(r.source)}</span>
-        ${model}
-        ${detail}
-        ${items}
-      </div>`;
-  }
-
-  /* ── Runs list: 5 at a time, "ver mais 15", refresh never disturbs the reader ── */
+  /* ── One list, from every place an agent runs (bin/lib_dispatches.py) ── */
+  const CHIPS = [["now", "Agora"], ["failed", "Falharam"], ["ready", "Guardadas"], ["done", "Terminaram"], ["archived", "Deixadas pra lá"]];
+  const EMPTY = {
+    now: "Nenhum robô rodando e nada na fila agora.", failed: "Nenhuma falha esperando você.", ready: "Nada guardado para depois.",
+    done: "Nada terminou ainda.", archived: "Você ainda não deixou nada pra lá.",
+  };
+  const PAGE = 15;
+  const params = new URLSearchParams(location.search);
+  let filter = CHIPS.some(([k]) => k === params.get("filter")) ? params.get("filter") : "now";
+  let search = "";
   let runsShown = 5;
   let lastSig = null;
-  let lastRuns = [];
-  const PAGE = 15;
+  let data = null;
+
+  const inFilter = (it, k) => k === "archived" ? it.archived
+    : !it.archived && (k === "now" ? it.state === "running" || it.state === "queued" : it.state === k);
+
+  function renderChips() {
+    document.getElementById("chips").innerHTML = CHIPS.map(([k, label]) => {
+      const n = data.items.filter((it) => inFilter(it, k)).length;
+      return `<button type="button" data-f="${k}" aria-pressed="${k === filter}">${label} (${n})</button>`;
+    }).join("");
+    document.getElementById("search").hidden = data.items.length < 10;
+  }
+
+  function renderQueues() {
+    const silent = (data.queues || []).filter((q) => q.silent);
+    document.getElementById("queues").innerHTML = silent.map((q) => `<div class="ds-warn"><strong>A fila de ${esc(q.machine)} parou de dar sinal.</strong>
+      O último foi em ${esc(fmtTs(q.last_sign_at))}. O que aparece como "na fila" lá não vai rodar até ela voltar.</div>`).join("");
+  }
 
   function renderRuns(keepView) {
     const runsEl = document.getElementById("runs");
-    if (!lastRuns.length) {
-      runsEl.innerHTML = '<div class="empty-note">Nenhum despacho registrado ainda. Quando a fila entregar tarefas a robôs, eles aparecem aqui.</div>';
-      return;
-    }
-    const y = keepView ? window.scrollY : 0;
-    const openMap = keepView ? snapshotOpen(runsEl) : {};
-    const slice = lastRuns.slice(0, runsShown);
-    let html = slice.map((r, i) => runRow(r, i)).join("");
-    if (lastRuns.length > runsShown) {
-      html += `<button type="button" class="ds-more" id="runs-more">ver mais ${Math.min(PAGE, lastRuns.length - runsShown)}</button>`;
-    }
+    const y = window.scrollY;
+    const list = data.items.filter((it) => inFilter(it, filter) && (!search || String(it.title || it.id).toLowerCase().includes(search)));
+    const slice = list.slice(0, runsShown);
+    let html;
+    if (!list.length) {
+      const last = data.items.find((it) => it.state === "done" && it.updated_at);
+      html = `<div class="empty-note">${esc(search ? "Nenhum despacho com esse nome." : EMPTY[filter])}${filter === "now" && last && !search
+        ? ` O último a terminar foi "${esc(last.title)}", em ${esc(fmtTs(last.updated_at))}.` : ""}</div>`;
+    } else if (filter === "now") {
+      const running = slice.filter((it) => it.state === "running"), queued = slice.filter((it) => it.state === "queued");
+      html = (running.length ? running.map((it) => DispatchList.card(it)).join("") : '<div class="empty-note">Nenhum robô rodando agora.</div>') +
+        (queued.length ? `<h3 class="ds-group">Esperando a vez</h3>${queued.map((it) => DispatchList.card(it)).join("")}` : "");
+    } else html = slice.map((it) => DispatchList.card(it)).join("");
+    if (list.length > runsShown) html += `<button type="button" class="ds-more" id="runs-more">ver mais ${Math.min(PAGE, list.length - runsShown)}</button>`;
     runsEl.innerHTML = html;
-    restoreOpen(runsEl, openMap);
     if (keepView) window.scrollTo(0, y);
   }
 
@@ -218,55 +212,54 @@
     });
   }
 
+  function renderSources() {
+    const c = data.counts || {};
+    const tile = (label, n, cls = "") => `<div class="data-tile"><div class="data-tile-label">${label}</div><div class="data-tile-value ${cls}">${n || 0}</div></div>`;
+    document.getElementById("tiles").innerHTML = tile("Rodando", c.running, "ok") + tile("Terminaram", c.done) + tile("Falharam", c.failed, c.failed ? "crit" : "ok");
+    document.getElementById("sources").innerHTML = (data.sources || []).map((s) => `
+      <div class="row">
+        ${s.present ? '<span class="badge-nominal">lida</span>' : '<span class="badge-warning">ausente</span>'}
+        <span class="row-main">${esc(s.name)} <span class="row-meta mono tech">${esc(s.path || "")}</span></span>
+      </div>`).join("");
+  }
+
   async function load(keepView) {
-    const runsEl = document.getElementById("runs");
     let d;
-    try { d = await getJSON("/api/gui/dispatches"); }
+    try { d = await getJSON("/api/gui/delegations"); }
     catch (err) {
       lastSig = null;
-      lastRuns = [];
-      runsEl.innerHTML = `
+      if (data) return;  // keep what is on screen; the next read may work
+      document.getElementById("runs").innerHTML = `
         <div class="empty-note">Não deu para carregar os despachos agora.</div>
         <button type="button" class="ds-retry" id="runs-retry">Tentar de novo</button>
         <details class="ds-details"><summary>Detalhe técnico</summary>
           <div class="ds-tech">${esc(err.message || err)}</div></details>`;
       return;
     }
-
-    const sig = JSON.stringify([d.runs, d.sources]);
-    if (keepView && sig === lastSig) return;
+    d.items = d.items || [];
+    data = d;
+    const sig = JSON.stringify([d.items, d.sources, (d.queues || []).map((q) => q.silent)]);
+    // a running dispatch shows its age, so the list is drawn again even when nothing else changed
+    if (keepView && sig === lastSig && !(filter === "now" && d.items.some((it) => it.state === "running"))) return;
     lastSig = sig;
-    lastRuns = d.runs || [];
-
-    const okCount = lastRuns.filter((r) => r.ok).length;
-    document.getElementById("tiles").innerHTML = `
-      <div class="data-tile"><div class="data-tile-label">Despachos registrados</div>
-        <div class="data-tile-value">${lastRuns.length}</div></div>
-      <div class="data-tile"><div class="data-tile-label">Passaram</div>
-        <div class="data-tile-value ok">${okCount}</div></div>
-      <div class="data-tile"><div class="data-tile-label">Falharam</div>
-        <div class="data-tile-value ${lastRuns.length - okCount ? "crit" : "ok"}">${lastRuns.length - okCount}</div></div>`;
-
-    document.getElementById("sources").innerHTML = d.sources.map((s) => `
-      <div class="row">
-        ${s.exists ? '<span class="badge-nominal">lida</span>' : '<span class="badge-warning">ausente</span>'}
-        <span class="row-main">${esc(s.source)} <span class="row-meta mono tech">${esc(s.path)}</span></span>
-        <span class="ds-tech">${s.exists ? esc(pluralPt(s.entries, "registro", "registros")) : "arquivo não existe"}</span>
-      </div>`).join("");
-
-    renderRuns(keepView);
+    renderQueues(); renderChips(); renderRuns(keepView); renderSources();
   }
 
   loadDispatchForm();
   document.addEventListener("click", (ev) => {
-    if (ev.target.closest("#runs-more")) { runsShown += PAGE; renderRuns(false); return; }
+    const chip = ev.target.closest("[data-f]");
+    if (chip) { filter = chip.dataset.f; runsShown = 5; renderChips(); renderRuns(false); return; }
+    if (ev.target.closest("#runs-more")) { runsShown += PAGE; renderRuns(true); return; }
     if (ev.target.closest("#runs-retry")) load(false);
     if (ev.target.closest("#df-retry")) loadDispatchForm();
   });
+  document.getElementById("search").addEventListener("input", (ev) => {
+    search = ev.target.value.trim().toLowerCase(); runsShown = 5; if (data) renderRuns(false);
+  });
+  document.addEventListener("panel:changed", () => load(true));
 
   load(false);
-  setInterval(() => load(true), 15000);
-  // english-ok-end
+  setInterval(() => { if (!document.hidden) load(true); }, 4000);
   </script>
 </body>
 </html>

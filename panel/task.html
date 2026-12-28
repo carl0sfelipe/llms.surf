@@ -17,10 +17,32 @@
   .tb-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px;
     color: var(--fg-secondary); min-width: 0; margin-bottom: 8px; }
   .tb-state { font-weight: 600; }
-  .tb-state.running { color: var(--data-alert-warning); }
+  .tb-state.running { color: var(--data-success); }
   .tb-state.queued { color: var(--fg-secondary); }
   .tb-state.failed { color: var(--data-alert-critical); }
   .tb-state.done { color: var(--data-success); }
+  .tb-now { border: 1px solid var(--border-default); border-left: 4px solid var(--data-secondary); border-radius: var(--radius); background: var(--bg-surface);
+    padding: 12px 14px; margin-bottom: 12px; }
+  .tb-now.running { border-left-color: var(--data-success); } .tb-now.failed { border-left-color: var(--data-alert-critical); }
+  .tb-now h3, .tb-sec > h3 { font-size: 14px; margin: 0 0 6px; color: var(--fg-secondary); }
+  .tb-k { font-size: 13px; color: var(--fg-secondary); margin-top: 10px; } .tb-k:first-of-type { margin-top: 0; }
+  .tb-v { font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 11em; overflow-y: auto; }
+  .tb-v.mono, .tb-ev .mono { font-family: var(--font-mono); font-size: 13px; }
+  .tb-sec { border: 1px solid var(--border-default); border-radius: var(--radius); background: var(--bg-surface); padding: 12px 14px; margin-bottom: 12px; min-width: 0; }
+  .tb-plan { list-style: none; margin: 0; padding: 0; } .tb-plan li { display: flex; gap: 8px; padding: 4px 0; font-size: 14px; overflow-wrap: anywhere; }
+  .tb-plan .doing { font-weight: 600; } .tb-plan .open { color: var(--fg-secondary); }
+  .tb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .tb-chips button { font: inherit; font-size: 14px; flex: none; min-height: 44px; padding: 0 13px; border-radius: 22px; border: 1px solid var(--border-default);
+    background: transparent; color: var(--fg-secondary); cursor: pointer; }
+  .tb-chips [aria-pressed="true"] { background: var(--bg-surface-active); color: var(--fg-primary); font-weight: 600; }
+  .tb-ev { display: grid; grid-template-columns: 46px 22px minmax(0, 1fr); gap: 4px; padding: 8px 0; border-top: 1px solid var(--border-subtle); font-size: 14px; line-height: 1.45; }
+  .tb-ev:first-child { border-top: 0; } .tb-ev time { font-family: var(--font-mono); font-size: 13px; color: var(--fg-secondary); }
+  .tb-ev .tx { overflow-wrap: anywhere; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+  .tb-ev.open .tx { -webkit-line-clamp: unset; display: block; } .tb-ev.error .tx, .tb-bad { color: var(--data-alert-critical); }
+  .tb-ev.request .tx { color: var(--fg-secondary); }
+  .tb-act { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; } .tb-act .btn { min-height: 44px; }
+  .tb-form textarea { font: inherit; font-size: 16px; width: 100%; min-height: 96px; padding: 10px; border-radius: 8px; border: 1px solid var(--border-default);
+    background: var(--bg-default); color: var(--fg-primary); margin-bottom: 8px; }
   .tb-retry {
     font: inherit; font-size: 14px; min-height: 44px; padding: 8px 14px;
     margin-top: 8px; border-radius: var(--radius); cursor: pointer;
@@ -36,104 +58,181 @@
   }
   </style>
 </head>
-<body class="gui" data-page="task">
+<body class="gui" data-page="task" data-title="Despacho">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
-    <a class="tb-back" href="delegations.html">← Delegações</a>
-    <h2 class="page-title" id="title">Tarefa</h2>
+    <a class="tb-back" href="dispatches.html">← Despachos</a>
+    <h2 class="page-title" id="title">Despacho</h2>
     <div class="tb-meta" id="meta"></div>
+    <div id="actions"></div>
     <div id="body"><div class="empty-note">Carregando…</div></div>
   </main>
   <script src="gui.js"></script>
-  <script src="task-tools.js"></script>
+  <script src="task-list.js"></script>
   <script>
   "use strict";
-  // Single task page: request, live feed, actions and answer. Address: task.html?id=<delegation id>
-  const STATE_PT = { running: "rodando", queued: "na fila", failed: "erro", done: "feito" };
+  // One dispatch, whoever runs it: what it does now, what it already did, every thought and call.
+  // Address: task.html?id=<dispatch id>. Data: /api/gui/delegations/<id> (bin/lib_dispatches.detail).
   const id = new URLSearchParams(location.search).get("id") || "";
-  const bodyEl = document.getElementById("body");
+  const $ = (i) => document.getElementById(i);
+  const bodyEl = $("body");
+  const EVENTS_SHOWN = 30;
+  let item = null, rev = "", kind = "all", shown = EVENTS_SHOWN, writing = false;
+  const KIND_NAME = { thinking: "Pensou", call: "Chamou", text: "Disse", error: "Erro", request: "Pedido", step: "Passo", plan: "Plano", result: "Resultado", start: "Começou", end: "Terminou" };
+  const FROM = { session: "", live: "", steps: "Este robô só registra os passos principais, não cada pensamento." };
 
-  function formatStepText(raw) {
-    let text = String(raw || "");
-    text = text.replace(/^queued on ([^ (]+)(?: \(folder ([^)]+)\))?/, (_, m, f) =>
-      `na fila em ${m}${f ? ` (pasta: ${shortPath(f)})` : ""}`);
-    text = text.replace(/^started on ([^ ]+)$/, (_, m) => `iniciada em ${m}`);
-    text = text.replace(/^answered in ([\d.]+)s$/, (_, s) => `respondida em ${s}s`);
-    text = text.replace(/^answered$/, "respondida");
-    text = text.replace(/^failed \(error file written by the queue\)$/, "falhou (erro registrado pela fila)");
-    text = text.replace(/^state: (running|queued|done|failed)$/, (_, st) => `estado: ${STATE_PT[st] || st}`);
-    return text;
-  }
+  const hhmm = (ts) => (ts ? (fmtTs(ts).split(" ")[1] || "") : "");
+  const agoShort = (ts) => (ts ? fmtAgo(ts).replace("atualizado ", "") : "");
 
-  function stepLines(list) {
-    return list.map((s) => `${fmtTs(s.ts)}  ${formatStepText(s.text)}`).join("\n");
-  }
+  // The queue's own step lines come in English; the owner reads them in Portuguese.
+  const STEP_PT = [[/^queued on ([^ (]+)(?: \(folder ([^)]+)\))?/, (_, m, f) => `na fila de ${m}${f ? ` (pasta ${shortPath(f)})` : ""}`], [/^started on (\S+)$/, (_, m) => `começou em ${m}`],
+    [/^answered in ([\d.]+)s$/, (_, s) => `respondeu em ${fmtDur(s)}`], [/^answered$/, () => "respondeu"], [/^failed \(error file written by the queue\)$/, () => "falhou"],
+    [/^state: (running|queued|done|failed)$/, (_, st) => DispatchList.LABEL[st]]];
+  const stepText = (raw) => STEP_PT.reduce((t, [re, to]) => t.replace(re, to), String(raw || ""));
 
-  function backLink() {
-    return '<a class="tb-back" href="delegations.html">Abrir as Delegações</a>';
-  }
-
-  // No id in the address: say so and point back to the list, no fetch, no error.
   function renderMissing() {
-    document.getElementById("title").textContent = "Tarefa";
-    document.getElementById("meta").innerHTML = "";
     bodyEl.innerHTML = `
-      <div class="empty-note">Este endereço não aponta para uma tarefa. Abra as Delegações e toque em um cartão.</div>
-      ${backLink()}`;
+      <div class="empty-note">Este endereço não aponta para um despacho. Abra os Despachos e toque em um.</div>
+      <a class="tb-back" href="dispatches.html">Abrir os Despachos</a>`;
   }
 
   function renderError(err) {
     bodyEl.innerHTML = `
-      <div class="empty-note">Não deu para abrir esta tarefa agora.</div>
+      <div class="empty-note">Não deu para abrir este despacho agora.</div>
       <button type="button" class="tb-retry" id="tb-retry">Tentar de novo</button>
       <details class="tb-details"><summary>Detalhe técnico</summary>
-        <div class="tb-tech">${esc(err.message || err)}</div></details>
-      ${backLink()}`;
+        <div class="tb-tech">${esc(err.message || err)}</div></details>`;
   }
 
-  async function load() {
+  function nowBlock(it) {
+    const n = it.now || {};
+    const running = it.state === "running" && !it.stale;
+    const rows = [];
+    const row = (k, v, mono) => rows.push(`<div class="tb-k">${k}</div><div class="tb-v${mono ? " mono" : ""}">${v}</div>`);
+    if (n.last_thought) row(`Último pensamento · ${esc(agoShort(n.last_thought.ts))}`, esc(n.last_thought.text));
+    else if (n.thought_hidden) row("Último pensamento", "Este robô conta que pensou, mas não mostra o texto.");
+    if (n.last_text && (running || !it.response)) row(`Última coisa que disse · ${esc(agoShort(n.last_text.ts))}`, esc(n.last_text.text));
+    if (n.last_call) row(`Última chamada · ${esc(agoShort(n.last_call.ts))}${n.last_call.status === "running" ? " · rodando" : n.last_call.status === "error" ? " · deu erro" : ""}`,
+      `<strong>${esc(n.last_call.tool)}</strong> ${esc(n.last_call.text)}`, true);
+    if (!rows.length && ["done", "failed"].includes(it.state) && it.response) return "";
+    if (!rows.length) row("Ainda sem sinal", it.state === "queued" ? "Está na fila, esperando a vez." : it.state === "ready" ? "Está guardada. Só roda quando você mandar." : "Nada registrado sobre este despacho.");
+    return `<section class="tb-now ${esc(it.stale ? "failed" : it.state)}"><h3>${running ? "Agora" : "Onde parou"}</h3>${rows.join("")}</section>`;
+  }
+
+  function doneBlock(it) {
+    const n = it.now || {}, plan = n.plan || [], files = n.files || [];
+    const bits = joinMeta(n.calls_done ? pluralPt(n.calls_done, "chamada feita", "chamadas feitas") : "", n.calls_failed ? pluralPt(n.calls_failed, "deu erro", "deram erro") : "",
+      files.length ? pluralPt(files.length, "arquivo mexido", "arquivos mexidos") : "");
+    if (!bits && !plan.length) return "";
+    const mark = { done: "✓", doing: "▶" };
+    return `<section class="tb-sec"><h3>O que já fez</h3>
+      ${plan.length ? `<ul class="tb-plan">${plan.map((p) => `<li class="${p.status === "doing" ? "doing" : p.status === "done" ? "" : "open"}"><span>${mark[p.status] || "○"}</span><span>${esc(p.text || p.content || p.title)}</span></li>`).join("")}</ul>` : ""}
+      ${bits ? `<div class="tb-k" style="margin-top:8px">${esc(bits)}</div>` : ""}
+      ${files.length ? `<details class="tb-details" data-keep="files"><summary>Ver os arquivos</summary><div class="tb-tech">${esc(files.join("\n"))}</div></details>` : ""}</section>`;
+  }
+
+  function eventsBlock(it) {
+    const all = (it.events || []).filter((e) => !e.count_only);
+    const groups = [["all", "Tudo"], ["thinking", "Pensamentos"], ["call", "Chamadas"], ["text", "Falas"], ["error", "Erros"]];
+    const has = (e, k) => k === "all" || e.kind === k || (k === "error" && e.kind === "call" && e.status === "error");
+    const chips = groups.map(([k, t]) => [k, t, all.filter((e) => has(e, k)).length]).filter(([k, , n]) => k === "all" || n);
+    if (!chips.some(([k]) => k === kind)) kind = "all";
+    const list = all.filter((e) => has(e, kind)).reverse();
+    const rows = list.slice(0, shown).map((e) => {
+      const bad = e.kind === "call" && e.status === "error";
+      const text = e.kind === "call" ? `<strong>${esc(e.tool || "")}</strong> ${esc(e.text)}${e.detail ? `\n<span class="${bad ? "tb-bad" : "tb-k"}">${esc(e.detail)}</span>` : ""}` : esc(e.kind === "step" ? stepText(e.text) : e.text);
+      return `<div class="tb-ev ${esc(e.kind)}" title="${esc(KIND_NAME[e.kind] || "")}"><time>${esc(hhmm(e.ts))}</time><span aria-label="${esc(KIND_NAME[e.kind] || e.kind)}">${DispatchList.ICON[e.kind] || "•"}</span>
+        <div class="tx${e.kind === "call" ? " mono" : ""}">${text}</div></div>`;
+    }).join("");
+    return `<section class="tb-sec"><h3>Passo a passo, do mais novo ao mais antigo</h3>
+      ${FROM[it.events_from] ? `<div class="tb-k" style="margin:0 0 8px">${FROM[it.events_from]}</div>` : ""}
+      ${chips.length > 1 ? `<div class="tb-chips">${chips.map(([k, t, n]) => `<button type="button" data-kind="${k}" aria-pressed="${k === kind}">${t} (${n})</button>`).join("")}</div>` : ""}
+      ${rows || '<div class="empty-note">Nada registrado ainda.</div>'}
+      ${list.length > shown ? `<button type="button" class="tb-retry" id="ev-more" style="width:100%">ver mais ${Math.min(EVENTS_SHOWN, list.length - shown)}</button>` : ""}</section>`;
+  }
+
+  async function renderActions(it) {
+    const host = $("actions");
+    if (writing) return;
+    const b = [];
+    if (it.card) b.push(`<a class="btn" href="board.html?id=${encodeURIComponent(it.card.board)}&card=${encodeURIComponent(it.card.id)}">Cartão ${esc(it.card.num || it.card.title)}</a>`);
+    if (it.state === "ready") b.push(`<button type="button" class="btn primary" data-dp-act="start" data-id="${esc(it.id)}">Começar agora</button>`);
+    const queue = it.source === "agy-ponte";
+    if (queue && it.state === "failed") b.push(`<button type="button" class="btn primary" data-dp-act="retry" data-id="${esc(it.id)}">Tentar de novo</button>`);
+    if (queue && it.state !== "queued") b.push('<button type="button" class="btn" id="say">Mandar mensagem</button>');
+    if (it.archived) b.push(`<button type="button" class="btn" data-dp-back="${esc(it.id)}">Trazer de volta</button>`);
+    else if (it.state !== "running") b.push(letGoButton([`dispatch:${it.id}`], it.title));
+    host.innerHTML = b.length ? `<div class="tb-act">${b.join("")}</div>` : "";
+  }
+
+  function render(it) {
+    $("title").textContent = it.title || it.id;
+    const label = it.stale ? "sem sinal" : DispatchList.LABEL[it.state] || it.state;
+    const spent = it.duration_seconds != null ? `levou ${fmtDur(it.duration_seconds)}` : "";
+    $("meta").innerHTML = [`<span class="tb-state ${esc(it.state)}">${esc(label)}</span>`, it.archived ? "<span>deixado pra lá</span>" : "",
+      `<span>${esc(joinMeta(DispatchList.modelOf(it), it.machine))}</span>`,
+      `<span>${esc(joinMeta(it.updated_at ? fmtTs(it.last_sign_at || it.updated_at) : "", spent))}</span>`].filter(Boolean).join("");
+    const open = {};
+    bodyEl.querySelectorAll("details[data-keep]").forEach((d) => { open[d.dataset.keep] = d.open; });
+    const y = window.scrollY;
+    const tech = [it.model ? `modelo: ${it.model}` : "", it.folder ? `pasta: ${it.folder}` : "", `id: ${it.id}`, it.truncated ? "o registro é longo: aqui está só o fim dele" : ""].filter(Boolean).join("\n");
+    const answer = it.response ? `<section class="tb-sec"><h3>${it.state === "failed" ? "O que deu errado" : "Resposta"}</h3><pre class="mc-pre">${esc(it.response)}</pre></section>` : "";
+    bodyEl.innerHTML = (it.state === "running" ? nowBlock(it) + doneBlock(it) : answer + nowBlock(it) + doneBlock(it)) + eventsBlock(it) +
+      `<section class="tb-sec"><h3>Pedido</h3><pre class="mc-pre">${esc(it.request || it.title || "")}</pre></section>
+      ${it.log_tail ? `<details class="tb-details" data-keep="log"><summary>Fim do registro bruto</summary><div class="tb-tech">${esc(it.log_tail)}</div></details>` : ""}
+      <details class="tb-details" data-keep="tech"><summary>Pasta, modelo e identificação</summary><div class="tb-tech">${esc(tech)}</div></details>`;
+    bodyEl.querySelectorAll("details[data-keep]").forEach((d) => { if (open[d.dataset.keep]) d.open = true; });
+    window.scrollTo(0, y);
+    renderActions(it);
+  }
+
+  let busy = false;
+  async function load(first) {
     if (!id) { renderMissing(); return; }
-    let data;
+    if (busy) return;
+    busy = true;
     try {
-      data = await getJSON("/api/gui/delegations/" + encodeURIComponent(id));
+      const data = await getJSON(`/api/gui/delegations/${encodeURIComponent(id)}?rev=${encodeURIComponent(first ? "" : rev)}`);
+      if (!data.unchanged) { item = data.item; rev = data.rev || ""; render(item); }
     } catch (err) {
-      renderError(err);
-      return;
-    }
-    const it = data.item;
-    document.getElementById("title").textContent = it.title || it.id;
-    const who = it.executor || it.agent || (it.machine ? "agy · " + it.machine : (it.source || ""));
-    document.getElementById("meta").innerHTML = [
-      `<span class="tb-state tb-${esc(it.state)}">${esc(STATE_PT[it.state] || it.state)}</span>`,
-      who ? `<span>por ${esc(who)}</span>` : "",
-      joinMeta(it.updated_at ? fmtAgo(it.updated_at) : "", it.updated_at ? fmtTs(it.updated_at) : "")
-        ? `<span>${esc(joinMeta(it.updated_at ? fmtAgo(it.updated_at) : "", it.updated_at ? fmtTs(it.updated_at) : ""))}</span>` : "",
-    ].filter(Boolean).join("");
-
-    const techBits = [
-      it.model ? `<div class="tb-tech">modelo: ${esc(it.model)}${it.provider ? ` · provedor: ${esc(it.provider)}` : ""}</div>` : "",
-      it.folder ? `<div class="tb-tech">pasta: ${esc(it.folder)}</div>` : "",
-      (it.steps || []).length ? `<div class="tb-tech">${esc(stepLines(it.steps))}</div>` : "",
-    ].filter(Boolean).join("");
-
-    bodyEl.innerHTML = `
-      <div class="mc-sheet-block"><h4>Pedido</h4><pre class="mc-pre">${esc(it.request || it.title || "")}</pre></div>
-      ${techBits ? `<details class="tb-details"><summary>Pasta, modelo e passos</summary>${techBits}</details>` : ""}
-      <div id="tools"></div>
-      <div class="mc-sheet-block"><h4>${it.state === "failed" ? "Erro / Resposta" : "Resposta"}</h4>
-        ${it.response ? `<pre class="mc-pre">${esc(it.response)}</pre>` :
-          `<div class="empty-note">${it.state === "running" ? "Ainda rodando." : "Sem resposta registrada."}</div>`}</div>`;
-    TaskTools.mount(document.getElementById("tools"), it, (res) => {
-      if (res && res.new_task) setTimeout(() => { location.href = "task.html?id=" + encodeURIComponent(res.new_task); }, 1500);
-      else setTimeout(load, 1500);
-    });
+      if (!item) renderError(err);
+    } finally { busy = false; }
   }
 
   document.addEventListener("click", (ev) => {
-    if (ev.target.closest("#tb-retry")) load();
+    if (ev.target.closest("#tb-retry")) load(true);
+    if (ev.target.closest("#ev-more")) { shown += EVENTS_SHOWN; render(item); return; }
+    const chip = ev.target.closest("[data-kind]");
+    if (chip) { kind = chip.dataset.kind; shown = EVENTS_SHOWN; render(item); return; }
+    const row = ev.target.closest(".tb-ev");
+    if (row && !String(getSelection())) row.classList.toggle("open");
+    if (ev.target.closest("#say")) {
+      writing = true;
+      $("actions").innerHTML = `<form class="tb-form"><textarea required placeholder="O que ele deve fazer agora? Ele lê o pedido e a resposta anterior antes."></textarea>
+        <div class="tb-act"><button type="submit" class="btn primary">Enviar para a mesma fila</button><button type="button" class="btn" id="say-no">Cancelar</button></div></form>`;
+      $("actions").querySelector("textarea").focus();
+    }
+    if (ev.target.closest("#say-no")) { writing = false; renderActions(item); }
   });
-
-  load();
+  document.addEventListener("submit", async (ev) => {
+    if (!ev.target.closest(".tb-form")) return;
+    ev.preventDefault();
+    const text = ev.target.querySelector("textarea").value.trim();
+    if (!text) return;
+    const send = ev.target.querySelector("[type=submit]");
+    send.disabled = true;
+    try {
+      const out = await DispatchList.act(id, "message", { text });
+      writing = false;
+      if (out.new_task) setTimeout(() => { location.href = "task.html?id=" + encodeURIComponent(out.new_task); }, 1200);
+    } catch (err) {
+      send.disabled = false;
+      panelToast(/actions are off/.test(err.message) ? "Este painel está só para leitura. Para agir daqui, ligue ORACFIT_AGY_ACTIONS=1 no serviço." : `Não deu: ${err.message || err}`);
+    }
+  });
+  document.addEventListener("panel:changed", () => load(false));
+  load(true);
+  setInterval(() => { if (!document.hidden && !writing && item && ["running", "queued"].includes(item.state)) load(false); }, 3000);
   </script>
 </body>
 </html>

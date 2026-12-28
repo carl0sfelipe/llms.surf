@@ -88,28 +88,11 @@
   </main>
 
   <!-- Painel de detalhe da tarefa (pedido, progresso, resposta) -->
-  <div id="task-sheet-backdrop" class="mc-sheet-backdrop" hidden>
-    <div class="mc-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-      <div class="mc-sheet-head">
-        <h3 class="mc-sheet-title" id="sheet-title">Tarefa</h3>
-        <button type="button" class="mc-sheet-close" id="sheet-close" aria-label="Fechar">✕</button>
-      </div>
-      <div class="mc-sheet-body" id="sheet-body"></div>
-    </div>
-  </div>
-
   <script src="gui.js"></script>
-  <script src="task-tools.js"></script>
+  <script src="task-list.js"></script>
   <script>
   "use strict";
 
-  const STATE_LABEL = { running: "rodando", queued: "na fila", failed: "falhou", done: "concluída" };
-  const STATE_BADGE = {
-    running: "badge-nominal",
-    queued: "badge-warning",
-    failed: "badge-critical",
-    done: "badge-neutral",
-  };
   const DONE_INITIAL_CAP = 4;
   const VISIBLE_CAP = 5;
 
@@ -118,7 +101,6 @@
   let stateHealth = null;
   let stateHealthError = null;
   const expandedDone = new Set();
-  const itemCache = new Map();
   let shownRunning = VISIBLE_CAP;
   let shownFailed = VISIBLE_CAP;
 
@@ -150,19 +132,6 @@
   function formatMachineLabel(raw) {
     if (!raw) return "";
     return String(raw).replace("4090 (rented)", "4090 (alugada)");
-  }
-
-  function formatStepText(raw) {
-    let text = String(raw || "");
-    text = text.replace(/^queued on ([^ (]+)(?: \(folder ([^)]+)\))?/, (_, m, f) =>
-      `na fila em ${m}${f ? ` (pasta: ${shortPath(f)})` : ""}`);
-    text = text.replace(/^started on ([^ ]+)$/, (_, m) => `iniciada em ${m}`);
-    text = text.replace(/^answered in ([\d.]+)s$/, (_, s) => `respondida em ${s}s`);
-    text = text.replace(/^answered$/, "respondida");
-    text = text.replace(/^failed \(error file written by the queue\)$/, "falhou (erro registrado pela fila)");
-    text = text.replace(/^run started$/, "execução iniciada");
-    text = text.replace(/^state: (running|queued|done|failed)$/, (_, st) => `estado: ${STATE_LABEL[st] || st}`);
-    return text;
   }
 
   function quotaLevelClass(pct) {
@@ -212,33 +181,8 @@
       </div>`;
   }
 
-  function renderTaskCard(it) {
-    itemCache.set(it.id, it);
-    const badgeCls = STATE_BADGE[it.state] || "badge-neutral";
-    const lbl = STATE_LABEL[it.state] || it.state;
-    const executor = it.executor || it.agent || it.machine || "";
-    const meta = [];
-    if (executor) meta.push(`<span class="mc-meta-chip">${esc(executor)}</span>`);
-    if (it.state === "running" || it.state === "queued") {
-      const ago = fmtAgo(it.updated_at || it.created_at);
-      if (ago) meta.push(`<span class="mc-meta-chip">${esc(ago)}</span>`);
-    }
-    if (it.model) meta.push(`<span class="mc-meta-chip">${esc(it.model)}</span>`);
-    if (it.duration_seconds != null) meta.push(`<span class="mc-meta-chip">${esc(it.duration_seconds)}s</span>`);
-    if (it.state === "failed" && it.updated_at) meta.push(`<span class="mc-meta-date">${esc(fmtShortTs(it.updated_at))}</span>`);
-    if (it.folder) meta.push(`<span class="mc-meta-chip">pasta: ${esc(shortPath(it.folder))}</span>`);
-    return `
-      <button type="button" class="mc-task state-${esc(it.state)}" data-task-id="${esc(it.id)}">
-        <div class="mc-task-top">
-          <span class="${badgeCls}">${esc(lbl)}</span>
-          <span class="mc-task-id tech">${esc(it.task || it.id)}</span>
-        </div>
-        <div class="mc-task-title">${esc(it.title)}</div>
-        <div class="mc-task-meta">${meta.join(`<span aria-hidden="true">·</span>`)}</div>
-        ${it.state === "running" && it.live_tail && it.live_tail.length
-          ? `<div class="mc-task-meta tt-tail">${esc(it.live_tail.map((e) => e.text).join(" · ").slice(0, 220))}</div>` : ""}
-      </button>`;
-  }
+  // The same card of the Despachos page; a tap opens the one detail page, task.html.
+  const renderTaskCard = (it) => DispatchList.card(it);
 
   // "ver mais" inside a visible list: cap now, the rest appears on tap (user action, not page load).
   function listWithMore(cards, cap, onMore) {
@@ -247,6 +191,8 @@
       `<button type="button" class="mc-toggle-more" data-show-more="${onMore}">Mostrar mais ${cards.length - cap}</button>`;
     return { html, extra: cards.length - cap };
   }
+
+  const dayAgoIso = () => new Date(Date.now() - 24 * 3600 * 1000).toISOString();
 
   function renderNeedsCarlos() {
     const box = byId("needs-carlos");
@@ -297,11 +243,11 @@
       }
     }
 
-    const failedItems = (stateDelegations && stateDelegations.items || []).filter((x) => x.state === "failed");
+    const failedItems = (stateDelegations && stateDelegations.items || []).filter((x) => x.state === "failed" && !x.archived && x.updated_at >= dayAgoIso());
     for (const f of failedItems.slice(0, 4)) {
       hasCrit = true;
       items.push({
-        taskId: f.id,
+        href: "task.html?id=" + encodeURIComponent(f.id),
         badge: "badge-critical",
         tag: f.machine || f.executor || "falhou",
         text: `Falhou: ${f.title}`,
@@ -343,11 +289,6 @@
       `<div class="mc-need-title">Precisa de atenção (${items.length})</div>` +
       `<div class="mc-need-list">` +
       items.map((it) => {
-        if (it.taskId) {
-          return `<button type="button" class="mc-need-item" style="width:100%;font:inherit;cursor:pointer;text-align:left;" data-task-id="${esc(it.taskId)}">` +
-                 `<span class="mc-need-label">${esc(it.text)}</span>` +
-                 `<span class="${it.badge}">${esc(it.tag)}</span></button>`;
-        }
         return `<a class="mc-need-item" href="${esc(it.href)}">` +
                `<span class="mc-need-label">${esc(it.text)}</span>` +
                `<span class="${it.badge}">${esc(it.tag)}</span></a>`;
@@ -357,7 +298,7 @@
 
   // One flat activity view: running leads, then recent failures, the rest behind folds.
   function allItems() {
-    const items = (stateDelegations && stateDelegations.items) || [];
+    const items = ((stateDelegations && stateDelegations.items) || []).filter((x) => !x.archived);
     const activeRuns = (stateHome && stateHome.active_runs) || [];
     // Include running oracfit runs not already linked via active_delegations.
     const linkedRunIds = new Set(items.map((x) => x.run_id).filter(Boolean));
@@ -373,10 +314,6 @@
         state: "running",
         task: r.run_id,
         updated_at: r.started || "",
-        summary: `Execução ativa (${r.mode || "normal"})`,
-        steps: [{ ts: r.started || "", text: "run started" }],
-        thinking: [],
-        _localOnly: true,
       }));
     return items.concat(local);
   }
@@ -630,7 +567,8 @@
 
   function fillAtalhos(body) {
     body.innerHTML = `<div class="mc-quick-links">
-        <a class="mc-quick-link" href="delegations.html">Delegações</a>
+        <a class="mc-quick-link" href="board.html">Kanban</a>
+        <a class="mc-quick-link" href="pending.html">Espera por você</a>
         <a class="mc-quick-link" href="fronts.html">Frentes</a>
         <a class="mc-quick-link" href="media.html">Galeria</a>
         <a class="mc-quick-link" href="passos.html">Passo a passo</a>
@@ -641,95 +579,6 @@
         <a class="mc-quick-link" href="hitl.html">Calibração</a>
         <a class="mc-quick-link" href="incidents.html">Incidentes</a>
       </div>`;
-  }
-
-  function renderTaskSheetContent(it, loadingBody) {
-    const badgeCls = STATE_BADGE[it.state] || "badge-neutral";
-    const lbl = STATE_LABEL[it.state] || it.state;
-    const meta = [
-      `<span class="${badgeCls}">${esc(lbl)}</span>`,
-      (it.executor || it.agent || it.machine) ? `<span>${esc(it.executor || it.agent || it.machine)}</span>` : "",
-      it.model ? `<span class="mc-meta-chip">${esc(it.model)}</span>` : "",
-      it.duration_seconds != null ? `<span>${esc(it.duration_seconds)}s</span>` : "",
-      it.updated_at ? `<span class="mc-meta-date">${esc(fmtShortTs(it.updated_at))}</span>` : "",
-      it.folder ? `<span class="mc-meta-chip">pasta: ${esc(shortPath(it.folder))}</span>` : "",
-    ].filter(Boolean).join("");
-    const fullFolderHtml = it.folder
-      ? `<div class="mc-sheet-path">pasta completa: ${esc(it.folder)}</div>` : "";
-
-    const requestText = it.request != null && it.request !== ""
-      ? it.request
-      : (loadingBody ? "Buscando o pedido…" : it.title || "—");
-
-    const steps = it.steps || [];
-    const thinking = it.thinking || [];
-    const stepsHtml = steps.length
-      ? `<ul class="mc-steps">${steps.map((s) =>
-          `<li class="mc-step"><span class="mc-step-ts">${esc(fmtShortTs(s.ts))}</span><span>${esc(formatStepText(s.text))}</span></li>`
-        ).join("")}</ul>`
-      : `<div class="empty-note">Nenhum passo registrado ainda.</div>`;
-    const thinkHtml = thinking.length
-      ? `<details class="ver-mais" style="margin-top:8px;"><summary>Raciocínio (${thinking.length})</summary>` +
-        `<pre>${esc(thinking.map((t) => `${fmtShortTs(t.ts)}  ${t.text}`).join("\n"))}</pre></details>`
-      : "";
-
-    const responseText = it.response != null && it.response !== ""
-      ? it.response
-      : (it.summary || (loadingBody ? "Buscando a resposta…" : ""));
-    const responseHtml = responseText
-      ? `<pre class="mc-pre">${esc(responseText)}</pre>`
-      : `<div class="empty-note">${it.state === "running" ? "Ainda rodando — sem resposta final ainda." : (it.state === "queued" ? "Aguardando na fila." : "Sem resposta registrada.")}</div>`;
-
-    byId("sheet-title").textContent = it.title || it.id;
-    byId("sheet-body").innerHTML = `
-      <div class="mc-sheet-meta">${meta}</div>
-      ${fullFolderHtml}
-      <div class="mc-sheet-block">
-        <h4>Pedido</h4>
-        <pre class="mc-pre">${esc(requestText)}</pre>
-      </div>
-      <div class="mc-sheet-block">
-        <h4>Progresso (${pluralPt(steps.length, "passo", "passos")})</h4>
-        ${stepsHtml}
-        ${thinkHtml}
-      </div>
-      <div class="mc-sheet-block">
-        <h4>${it.state === "failed" ? "Erro / Resposta" : "Resposta"}</h4>
-        ${responseHtml}
-      </div>`;
-    if (window.TaskTools && !it._localOnly && !loadingBody) TaskTools.mount(byId("sheet-body"), it);
-  }
-
-  let activeSheetId = null;
-  async function openTaskSheet(id) {
-    const baseItem = itemCache.get(id);
-    if (!baseItem) return;
-    activeSheetId = id;
-    const backdrop = byId("task-sheet-backdrop");
-    backdrop.hidden = false;
-    document.body.style.overflow = "hidden";
-    renderTaskSheetContent(baseItem, !baseItem._localOnly);
-    if (baseItem._localOnly) return;
-    try {
-      const data = await getJSON("/api/gui/delegations/" + encodeURIComponent(id));
-      if (activeSheetId === id && data && data.item) {
-        itemCache.set(id, data.item);
-        renderTaskSheetContent(data.item, false);
-      }
-    } catch (err) {
-      if (activeSheetId === id) {
-        renderTaskSheetContent(baseItem, false);
-        byId("sheet-body").insertAdjacentHTML("afterbegin",
-          `<div class="alert-banner" style="margin-bottom:0;">Não deu para carregar os detalhes: ${esc(err.message || err)}</div>`);
-      }
-    }
-  }
-
-  function closeTaskSheet() {
-    if (window.TaskTools) TaskTools.unmount();
-    activeSheetId = null;
-    byId("task-sheet-backdrop").hidden = true;
-    document.body.style.overflow = "";
   }
 
   function updateTimestamp() {
@@ -784,11 +633,6 @@
       if (fold && !fold.open) fold.open = true;  // opens and fills through the toggle handler
       return;
     }
-    const taskBtn = ev.target.closest("[data-task-id]");
-    if (taskBtn) {
-      openTaskSheet(taskBtn.dataset.taskId);
-      return;
-    }
     const more = ev.target.closest("[data-show-more]");
     if (more) {
       const snap = foldsSnapshot();
@@ -814,14 +658,6 @@
     }
   });
 
-  byId("sheet-close").addEventListener("click", closeTaskSheet);
-  byId("task-sheet-backdrop").addEventListener("click", (ev) => {
-    if (ev.target === byId("task-sheet-backdrop")) closeTaskSheet();
-  });
-  document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && !byId("task-sheet-backdrop").hidden) closeTaskSheet();
-  });
-
   document.addEventListener("DOMContentLoaded", () => {
     const topRefresh = document.getElementById("topbar-refresh");
     if (topRefresh) {
@@ -838,6 +674,7 @@
     });
   });
 
+  document.addEventListener("panel:changed", loadCore);
   loadCore();
   loadHealth(false);
   setInterval(loadCore, 15000);

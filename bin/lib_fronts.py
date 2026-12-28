@@ -22,6 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+import lib_archive
+import lib_board
 import lib_delegations as dl
 import lib_media
 import lib_objectives as lo
@@ -100,11 +102,6 @@ def _media_row(media: dict) -> dict:
     }
 
 
-def _last_line(text) -> str:
-    lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
-    return lines[-1] if lines else ""
-
-
 def _question_text(logs_dir: Path, run_id: str) -> str:
     if not RUN_ID.match(run_id):
         return ""
@@ -141,18 +138,38 @@ def paused_runs(logs_dir: Path) -> list[dict]:
     return out
 
 
-def reply_rows(logs_dir: Path, items: list[dict]) -> list[dict]:
-    """Tasks that stopped on a question for the owner, newest first."""
+# The queue asks every agent to end with one of these lines, so the question is the line above, and a
+# task that says it stopped is a question too.
+CLOSING_LINE = re.compile(r"^TAREFA CONCLU[I\u00cd]DA\W*$", re.I)  # english-ok: line the queue asks for
+STOPPED_LINE = re.compile(r"^TAREFA PARADA\s*:\s*(.+)$", re.I)  # english-ok: line the queue asks for
+
+
+def question_of(text) -> str:
+    """What the answer leaves for the owner: its last line when it asks, or why the task stopped."""
+    lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
+    while lines and CLOSING_LINE.match(lines[-1].strip("*` ")):
+        lines.pop()
+    if not lines:
+        return ""
+    stopped = STOPPED_LINE.match(lines[-1].strip("*` "))
+    if stopped:
+        return stopped.group(1)
+    return lines[-1] if lines[-1].endswith("?") else ""
+
+
+def reply_rows(logs_dir: Path, items: list[dict], agy_queue: Path | None = None) -> list[dict]:
+    """Tasks that stopped on a question for the owner, newest first, without the ones let go."""
     out: list[dict] = []
+    gone, task_fronts = lib_archive.Archive(logs_dir), lo.task_fronts(agy_queue)
     for item in items:
         if item.get("source") != "agy-ponte" or item.get("state") != "done":
             continue
-        question = _last_line(item.get("response"))
-        if question.endswith("?"):
+        question = question_of(item.get("response"))
+        if question and not gone.dispatch(item, task_fronts.get(str(item.get("task")), [])):
             row = _task_row(item)
             row.update({"source": "agy-ponte", "text": question[:QUESTION_MAX], "ts": _iso(item.get("updated_at"))})
             out.append(row)
-    out.extend(paused_runs(logs_dir))
+    out.extend(r for r in paused_runs(logs_dir) if not gone.has(f"dispatch:run:{r['id']}", r["ts"]))
     out.sort(key=lambda r: str(r.get("ts") or ""), reverse=True)
     return out
 
@@ -161,8 +178,8 @@ def _card(front_id: str, title: str, members: list[dict], media_items: list[dict
           replies: list[dict], extra: dict) -> dict:
     ids = {it["id"] for it in members}
     running = [_run_row(it) for it in members if it.get("state") == "running"]
-    queued = [_task_row(it) for it in members if it.get("state") == "queued"]
-    failed = [_task_row(it) for it in members if it.get("state") == "failed"]
+    queued = [_task_row(it) for it in members if it.get("state") == "queued" and not it.get("archived")]
+    failed = [_task_row(it) for it in members if it.get("state") == "failed" and not it.get("archived")]
     answered = [it for it in members if it.get("state") in ("done", "failed")]
     media = [m for m in media_items if ids & {t["id"] for t in m["tasks"]}]
     latest = [_answer_row(it) for it in answered] + [_media_row(m) for m in media]
@@ -190,7 +207,10 @@ def build(logs_dir: Path, agy_queue: Path | None) -> dict:
     items = [it for it in delegations["items"] if it.get("source") == "agy-ponte"]
     objectives = lo.build(agy_queue, logs_dir)
     media_items = lib_media.build(logs_dir, agy_queue, items=delegations["items"])["items"]
-    replies = reply_rows(logs_dir, delegations["items"])
+    replies = reply_rows(logs_dir, delegations["items"], agy_queue)
+    gone, task_fronts = lib_archive.Archive(logs_dir), lo.task_fronts(agy_queue)
+    for it in items:
+        it["archived"] = gone.dispatch(it, task_fronts.get(str(it.get("task")), []))
     fronts: list[dict] = []
     linked: set[str] = set()
     for index, plan in enumerate(objectives.get("plans") or []):
@@ -200,7 +220,7 @@ def build(logs_dir: Path, agy_queue: Path | None) -> dict:
         fronts.append(_card(
             str(plan.get("id") or f"plan-{index + 1}"), str(plan.get("title") or ""), members, media_items, replies,
             {
-                "no_front": False, "goal": str(plan.get("goal") or ""), "due": str(plan.get("due") or ""),
+                "no_front": False, "archived": bool(plan.get("archived")), "goal": str(plan.get("goal") or ""), "due": str(plan.get("due") or ""),
                 "note": str(plan.get("note") or ""),
                 "progress": {"done": plan.get("done", 0), "total": plan.get("total", 0),
                              "pct": plan.get("progress_pct", 0)},
@@ -223,11 +243,11 @@ def build(logs_dir: Path, agy_queue: Path | None) -> dict:
     }
 
 
-def _votes_waiting(agy_queue: Path | None) -> dict:
+def _votes_waiting(agy_queue: Path | None, gone=None) -> dict:
     """The rounds of the votes folder that still wait for the owner's vote. A read error here must
     never break the page that shows the count: it reports votes_ok=false instead of lying."""
     try:
-        return {"ok": True, "count": lib_votes.waiting_count(agy_queue)}
+        return {"ok": True, "count": lib_votes.waiting_count(agy_queue, gone)}
     except Exception:  # noqa: BLE001 — an unreadable votes folder is reported, not fatal
         return {"ok": False, "count": 0}
 
@@ -236,12 +256,14 @@ def waiting_from(logs_dir: Path, items: list[dict], media_items: list[dict],
                  agy_queue: Path | None = None) -> dict:
     """What waits for the owner, everywhere: media without a decision + tasks that asked a question
     + vote rounds without a vote."""
-    replies = reply_rows(logs_dir, items)
+    replies = reply_rows(logs_dir, items, agy_queue)
     pending = sum(1 for m in media_items if m["state"] == "pending")
-    votes = _votes_waiting(agy_queue)
+    votes = _votes_waiting(agy_queue, lib_archive.Archive(logs_dir))
+    cards = sum(len(lib_board.deciding(logs_dir, name)) for name in lib_board.names(logs_dir))
     return {
         "ok": True, "media": pending, "reply": len(replies), "votes": votes["count"],
-        "votes_ok": votes["ok"], "total": pending + len(replies) + votes["count"],
+        "votes_ok": votes["ok"], "cards": cards, "cards_href": "board.html?filter=wait",
+        "total": pending + len(replies) + votes["count"] + cards,
         "media_href": "media.html?filter=pending", "votes_href": "vote.html",
         "replies": replies[:REPLY_CAP],
     }

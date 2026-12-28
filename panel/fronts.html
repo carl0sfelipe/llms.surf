@@ -37,6 +37,7 @@
     .fr-goal { font-size: 14px; }
     .fr-stalled { font-size: 14px; }
     .fr-link { font-size: 14px; }
+    .fr-close { margin-top: 10px; display: flex; justify-content: flex-end; }
   </style>
 </head>
 <body class="gui" data-page="fronts">
@@ -71,6 +72,8 @@
   const byId = (id) => document.getElementById(id);
 
   let frontsData = {};
+
+  let closedOpen = false;
 
   function runHtml(r) {
     // Queue data may lack "name"; fall back to the title so no line renders empty.
@@ -142,6 +145,9 @@
            <div class="fold-body" data-fill="latest"></div>
          </details>`
       : "";
+    const close = f.no_front ? "" : f.archived
+      ? `<button type="button" class="btn" data-back="front:${esc(f.id)}">Trazer de volta</button>`
+      : letGoButton([`front:${f.id}`], title, "Encerrar a frente");
     const stalled = (f.stalled || []).length
       ? `<div class="fr-stalled">Parado: ${f.stalled.map(esc).join(" · ")}</div>`
       : "";
@@ -154,11 +160,12 @@
       ${waitBox(f)}
       ${queueBlock}
       ${historyBlock}
+      ${close ? `<div class="fr-close">${close}</div>` : ""}
     </section>`;
   }
 
   function renderTiles(d) {
-    const fronts = (d.fronts || []).filter((f) => !f.no_front);
+    const fronts = (d.fronts || []).filter((f) => !f.no_front && !f.archived);
     const running = (d.fronts || []).reduce((a, f) => a + f.running.length, 0);
     const waiting = (d.waiting && d.waiting.ok) ? d.waiting.total : 0;
     byId("tiles").innerHTML = `
@@ -233,7 +240,8 @@
     frontsData = d;
     renderWaiting(byId("waiting-box"), d.waiting);
     renderTiles(d);
-    const fronts = d.fronts || [];
+    const fronts = (d.fronts || []).filter((f) => !f.archived);
+    const closed = (d.fronts || []).filter((f) => f.archived);
     const o = d.objectives || {};
     let note = "";
     if (d.error) note = d.error;
@@ -241,7 +249,10 @@
     const host = byId("fronts");
     host.innerHTML = d.error
       ? `<div class="alert-banner">${esc(d.error)}</div>`
-      : (fronts.length ? fronts.map(frontHtml).join("") : '<div class="empty-note">Nenhuma frente e nenhuma tarefa na fila ainda.</div>');
+      : (fronts.length ? fronts.map(frontHtml).join("") : '<div class="empty-note">Nenhuma frente e nenhuma tarefa na fila ainda.</div>') +
+        (closed.length ? `<details class="ver-mais" id="closed-fronts"${closedOpen ? " open" : ""}><summary>Frentes encerradas (${closed.length})</summary>${closed.map(frontHtml).join("")}</details>` : "");
+    const fold = byId("closed-fronts");
+    if (fold) fold.addEventListener("toggle", () => { closedOpen = fold.open; });
     byId("source").textContent = note || (o.path ? "Fonte: " + o.path : "");
     byId("last-updated").textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR", {
       hour: "2-digit", minute: "2-digit", second: "2-digit",
@@ -256,7 +267,10 @@
 
   document.addEventListener("click", (ev) => {
     if (ev.target.closest("#topbar-refresh")) load();
+    const back = ev.target.closest("[data-back]");
+    if (back) bringBack([back.dataset.back]);
   });
+  document.addEventListener("panel:changed", () => load(false));
 
   load(true);
   setInterval(() => load(false), 15000);

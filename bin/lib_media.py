@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+import lib_archive
 import lib_delegations as dl
 import lib_objectives as lo
 
@@ -35,7 +36,7 @@ MEDIA_FOLDER = "midia"  # english-ok: the queue's own folder name
 REVIEWS_FILE = "media-reviews.jsonl"
 FILE_URL = "/api/gui/media/file"
 DECISIONS = ("approve", "reject")
-STATES = ("pending", "approved", "rejected")
+STATES = ("pending", "approved", "rejected", "archived")
 STATE_OF = {"approve": "approved", "reject": "rejected"}
 MAX_FILES = 2000
 MAX_FILE_BYTES = 512 * 1024 * 1024
@@ -306,6 +307,7 @@ def build(logs_dir: Path, agy_queue: Path | None = None, items: list[dict] | Non
         items = dl.build(logs_dir, agy_queue)["items"]
     found, skipped, cut = scan(roots)
     by_sha = review_by_sha(read_reviews(logs_dir))
+    gone, task_fronts = lib_archive.Archive(logs_dir), lo.task_fronts(agy_queue)
     out: list[dict] = []
     for root, real in found:
         try:
@@ -327,6 +329,9 @@ def build(logs_dir: Path, agy_queue: Path | None = None, items: list[dict] | Non
             "url": FILE_URL + "?path=" + quote(str(real), safe=""),
         }
         item["fronts"] = fronts_for(item, plans or [])
+        if item["state"] == "pending" and (gone.has(f"media:{item['path']}", item["updated_at"]) or any(
+                gone.has(f"front:{f}", item["updated_at"]) for t in item["tasks"] for f in task_fronts.get(t["name"], []))):
+            item["state"] = "archived"  # the owner let it go: not waiting, still in the gallery
         out.append(item)
     out.sort(key=lambda m: (m["updated_at"], m["name"]), reverse=True)
     counts = {s: sum(1 for m in out if m["state"] == s) for s in STATES}

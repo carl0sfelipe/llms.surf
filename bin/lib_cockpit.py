@@ -28,6 +28,7 @@ from pathlib import Path
 
 import lib_delegations as dl
 import lib_objectives
+import lib_pace_alerts
 import lib_pacing as lp
 import lib_pacing_sources as ps
 
@@ -560,6 +561,9 @@ def _advice(sub: dict, row: dict) -> str:
         return "wait_reset"
     if sub.get("agent_blocked"):
         return "stop"
+    alert = row.get("pace_alert") or {}
+    if alert.get("kind") in ("brake", "save"):  # the zone counts an extra reset as quota at hand; the alert does not
+        return lib_pace_alerts.ADVICE[alert["kind"]]
     return PACE_ADVICE.get(str(sub.get("zone") or ""), "measuring")
 
 
@@ -581,6 +585,7 @@ def _quota_row(base: dict, sub: dict, now: datetime) -> dict:
                     "reset_at": h["reset_at"], "dry_before_reset": h["dry_before_reset"],
                     "eta_at": None if head.get("exhausted") else _eta_at(now, head.get("eta_hours")),
                     "estimated": h["estimated"], "extra_resets": h["extra_resets"]})
+    row["pace_alert"] = lib_pace_alerts.for_subscription(sub, now)
     row["advice"] = _advice(sub, row)
     return row
 

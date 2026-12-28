@@ -27,13 +27,17 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # loaded by path in some tests
+import lib_sessions  # noqa: E402
+
 STATES = ("queued", "running", "done", "failed")
-ID_RE = re.compile(r"^[a-z0-9][a-z0-9:._-]{0,80}$")
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._-]{0,180}$")
 AGY_DEFAULT_MODEL = os.environ.get("AGY_MODELO", "gemini-helium-high")  # english-ok: the queue's env var
 AGY_DEFAULT_EXECUTOR = "antigravity"
 # The model each queue executor runs when the task names none (the Beelink wrappers' defaults).
@@ -81,15 +85,18 @@ def append(logs_dir: Path, record: dict) -> dict:
 
 
 def create(logs_dir: Path, title: str, agent: str, model: str = "", source: str = "mcp",
-           task: str = "", state: str = "queued") -> dict:
+           task: str = "", state: str = "queued", card: dict | None = None) -> dict:
     title = _clip(title, 200).strip()
     if not title:
         raise ValueError("title is required")
     if state not in STATES:
         raise ValueError(f"state must be one of {', '.join(STATES)}")
     did = new_id()
-    append(logs_dir, {"op": "create", "id": did, "title": title, "agent": _clip(agent, 80),
-                      "model": _clip(model, 120), "source": source, "task": task})
+    rec = {"op": "create", "id": did, "title": title, "agent": _clip(agent, 80),
+           "model": _clip(model, 120), "source": source, "task": task}
+    if card:
+        rec["card"] = card
+    append(logs_dir, rec)
     append(logs_dir, {"op": "state", "id": did, "state": state})
     return {"id": did}
 
@@ -145,13 +152,18 @@ def fold_store(records: list[dict]) -> dict[str, dict]:
                 "task": rec.get("task", ""), "state": "queued", "summary": "",
                 "created_at": ts, "updated_at": ts, "steps": [], "thinking": [], "run_id": "",
             }
+            if isinstance(rec.get("card"), dict):
+                items[did]["card_ref"] = rec["card"]
             continue
         item = items.get(did)
         if item is None:
             continue
         item["updated_at"] = ts
         if op == "link":
-            item["task"] = str(rec.get("task", ""))
+            if rec.get("task"):
+                item["task"] = str(rec["task"])
+            if rec.get("session_id"):
+                item["session_id"] = str(rec["session_id"])
         elif op == "step":
             order += 1  # several notes may share one second: keep the order they were written in
             entry = {"ts": ts, "seq": order, "text": rec.get("text", "")}
@@ -225,7 +237,9 @@ def _mtime_iso(path: Path) -> str:
 
 
 def _to_utc(stamp) -> str:
-    """'2026-12-21T13:47:47-0300' (the queue's local time) -> '2026-12-21T16:47:47Z'."""
+    """'2026-12-21T13:47:47-0300' (the queue's local time) -> '2026-12-21T16:47:47Z'; also epoch seconds."""
+    if isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and 1e9 < stamp < 1e11:
+        return datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if not isinstance(stamp, str) or not stamp:
         return ""
     for fmt in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S.%f%z"):
@@ -403,6 +417,7 @@ def read_agy_queue(queue_dir: Path, machine: str | None = None,
                                ("state", "silent_seconds", "waiting_on", "limit", "retries")}
         live = live_path(answers_dir, name)
         item["live"] = live.is_file()
+        item["card_ref"] = lib_sessions.card_ref("\n".join(body[:60]))
         if state == "running" and item["live"]:
             item["live_tail"] = live_tail(live)
         if include_body:

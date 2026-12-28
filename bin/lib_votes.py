@@ -271,7 +271,7 @@ def _round_payload(round_data: dict, voted: bool, last_vote: str | None,
             "voted": voted, "last_vote": last_vote, "options": options}
 
 
-def payload(agy_queue: Path | None) -> dict:
+def payload(agy_queue: Path | None, gone=None) -> dict:
     """GET /api/gui/votes: the rounds, what is still pending, no paths, blind until voted."""
     base = votes_dir()
     if base is None:
@@ -280,18 +280,20 @@ def payload(agy_queue: Path | None) -> dict:
     last = _last_vote_by_round(read_votes(base))
     captions = load_captions(base)
     out = [_round_payload(r, r["id"] in last, last.get(r["id"]), captions.get(r["id"])) for r in rounds]
-    return {"ok": True, "configured": True, "pending": sum(1 for r in out if not r["voted"]),
+    for r in out:
+        r["archived"] = bool(gone and not r["voted"] and gone.has(f"vote:{r['id']}"))
+    return {"ok": True, "configured": True, "pending": sum(1 for r in out if not r["voted"] and not r["archived"]),
             "rounds": out, "skipped": skipped}
 
 
-def waiting_count(agy_queue: Path | None = None) -> int:
+def waiting_count(agy_queue: Path | None = None, gone=None) -> int:
     """How many rounds still wait for a vote; 0 when the folder is not configured."""
     base = votes_dir()
     if base is None:
         return 0
     rounds, _skipped = load_rounds(agy_queue)
     voted = set(_last_vote_by_round(read_votes(base)))
-    return sum(1 for r in rounds if r["id"] not in voted)
+    return sum(1 for r in rounds if r["id"] not in voted and not (gone and gone.has(f"vote:{r['id']}")))
 
 
 def _export_line(vote: dict, rounds: list[dict]) -> dict:

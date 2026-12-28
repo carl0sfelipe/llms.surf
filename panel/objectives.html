@@ -151,6 +151,8 @@
       ${nextHtml}
       ${restHtml}
       ${doneHtml}
+      <div style="margin-top:10px">${p.archived ? `<button type="button" class="btn" data-back="front:${esc(p.id)}">Trazer de volta</button>`
+        : letGoButton([`front:${p.id}`], p.title, p.done === p.total ? "Guardar o plano" : "Encerrar o plano")}</div>
     </section>`;
   }
 
@@ -174,7 +176,9 @@
     }
     const y = keepView ? window.scrollY : 0;
     const openMap = keepView ? snapshotOpen(plansEl) : {};
-    plansEl.innerHTML = plans.map((p, pi) => planCard(p, pi)).join("");
+    const closed = plans.filter((p) => p.archived);
+    plansEl.innerHTML = (plans.filter((p) => !p.archived).map((p) => planCard(p, p.id)).join("") || '<div class="empty-note">Nenhum plano aberto.</div>') +
+      (closed.length ? `<details class="ob-about" data-keep="closed"><summary>Planos encerrados (${closed.length})</summary>${closed.map((p) => planCard(p, p.id)).join("")}</details>` : "");
     restoreOpen(plansEl, openMap);
     if (keepView) window.scrollTo(0, y);
   }
@@ -196,11 +200,12 @@
     if (keepView && sig === lastSig) return;
     lastSig = sig;
 
-    const total = plans.reduce((a, p) => a + p.total, 0);
-    const done = plans.reduce((a, p) => a + p.done, 0);
-    const stalled = plans.reduce((a, p) => a + p.stalled.length, 0);
+    const open = plans.filter((p) => !p.archived);
+    const total = open.reduce((a, p) => a + p.total, 0);
+    const done = open.reduce((a, p) => a + p.done, 0);
+    const stalled = open.reduce((a, p) => a + p.stalled.length, 0);
     document.getElementById("tiles").innerHTML = `
-      <div class="data-tile"><div class="data-tile-label">planos</div><div class="data-tile-value">${plans.length}</div></div>
+      <div class="data-tile"><div class="data-tile-label">planos</div><div class="data-tile-value">${open.length}</div></div>
       <div class="data-tile"><div class="data-tile-label">tarefas feitas</div><div class="data-tile-value ok">${done}/${total}</div></div>
       <div class="data-tile"><div class="data-tile-label">paradas</div><div class="data-tile-value ${stalled ? "crit" : "ok"}">${stalled}</div></div>`;
     renderPlans(d, keepView);
@@ -209,7 +214,10 @@
 
   document.addEventListener("click", (ev) => {
     if (ev.target.closest("#ob-retry")) load(false);
+    const back = ev.target.closest("[data-back]");
+    if (back) bringBack([back.dataset.back]);
   });
+  document.addEventListener("panel:changed", () => load(true));
 
   load(false);
   setInterval(() => load(true), 15000);

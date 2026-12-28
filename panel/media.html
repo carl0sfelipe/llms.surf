@@ -111,9 +111,9 @@
   "use strict";
   // Media gallery: thumbnail grid of /api/gui/media, full-screen viewer on tap, review via /api/gui/media/review.
   // Video and audio load only inside the viewer; the page never refreshes itself (playback safety).
-  const STATE_LABEL = { pending: "aguardando", approved: "aprovado", rejected: "recusado" };
-  const STATE_BADGE = { pending: "badge-warning", approved: "badge-nominal", rejected: "badge-critical" };
-  const FILTER_LABEL = { pending: "Aguardando", approved: "Aprovados", rejected: "Recusados", all: "Todos" };
+  const STATE_LABEL = { pending: "aguardando", approved: "aprovado", rejected: "recusado", archived: "deixado pra lá" };
+  const STATE_BADGE = { pending: "badge-warning", approved: "badge-nominal", rejected: "badge-critical", archived: "badge-neutral" };
+  const FILTER_LABEL = { pending: "Aguardando", approved: "Aprovados", rejected: "Recusados", archived: "Deixados pra lá", all: "Todos" };
   const KIND_LABEL = { all: "tudo", video: "vídeos", image: "imagens", audio: "áudios" };
   const KIND_ONE = { video: "vídeo", image: "imagem", audio: "áudio" };
   const KIND_ICON = { video: "🎬", image: "🖼️", audio: "🎧" };
@@ -131,6 +131,7 @@
   let shown = PAGE;
   let csrf = null;
   let viewerPath = null;
+  let announced = false;
 
   const byId = (id) => document.getElementById(id);
 
@@ -172,6 +173,11 @@
       <span class="md-thumb-kind">${esc(KIND_ONE[it.kind] || it.kind)} — toque para ver</span></button>`;
   }
 
+  function archiveHtml(it) {
+    if (it.state === "pending") return letGoButton([`media:${it.path}`], it.name);
+    return it.state === "archived" ? `<button type="button" class="btn" data-back="media:${esc(it.path)}">Trazer de volta</button>` : "";
+  }
+
   function cardHtml(it) {
     return `<article class="panel md-card${it.path === focusPath ? " md-focus" : ""}" data-path="${esc(it.path)}" id="file-${esc(it.sha256.slice(0, 12))}">
       ${thumbHtml(it)}
@@ -183,6 +189,7 @@
       <div class="md-actions">
         <button type="button" class="btn approve${it.state === "approved" ? " chosen" : ""}" data-decision="approve">Aprovar</button>
         <button type="button" class="btn reject${it.state === "rejected" ? " chosen" : ""}" data-decision="reject">Recusar</button>
+        ${archiveHtml(it)}
       </div>
       <div class="md-result" aria-live="polite"></div>
     </article>`;
@@ -291,6 +298,8 @@
       items[items.indexOf(it)] = next;
       counts = data.counts || counts;
       renderFilters();
+      announced = true;
+      panelChanged();  // the other pages count what waits
       const message = decision === "approve"
         ? "Aprovado. Agora ele aparece em \"Aprovados\"."
         : "Recusado. Agora ele aparece em \"Recusados\".";
@@ -331,6 +340,7 @@
       <div class="md-actions" data-path="${esc(it.path)}">
         <button type="button" class="btn approve${it.state === "approved" ? " chosen" : ""}" data-decision="approve">Aprovar</button>
         <button type="button" class="btn reject${it.state === "rejected" ? " chosen" : ""}" data-decision="reject">Recusar</button>
+        ${archiveHtml(it)}
       </div>`;
     const backdrop = byId("viewer-backdrop");
     backdrop.hidden = false;
@@ -402,6 +412,8 @@
       if (ok && root.id === "viewer-bar") setTimeout(advanceViewer, 700);
       return;
     }
+    const back = ev.target.closest("[data-back]");
+    if (back) { bringBack([back.dataset.back]); return; }
     if (ev.target.closest("#viewer-close")) { closeViewer(); return; }
     if (ev.target === byId("viewer-backdrop")) { closeViewer(); return; }
     if (ev.target.closest("#more")) { renderList(false); return; }
@@ -413,6 +425,20 @@
   });
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !byId("viewer-backdrop").hidden) closeViewer();
+  });
+
+  // Letting a file go, here or on another page: read again, and in the viewer walk to the next one.
+  document.addEventListener("panel:changed", async () => {
+    if (announced) { announced = false; return; }  // our own review already updated the screen
+    const watching = viewerPath && !byId("viewer-backdrop").hidden;
+    const before = watching ? visible().map((x) => x.path) : [];
+    await load(false);
+    if (!watching) return;
+    const now = items.find((x) => x.path === viewerPath);
+    if (now && now.state !== "archived") return;
+    const rest = visible();
+    const next = before.slice(before.indexOf(viewerPath) + 1).map((p) => rest.find((x) => x.path === p)).find(Boolean) || rest[0];
+    if (next) openViewer(next); else closeViewer();
   });
 
   load(true);
