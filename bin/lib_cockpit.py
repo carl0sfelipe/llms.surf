@@ -31,6 +31,7 @@ import lib_objectives
 import lib_pace_alerts
 import lib_pacing as lp
 import lib_pacing_sources as ps
+import lib_quota_relay
 
 # A "running" entry with no update this long is unknown, not alive. The waste list uses the same limit,
 # so one screen never says "running" and "silent stop" about the same work.
@@ -756,7 +757,7 @@ def snapshot(logs_dir: Path, agy_queue: Path | None = None, now: datetime | None
     objectives carry `ok`/`present`/`error`, and the pacing `sources` list is passed through.
     """
     now = now or datetime.now(timezone.utc)
-    pacing = ps.build(agy_queue, now)
+    pacing = lib_quota_relay.build(logs_dir, agy_queue, now)
     act = activity(logs_dir, agy_queue, now, gpu_reading)
     objectives = lib_objectives.build(agy_queue, logs_dir)
     waste = wastes(logs_dir, agy_queue, now)

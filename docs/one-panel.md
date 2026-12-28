@@ -21,11 +21,26 @@ place kept waiting in another. This is the map after the pages were joined, and 
 
 `tests/test-one-panel.sh` holds these rules: it does one thing on one page and reads the others.
 
+## Divided by project
+
+The panel is one place for all the work, and a game, a shop or the panel itself is one project in it.
+`bin/lib_projects.py` keeps the registry (`<logs>/projects.jsonl`, append-only): which boards, folder
+names and memory names belong to each. A board nobody claimed is a project by itself. A dispatch goes
+with its card, or else with its folder; what matches nothing is listed apart on
+`projects.html`, where one tap says whose it is, for what exists and for what comes later.
+
+`board.html?id=all` is every board in one. Nothing is stored for it: each card is read from its own
+board and written back there, so the two views cannot disagree. A board with columns of its own fits in
+the common ones (its last column is done, the others wait), and the order inside a project is only
+changed on the project's board. The project chosen on one page holds on the others
+(`ProjectPick`, `panel/gui.js`).
+
 ## The pages
 
 | Page | Reads | Writes | Before |
 |---|---|---|---|
 | Agora `home.html` | dispatches, waiting counts, health | let go | counted old failures for ever |
+| Projetos `projects.html` | registry + everything below, per project | the registry | did not exist |
 | Kanban `board.html` | `<logs>/boards/*.jsonl` + dispatches + plan pace | cards, decisions, hand to an agent, link | lived outside the panel |
 | Despachos `dispatches.html` | the one list | start, retry, let go | only the old runner's ledger: nothing newer than the last run made with it |
 | One dispatch `task.html` | session, live log or steps, whichever knows more | retry, message, let go | request and answer only |
@@ -48,6 +63,7 @@ Still reading only their own file: the failures of Passo a passo (old ledger), E
 | parked queue task (`prontas*/`) | `ready:<machine>:<name>` | none: not started |
 | OpenCode session on this machine | `oc:<machine>:<session>` | all (`bin/lib_sessions.py`, reads `opencode.db` read-only) |
 | OpenCode session on another machine | same | all, sent by `bin/session-report.py` |
+| any agent, any machine, recorded by an AI Memory server | `mem:<session>` | requests, answers and calls; it does not record thoughts (`bin/lib_memory.py`) |
 | connector (`track`, `delegate`) | `d-…` | what the agent reports |
 | old runner | `run:<id>`, `led:<hash>` | its events |
 
@@ -56,6 +72,19 @@ or shown.
 
 `bin/session-report.py` runs on the other machine, with the panel's address and token, and posts what
 changed to `POST /api/agent/session` (Bearer token only, so a page in the owner's browser cannot).
+
+## A panel far from the agents
+
+The panel may run on a server where no agent runs. Three things feed it then:
+
+- the queue, as a clone kept up to date;
+- an AI Memory server: `ORACFIT_MEMORY_URL`, `ORACFIT_MEMORY_TOKEN_FILE` and `ORACFIT_HOME_MACHINES`
+  (`"user:machine …"`, because the memory knows the folder of a session and not its computer). It is
+  swept in the background, only with reads, and the pages never wait for it. The token stays on the
+  server; tool output is masked and cut before it reaches a page;
+- `bin/session-report.py --quotas` on each computer: OpenCode sessions with their thoughts, and what the
+  plans measured there have left (`bin/lib_quota_relay.py`). The freshest reading of a plan wins; a
+  computer that stops reporting leaves its last numbers marked as old. Keys never travel.
 
 ## Cards and dispatches
 

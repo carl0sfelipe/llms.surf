@@ -73,10 +73,11 @@ GUI (2026-08-13) — endpoints READ-ONLY, exceto /api/ring-score:
   /api/gui/open        -> everything that waits for the owner, from every source, and what was let go
   /api/gui/archive (POST) -> {op: archive|restore, keys} + X-CSRF-Token: "let it go", valid on every page
                           (bin/lib_archive.py); nothing is deleted
-  /api/gui/boards, /api/gui/board?id= (GET) -> the Kanban boards kept on this machine (bin/lib_board.py)
+  /api/gui/boards, /api/gui/board?id= (GET) -> the Kanban boards kept on this machine (bin/lib_board.py); id=all joins them
+  /api/gui/projects (GET, POST) -> the owner's projects: what moves and waits in each, what belongs to none (bin/lib_projects.py)
   /api/gui/board (POST) -> {board, op: create|update|delete|link|unlink, id, set, dispatch} + X-CSRF-Token
   /api/gui/board/dispatch (POST) -> hand a card to a queue executor (needs ORACFIT_AGY_ACTIONS=1)
-  /api/agent/session (POST) -> a session reported by bin/session-report.py on another machine; Bearer only
+  /api/agent/session (POST) -> a session, or the quotas ({machine, quotas}: bin/lib_quota_relay.py), reported by bin/session-report.py on another machine; Bearer only
   /api/gui/cockpit     -> one read-only aggregate: quotas, balances, no-meter plans, activity, GPU,
                           objectives and wastes, with freshness/error per source (bin/lib_cockpit.py)
   /api/gui/fronts      -> one card per plan of objetivos.yml: running queue tasks (last live event),
@@ -341,6 +342,7 @@ import lib_dispatches  # noqa: E402
 import lib_fronts  # noqa: E402
 import lib_media  # noqa: E402
 import lib_objectives  # noqa: E402
+import lib_memory  # noqa: E402
 import lib_pace_alerts  # noqa: E402
 import lib_pacing_sources  # noqa: E402
 import lib_secrets  # noqa: E402
@@ -348,6 +350,8 @@ import lib_sessions  # noqa: E402
 import lib_health  # noqa: E402
 import lib_mcp  # noqa: E402
 import lib_sounds  # noqa: E402
+import lib_projects  # noqa: E402
+import lib_quota_relay  # noqa: E402
 import lib_votes  # noqa: E402
 
 MCP_PATH = "/mcp"
@@ -2203,10 +2207,35 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
     def _dispatches(self) -> dict:
         return lib_dispatches.build(self.oracfit_root, self.logs_dir, self.agy_queue)
 
+    def _projects(self) -> dict[str, dict]:
+        return lib_projects.registry(self.logs_dir, lib_board.titles(self.logs_dir))
+
+    def _handle_projects(self) -> None:
+        projects, items = self._projects(), self._dispatches()["items"]
+        boards = {name: lib_board.payload(self.logs_dir, name, items) for name in lib_board.names(self.logs_dir)}
+        memory = lib_memory.read()
+        self._json_response(200, {"ok": True, **lib_projects.overview(projects, items, boards, self._open_things()["things"], lib_memory.projects()),
+                                  "memory": {k: memory[k] for k in ("on", "at", "error")}})
+
+    def _handle_project_write(self) -> None:
+        body = self._csrf_body()
+        if body is None:
+            return
+        changes = body.get("set")
+        try:
+            project = lib_projects.write(self.logs_dir, str(body.get("id", "")), changes if isinstance(changes, dict) else {})
+        except lib_projects.ProjectError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        lib_dispatches.forget()
+        self._json_response(200, {"ok": True, "project": project})
+
     def _handle_board_read(self, qs: dict[str, list[str]]) -> None:
         board = (qs.get("id") or [""])[0]
         try:
-            payload = lib_board.payload(self.logs_dir, board, self._dispatches()["items"], self._pace_alerts())
+            items, alerts = self._dispatches()["items"], self._pace_alerts()
+            payload = (lib_board.general(self.logs_dir, items, self._projects(), alerts) if board == lib_board.ALL
+                       else lib_board.payload(self.logs_dir, board, items, alerts))
         except lib_board.BoardError as exc:
             self._json_response(404, {"ok": False, "error": str(exc)})
             return
@@ -2232,7 +2261,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         def read() -> None:
             alerts = state["alerts"]
             try:
-                alerts = lib_pace_alerts.build(lib_pacing_sources.build(self.agy_queue)["subscriptions"])
+                alerts = lib_pace_alerts.build(lib_quota_relay.build(self.logs_dir, self.agy_queue)["subscriptions"])
             except Exception as exc:  # noqa: BLE001 — a meter that fails must not take a page down
                 print(f"pace alerts failed: {exc}", flush=True)
             with lock:
@@ -2257,7 +2286,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         return lib_archive.open_things(
             items, lib_fronts.reply_rows(self.logs_dir, bodies, self.agy_queue),
             lib_media.build(self.logs_dir, self.agy_queue, items=bodies)["items"], lib_votes.payload(self.agy_queue, gone).get("rounds") or [],
-            self._media_plans(), acao_lib.open_list(self._owner_actions_path()), boards, gone)
+            self._media_plans(), acao_lib.open_list(self._owner_actions_path()), boards, gone, projects=self._projects())
 
     def _handle_open_things(self) -> None:
         try:
@@ -2377,7 +2406,10 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if body is None:
             return
         try:
-            out = lib_sessions.save_remote(self.logs_dir, body)
+            if isinstance(body.get("quotas"), dict):
+                out = lib_quota_relay.save(self.logs_dir, str(body.get("machine") or ""), body["quotas"])
+            else:
+                out = lib_sessions.save_remote(self.logs_dir, body)
         except ValueError as exc:
             self._json_response(400, {"ok": False, "error": str(exc)})
             return
@@ -2946,13 +2978,16 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self._handle_open_things()
             return
         if parsed.path == "/api/gui/boards":
-            self._json_response(200, {"ok": True, "boards": lib_board.listing(self.logs_dir)})
+            self._json_response(200, {"ok": True, "boards": lib_board.listing(self.logs_dir), "projects": list(self._projects().values())})
+            return
+        if parsed.path == "/api/gui/projects":
+            self._handle_projects()
             return
         if parsed.path == "/api/gui/board":
             self._handle_board_read(parse_qs(parsed.query))
             return
         if parsed.path == "/api/gui/subscriptions":
-            self._json_response(200, lib_pacing_sources.build(self.agy_queue))
+            self._json_response(200, lib_quota_relay.build(self.logs_dir, self.agy_queue))
             return
         if parsed.path == "/api/gui/cockpit":
             self._handle_gui_cockpit()
@@ -3092,6 +3127,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/gui/board":
             self._handle_board_write()
+            return
+        if parsed.path == "/api/gui/projects":
+            self._handle_project_write()
             return
         if parsed.path == "/api/gui/archive":
             self._handle_archive()

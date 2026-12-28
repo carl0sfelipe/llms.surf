@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """session-report.py — show the agents of this machine in a panel that runs on another one.
 
-    session-report.py --panel https://panel.example [--token-file FILE] [--every 10] [--once]
+    session-report.py --panel https://panel.example [--token-file FILE] [--every 10] [--quotas] [--once]
 
 Reads the opencode sessions of this machine (bin/lib_sessions.py, read-only) and sends the ones that
 changed to POST /api/agent/session of the panel: title, state, the last events, the plan. That is how
 an agent started by hand or by a loose service, outside the queue, shows up in Dispatches. Nothing
-else is read, keys in tool output are replaced by [key], and the token is never printed.
+else is read, unless --quotas is given: then what the plans measured on this machine have left goes too,
+once a minute (percentages, reset hours and balances; bin/lib_quota_relay.py). Keys in tool output are
+replaced by [key], and the token is never printed.
 
 The token is the panel's password: ORACFIT_GUI_TOKEN or --token-file (default
 ~/.config/llms-surf/panel-token, mode 600). It only travels over https, or http inside this machine
@@ -42,9 +44,11 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lib_quota_relay  # noqa: E402
 import lib_sessions as ls  # noqa: E402
 
 HEARTBEAT_S = 120
+QUOTAS_S = 60
 EVENTS = 120
 PRIVATE_EXTRA = ipaddress.ip_network("100.64.0.0/10")  # carrier-grade NAT range, used by Tailscale
 
@@ -112,6 +116,7 @@ def main() -> int:
     ap.add_argument("--panel", required=True)
     ap.add_argument("--token-file", type=Path, default=Path("~/.config/llms-surf/panel-token"))
     ap.add_argument("--every", type=int, default=10, help="seconds between rounds")
+    ap.add_argument("--quotas", action="store_true", help="also send what the plans measured here have left")
     ap.add_argument("--once", action="store_true")
     a = ap.parse_args()
     if not safe_panel(a.panel):
@@ -125,7 +130,7 @@ def main() -> int:
             print(f"ERROR: no token: set ORACFIT_GUI_TOKEN or write {a.token_file} ({type(exc).__name__})", file=sys.stderr)
             return 3
     sent: dict[str, str] = {}
-    last_beat = 0.0
+    last_beat = last_quotas = 0.0
     while True:
         good, bad = round_once(a.panel, token, sent)
         if not good and not bad and time.time() - last_beat > HEARTBEAT_S or a.once and not good and not bad:
@@ -135,6 +140,15 @@ def main() -> int:
                 print(f"not accepted: {why}", file=sys.stderr)
         if not bad:
             last_beat = time.time()
+        if a.quotas and not bad and time.time() - last_quotas > QUOTAS_S:
+            try:
+                ok, why = post(a.panel, token, {"machine": ls.machine_name(), "quotas": lib_quota_relay.report()})
+            except Exception as exc:  # noqa: BLE001 — a meter that breaks must not stop the sessions
+                ok, why = False, f"{type(exc).__name__}: {exc}"
+            last_quotas = time.time()
+            if not ok:
+                print(f"quotas not accepted: {why}", file=sys.stderr)
+                bad += a.once
         if a.once:
             print(f"{good} sent, {bad} refused")
             return 1 if bad else 0

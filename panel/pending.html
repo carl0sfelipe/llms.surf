@@ -31,6 +31,7 @@
   <main class="content">
     <h2 class="page-title">Espera por você</h2>
     <p class="page-plain">Tudo que depende de você, de todas as páginas. Avance, ou deixe pra lá: sai de todas as telas e dá para trazer de volta.</p>
+    <div id="project"></div>
     <div id="body"><div class="empty-note">Carregando…</div></div>
   </main>
   <script src="gui.js"></script>
@@ -45,7 +46,7 @@
   const GO = { answer: "Responder", decide: "Decidir", vote: "Votar", review: "Olhar", open: "Abrir" };
   const shown = {};
   const unchecked = new Set();
-  let data = null, lastSig = "";
+  let raw = null, data = null, lastSig = "";
 
   const keyOf = (t) => t.keys[0];
   function goButton(t) {
@@ -69,6 +70,8 @@
   }
 
   function render() {
+    data = { ...raw, things: raw.things.filter((t) => ProjectPick.has(t)) };
+    data.seasons = raw.seasons.filter((s) => data.things.some((t) => t.season === s.id));
     const seasonal = new Set(data.seasons.map((s) => s.id));
     const rest = data.things.filter((t) => !seasonal.has(t.season));
     let html = data.seasons.map(seasonHtml).join("");
@@ -80,7 +83,7 @@
       if (list.length > cap) html += `<button type="button" class="see-more" data-more="${id}">ver mais ${list.length - cap}</button>`;
       if (list.length > 5 && id !== "decide" && id !== "front") html += `<button type="button" class="btn pd-wide let-go" data-all="${id}">Deixar pra lá todos os ${list.length}</button>`;
     }
-    if (!data.things.length) html += '<div class="empty-note">Nada esperando você. Tudo em dia.</div>';
+    if (!data.things.length) html += '<div class="empty-note">Nada esperando você' + (ProjectPick.value ? " neste projeto." : ". Tudo em dia.") + "</div>";
     if (data.archived.length) {
       const cap = shown.archived || 5;
       html += `<details class="pd-fold" data-keep="old"${shown.oldOpen ? " open" : ""}><summary>Deixados pra lá (${data.archived_total})</summary>
@@ -98,10 +101,10 @@
     try {
       const d = await getJSON("/api/gui/open");
       const sig = JSON.stringify([d.things, d.archived]);
-      data = d;
+      raw = d;
       if (sig !== lastSig) { lastSig = sig; render(); }
     } catch (err) {
-      if (!data) bodyEl.innerHTML = `<div class="empty-note">Não deu para conferir o que espera por você agora.</div><button type="button" class="btn" id="retry">Tentar de novo</button>
+      if (!raw) bodyEl.innerHTML = `<div class="empty-note">Não deu para conferir o que espera por você agora.</div><button type="button" class="btn" id="retry">Tentar de novo</button>
         <details class="ver-mais"><summary>Detalhe técnico</summary><pre>${esc(err.message || err)}</pre></details>`;
     }
   }
@@ -128,6 +131,7 @@
     b.disabled = false;
   });
   document.addEventListener("panel:changed", load);
+  ProjectPick.mount(document.getElementById("project"), () => { if (raw) render(); });
   load();
   setInterval(() => { if (!document.hidden) load(); }, 15000);
   </script>

@@ -1921,3 +1921,11 @@ details.porque p { color: var(--fg-secondary); margin: var(--space-2) 0 0; }
 .dp-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 12px 10px; }
 .dp-card { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; padding: 0 4px; margin-right: auto; }
 .dp-foot .btn { min-height: 44px; }
+
+/* Project picker, the same on every page that has one (gui.js ProjectPick). */
+.pj-pick { font: inherit; font-size: 15px; font-weight: 600; width: 100%; min-height: 44px; padding: 0 12px; margin-bottom: 10px; border-radius: 8px;
+  color: var(--fg-primary); background: var(--bg-surface); border: 1px solid var(--border-default); }
+.pj-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; margin-right: 6px; }
+.pj-row { display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 4px 0; border-top: 1px solid var(--border-subtle); color: var(--fg-primary); text-decoration: none; }
+.pj-row:first-of-type { border-top: 0; }
+.pj-row b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 15px; } .pj-row small { flex: none; max-width: 58%; text-align: right; font-size: 13px; color: var(--fg-secondary); }

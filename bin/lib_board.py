@@ -41,6 +41,7 @@ TEXT_FIELDS = {"num": 40, "short": 60, "title": 400, "detail": 20000, "note": 40
                "suggestion": 400, "recommendation": 8000, "decision": 8000, "decided_at": 40}
 META_FIELDS = ("title", "columns", "stages", "agents", "notes", "about", "dispatch", "supports", "live_stage", "order")
 MAX_CARDS = 3000
+ALL = "all"  # the general view, not a board: no board may take this name
 BY = ("owner", "claude", "import")
 
 
@@ -57,7 +58,7 @@ def boards_dir(logs_dir: Path) -> Path:
 
 
 def _path(logs_dir: Path, board: str) -> Path:
-    if not BOARD_RE.match(board or ""):
+    if not BOARD_RE.match(board or "") or board == ALL:
         raise BoardError("invalid board id")
     return boards_dir(logs_dir) / f"{board}.jsonl"
 
@@ -134,7 +135,7 @@ def load(logs_dir: Path, board: str) -> dict | None:
 
 def names(logs_dir: Path) -> list[str]:
     folder = boards_dir(logs_dir)
-    return sorted(p.stem for p in folder.glob("*.jsonl") if BOARD_RE.match(p.stem)) if folder.is_dir() else []
+    return sorted(p.stem for p in folder.glob("*.jsonl") if BOARD_RE.match(p.stem) and p.stem != ALL) if folder.is_dir() else []
 
 
 # ── writes ───────────────────────────────────────────────────────────────────
@@ -307,6 +308,38 @@ def payload(logs_dir: Path, board: str, items: list[dict], pace_alerts: list[dic
         if alert:
             states[name] = {k: alert.get(k) for k in ("kind", "until", "after", "long_left_pct", "label")}
     return {"ok": True, "board": board, "meta": data["meta"], "agent_states": states, "cards": cards}
+
+
+def general(logs_dir: Path, items: list[dict], projects: dict[str, dict], pace_alerts: list[dict] | None = None) -> dict:
+    """Every board in one, for the page's "all projects" view. Nothing is stored for it: each card is read
+    from its own board and written back there, so moving it here moves it there. Ids are `<board>/<card>`."""
+    keys = [c[0] for c in COLUMNS]
+    cards, agents, states, other = [], {}, {}, {}
+    for pid, project in projects.items():
+        for board in project["boards"]:
+            if load(logs_dir, board) is None:
+                continue
+            data = payload(logs_dir, board, items, pace_alerts)
+            own = dict((c[0], c[1]) for c in data["meta"]["columns"])
+            last = list(own)[-1] if own else ""
+            if list(own) != keys:
+                other[board] = list(own)
+            stages = dict((s[0], s[1]) for s in data["meta"]["stages"] or [])
+            agents, states = {**(data["meta"]["agents"] or {}), **agents}, {**states, **data["agent_states"]}
+            for card in data["cards"]:
+                where = stages.get(card["stage"], "")
+                if card["status"] not in keys:  # a board with its own columns: the last one is done, the others wait
+                    where = own.get(card["status"], "")
+                    card["status"] = keys[-1] if card["status"] == last else "queue"
+                cards.append({**card, "id": f"{board}/{card['id']}", "board": board, "project": pid, "stage_label": where,
+                              "depends": [f"{board}/{d}" for d in card["depends"]], "base": {}})
+    meta = {**fold([])["meta"], "title": "", "agents": agents}
+    return {"ok": True, "board": ALL, "meta": meta, "agent_states": states, "cards": cards, "own_columns": other,
+            "projects": [{k: p[k] for k in ("id", "title", "color", "boards")} for p in projects.values() if p["boards"]]}
+
+
+def titles(logs_dir: Path) -> list[dict]:
+    return [{"id": name, "title": load(logs_dir, name)["meta"]["title"] or name} for name in names(logs_dir)]
 
 
 def listing(logs_dir: Path) -> list[dict]:

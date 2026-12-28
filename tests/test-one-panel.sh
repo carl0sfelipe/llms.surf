@@ -89,7 +89,7 @@ is "no season left to clean"                   $OPEN "d['seasons']==[]"
 is "the front is closed on Frentes"            /api/gui/fronts "[f['id'] for f in d['fronts'] if f.get('archived')]==['natal']"
 is "and on Objetivos"                          /api/gui/objectives "[p['id'] for p in d['plans'] if p.get('archived')]==['natal']"
 is "its media does not wait in the Galeria"    /api/gui/media "{i['name']:i['state'] for i in d['items']}['006-papai-noel-1.png']=='archived' and d['counts']['pending']==2"
-is "the card left the decisions"               /api/gui/boards "d['boards'][0]['decide']==1"
+is "the card left the decisions"               /api/gui/boards "{b['id']:b['decide'] for b in d['boards']}['sorveteria']==1"
 is "the queued coupon will not run"            $DEL "item('agy:oficina:007-cupom-natal')=={} or item('agy:oficina:007-cupom-natal')['state']!='queued'"
 [ -f "$QUEUE/tarefas-oficina/007-cupom-natal.md" ] && { FAIL=$((FAIL+1)); echo "  FAIL: the coupon file is still in the queue"; } || { PASS=$((PASS+1)); echo "  PASS: its file left the queue folder"; }
 post /api/gui/archive "{\"op\":\"restore\",\"keys\":$KEYS}" >/dev/null
@@ -130,7 +130,7 @@ const { chromium } = require(process.env.PLAYWRIGHT);
   const open = async (url) => { const p = await ctx.newPage(); p.errors = []; p.on("pageerror", (e) => p.errors.push(e.message)); await p.goto(process.env.B + "/" + url); return p; };
   const step = async (name, fn) => { try { say(name, (await fn()) !== false); } catch (e) { say(name, false, String(e.message).split("\n")[0]); } };
   const T = { timeout: 6000 };
-  const [pending, board, list] = [await open("pending.html"), await open("board.html"), await open("dispatches.html?filter=failed")];
+  const [pending, board, list] = [await open("pending.html"), await open("board.html?id=sorveteria"), await open("dispatches.html?filter=failed")];
   await board.waitForSelector(".bd-card", T);
   await step("let go on Espera por você: the open Despachos page drops it by itself", async () => {
     await list.waitForSelector(".dp-item >> text=Cálculo da entrega", T);
@@ -149,7 +149,7 @@ const { chromium } = require(process.env.PLAYWRIGHT);
   });
   await step("the decided card moved to Na fila", async () => { await board.waitForSelector("[data-k=queue] [data-id=\"14\"]", { state: "attached", timeout: 6000 }); });
   await step("dropping a card on Fazendo asks who will do it, and does not fake work", async () => {
-    const wide = await (await browser.newContext({ viewport: { width: 1500, height: 900 } })).newPage(); await wide.goto(process.env.B + "/board.html");
+    const wide = await (await browser.newContext({ viewport: { width: 1500, height: 900 } })).newPage(); await wide.goto(process.env.B + "/board.html?id=sorveteria");
     const drag = async (id, column) => {
       await wide.waitForSelector(`[data-id="${id}"] .bd-grip`, T); await wide.locator(`[data-id="${id}"]`).scrollIntoViewIfNeeded();
       const from = await wide.locator(`[data-id="${id}"] .bd-grip`).boundingBox(), to = await wide.locator(`[data-k="${column}"] .bd-list`).boundingBox();
@@ -161,7 +161,7 @@ const { chromium } = require(process.env.PLAYWRIGHT);
     return (await wide.locator("[data-k=doing] [data-id=\"13\"]").count()) === 0;
   });
   await step("changing the agent stays after a reload", async () => {
-    await board.goto(process.env.B + "/board.html"); await board.locator("[data-id=\"20\"] select").selectOption("Kimi K3.2", T); await board.waitForTimeout(700); await board.reload();
+    await board.goto(process.env.B + "/board.html?id=sorveteria"); await board.locator("[data-id=\"20\"] select").selectOption("Kimi K3.2", T); await board.waitForTimeout(700); await board.reload();
     await board.waitForSelector("[data-id=\"20\"] select", { state: "attached", timeout: 6000 });
     return (await board.locator("[data-id=\"20\"] select").inputValue()) === "Kimi K3.2";
   });
@@ -169,7 +169,7 @@ const { chromium } = require(process.env.PLAYWRIGHT);
     const p = await open("task.html?id=oc:oficina:ses_busca"); await p.waitForSelector("text=Último pensamento", T); await p.waitForSelector("text=Última chamada", T);
     return (await p.locator(".tb-plan li").count()) === 4 && (await p.locator("a[href*=\"card=17\"]").count()) === 1;
   });
-  for (const url of ["home.html", "board.html", "dispatches.html", "pending.html", "fronts.html", "objectives.html", "media.html", "vote.html", "passos.html", "subscriptions.html", "task.html?id=agy:omarchy:012-cardapio-celular"]) {
+  for (const url of ["home.html", "projects.html", "board.html", "dispatches.html", "pending.html", "fronts.html", "objectives.html", "media.html", "vote.html", "passos.html", "subscriptions.html", "task.html?id=agy:omarchy:012-cardapio-celular"]) {
     await step(`${url} fits the phone and throws nothing`, async () => {
       const p = await open(url); await p.waitForTimeout(700);
       const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);

@@ -9,6 +9,7 @@
 const GUI_PAGES = [
   { group: "Todo dia", items: [
     { href: "home.html", label: "Agora", id: "home" },
+    { href: "projects.html", label: "Projetos", id: "projects" },
     { href: "board.html", label: "Kanban", id: "board" },
     { href: "dispatches.html", label: "Despachos", id: "dispatches" },
     { href: "pending.html", label: "Espera por você", id: "pending" },
@@ -280,6 +281,34 @@ async function csrfInfo() {
   if (!_csrf) _csrf = await getJSON("/api/gui/csrf");
   return _csrf;
 }
+
+/* ── one project at a time ──
+ * The choice is kept on this phone and holds on every page that has the picker. Items carry `project`
+ * (bin/lib_projects.py); "none" is what belongs to no project. */
+const ProjectPick = {
+  list: [], value: "",
+  read() {
+    const asked = new URLSearchParams(location.search).get("project");
+    try { if (asked !== null) localStorage.setItem("llms-surf.project", asked); this.value = asked !== null ? asked : localStorage.getItem("llms-surf.project") || ""; } catch (_) { this.value = asked || ""; }
+  },
+  has(it) { return !this.value || (this.value === "none" ? !it.project : it.project === this.value); },
+  of(it) { return this.list.find((p) => p.id === it.project); },
+  async mount(host, onChange) {
+    this.read();
+    try { this.list = (await getJSON("/api/gui/boards")).projects || []; } catch (_) { this.value = ""; return; }
+    if (this.value && this.value !== "none" && !this.list.some((p) => p.id === this.value)) this.value = "";
+    if (this.list.length < 2 && !this.value) return;
+    const opts = [["", "Todos os projetos"], ...this.list.map((p) => [p.id, p.title]), ["none", "Sem projeto"]];
+    host.innerHTML = `<select class="pj-pick" aria-label="Ver um projeto">${opts.map(([v, t]) => `<option value="${esc(v)}"${v === this.value ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+    host.firstChild.onchange = (ev) => {
+      this.value = ev.target.value;
+      try { localStorage.setItem("llms-surf.project", this.value); } catch (_) { /* no storage */ }
+      onChange();
+    };
+    onChange();
+  },
+};
+
 
 async function postPanel(url, payload) {
   const send = async () => fetch(url, {

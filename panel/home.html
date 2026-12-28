@@ -58,6 +58,8 @@
     <!-- 0. Espera por você: mídia sem revisão e tarefa que pede resposta (mesmo bloco das Frentes) -->
     <section id="waiting-box" class="wt-box"><div class="wt-title">Espera por você</div><div class="empty-note">Conferindo…</div></section>
 
+    <section id="projects-box" class="wt-box" hidden></section>
+
     <!-- 1. Rodando agora: o que cada executor está fazendo e há quanto tempo -->
     <section id="machines-section" class="mc-machines">
       <div class="panel"><div class="empty-note">Vendo o que está rodando…</div></div>
@@ -587,7 +589,21 @@
     });
   }
 
+  /* One line per project, once there is more than one (bin/lib_projects.py). */
+  async function loadProjects() {
+    const box = byId("projects-box");
+    let d;
+    try { d = await getJSON("/api/gui/projects"); } catch (_) { return; }  // what was on screen stays
+    const list = d.projects.filter((p) => p.active);
+    box.hidden = list.length < 2;
+    const row = (p) => `<a class="pj-row" href="${p.boards.length === 1 ? "board.html?id=" + encodeURIComponent(p.boards[0]) : "projects.html"}"><i class="pj-dot" style="background:${esc(p.color)};margin:0"></i><b>${esc(p.title)}</b>
+      <small>${esc(joinMeta(p.running.length ? pluralPt(p.running.length, "robô agora", "robôs agora") : "", p.waiting ? pluralPt(p.waiting, "espera você", "esperam você") : "", p.cards ? `${p.cards_done} de ${p.cards} prontos` : "") || "nada pendente")}</small></a>`;
+    const html = `<div class="wt-title">Projetos</div>${list.slice(0, 6).map(row).join("")}<a class="pj-row" href="projects.html"><b style="color:var(--data-secondary)">Ver todos os projetos</b></a>`;
+    if (!box.hidden && box.innerHTML !== html) box.innerHTML = html;
+  }
+
   async function loadCore() {
+    loadProjects();
     const snap = foldsSnapshot();
     const [hRes, dRes] = await Promise.allSettled([
       getJSON("/api/gui/home"),

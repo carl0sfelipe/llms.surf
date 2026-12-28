@@ -2,19 +2,24 @@
  *
  * A card's column comes from the server: `doing` only while a dispatch of the card is alive. So the
  * page never writes `doing`; dropping a card there opens "Entregar a um agente".
- * Address: board.html?id=<board>&card=<card id> opens a card. */
+ * Address: board.html?id=<board>&card=<card id> opens a card. id=all is every board in one: the ids are
+ * then <board>/<card>, and each write goes to the card's own board. */
 "use strict";
 {
 const $ = (i) => document.getElementById(i);
 const POLL_MS = 4000;
+const ALL = "all";
 const S = new Map(), els = new Map(), pend = {}, queue = {}, dec = new Map();
 let meta = null, boardId = "", rev = "", agentStates = {}, handOff = { enabled: false, machines: [], executors: [] };
+let projects = [], boardList = [], ownColumns = {};
 let failed = false, sheetSig = "", view = "status", active = "queue", drag = null, dirty = false, openId = null, mode = "", mute = 0, loaded = false, decTimer = 0;
 const params = new URLSearchParams(location.search);
 let wantCard = params.get("card") || "";
 const uiKey = () => "llms-surf.board." + boardId;
 const keep = () => { try { localStorage.setItem(uiKey(), JSON.stringify({ view, active })); } catch (_) { /* no storage */ } };
 
+const every = () => boardId === ALL;
+const ref = (id) => (every() ? { board: id.slice(0, id.indexOf("/")), id: id.slice(id.indexOf("/") + 1) } : { board: boardId, id });
 const flat = (k) => k.flat(9).filter((x) => x != null && x !== false);
 const h = (t, p = {}, ...k) => {
   const e = document.createElement(t);
@@ -37,7 +42,8 @@ const cols = () => (view === "status" ? STATUS() : STAGE());
 const isLive = (c) => c.status === lastCol();
 const liveStage = () => meta.live_stage || "";
 const group = (c) => (view === "status" ? c.status : isLive(c) && liveStage() ? liveStage() : c.stage);
-const byOrder = (a, b) => a.order - b.order || (a.id < b.id ? -1 : 1);
+const byOrder = (a, b) => (every() && isLive(a) ? str(b.status_at).localeCompare(str(a.status_at)) : 0) || a.order - b.order || (a.id < b.id ? -1 : 1);
+const projectOf = (c) => projects.find((p) => p.id === c.project);
 const cards = () => [...S.values()].filter((c) => !c.archived);
 const inCol = (k) => cards().filter((c) => group(c) === k).sort(byOrder);
 const label = (c) => c.num || c.short || c.title.slice(0, 26);
@@ -70,7 +76,16 @@ function status() {
   const n = Object.keys(pend).length;
   e.textContent = n ? "Salvando…" : failed ? "Não salvou" : "✓ Tudo salvo"; e.className = !n && failed ? "bad" : "";
 }
-const send = (op, id, extra = {}) => postPanel("/api/gui/board", { board: boardId, op, id, ...extra });
+const send = (op, id, extra = {}) => {
+  const own = (p) => {
+    if (!every() || !p) return p;
+    const keys = ownColumns[ref(id).board], o = { ...p };
+    if (p.depends) o.depends = p.depends.map((d) => ref(d).id);
+    if (keys && p.status && !keys.includes(p.status)) o.status = p.status === lastCol() ? keys[keys.length - 1] : keys[0];
+    return o;
+  };
+  return postPanel("/api/gui/board", { op, ...ref(id), ...extra, ...(extra.set ? { set: own(extra.set) } : {}) });
+};
 const undoOf = (c, p) => { const cur = S.get(c.id) || c, o = {}; for (const k in p) o[k] = k === "status" ? cur.chosen_status || cur.status : cur[k] === undefined ? "" : cur[k]; return o; };
 function patch(c, p, msg) {
   const cur = S.get(c.id) || c, old = undoOf(c, p);
@@ -99,6 +114,12 @@ function place(c, k, before) {
   if (view === "status" && c.status === "doing" && k !== "doing") {
     panelToast("Tem um robô trabalhando neste cartão. Ele sai de Fazendo quando o robô terminar."); return false;
   }
+  if (every()) {  // the order between projects is not anyone's: only the column changes here
+    const p = colPatch(c, k), keys = ownColumns[c.board];
+    if (keys && p.status && p.status !== lastCol() && p.status !== "queue" && !keys.includes(p.status)) { panelToast(`O Kanban de ${(projectOf(c) || {}).title || c.board} não tem a coluna ${name(cols(), k)}.`); return false; }
+    if (!Object.keys(p).length) { panelToast("A ordem se muda no Kanban do projeto. Aqui só muda a coluna."); return false; }
+    patch(c, p, `${label(c)}: ${name(cols(), k)}`); return true;
+  }
   const l = inCol(k), i = l.findIndex((x) => x.id === c.id);
   if (i >= 0 && (l[i + 1]?.id || null) === (before || null)) return false;
   const rest = inCol(k).filter((x) => x.id !== c.id);
@@ -125,12 +146,14 @@ function whoLine(c) {
   note && !isLive(c) ? h("small", { class: "off" }, note) : null, c.support ? h("small", {}, c.support) : null,
   waits(c) ? h("button", { class: "bd-b go open-dec", type: "button" }, "Decidir") : null);
 }
+const projectTag = (c) => { const p = projectOf(c); return p ? h("span", { class: "bd-proj" }, h("i", { style: "background:" + p.color.replace(/[^#\w]/g, "") }), p.title) : null; };
 function cardEl(c, pos) {
   const run = (c.dispatches || [])[0];
   const show = run && (run.state === "running" || run.state === "queued" || run.state === "ready" || !isLive(c));
   return h("article", { class: "bd-card" + (c.status === "doing" ? " live" : ""), "data-id": c.id },
-    h("div", { class: "bd-top" }, `${pos}º`, h("b", {}, c.num), h("span", { class: "bd-tag" }, [c.status === "decide" && c.note || null,
-      view === "status" ? (isLive(c) ? null : name(STAGE(), c.stage)) : isLive(c) ? null : name(STATUS(), c.status), changed(c) ? "mudado" : null].filter(Boolean).join(", ")),
+    every() ? projectTag(c) : null,
+    h("div", { class: "bd-top" }, every() ? null : `${pos}º`, h("b", {}, c.num), h("span", { class: "bd-tag" }, [c.status === "decide" && c.note || null,
+      every() ? (isLive(c) ? null : c.stage_label) : view === "status" ? (isLive(c) ? null : name(STAGE(), c.stage)) : isLive(c) ? null : name(STATUS(), c.status), changed(c) ? "mudado" : null].filter(Boolean).join(", ")),
       h("button", { class: "bd-ic bd-grip", type: "button", "aria-label": "Arrastar " + label(c) }, gripIcon())),
     h("button", { class: "bd-open", type: "button" }, c.title),
     show ? runLink(run) : null, c.alert && !isLive(c) ? h("p", { class: "bd-why" }, WHY[c.alert] || "") : null,
@@ -346,7 +369,7 @@ function sheet(id) {
   const sups = [...new Set([c.support, c.base?.support, ...(meta.supports || [])].filter(Boolean))];
   const sug = c.suggestion && c.base && c.base.doer !== undefined && (c.doer !== c.base.doer || str(c.support) !== str(c.base.support));
   const note = agentNote(c.doer), runs = c.dispatches || [];
-  show(doneFoot(), bar(`Cartão ${c.num}` + (c.note && c.status === "decide" ? `, ${c.note.toLowerCase()}` : "")), h("h2", {}, c.title), rich(c.detail),
+  show(doneFoot(), bar(`Cartão ${c.num}` + (c.note && c.status === "decide" ? `, ${c.note.toLowerCase()}` : "")), every() ? projectTag(c) : null, h("h2", {}, c.title), rich(c.detail),
     btn(c.detail ? "Editar texto" : "Escrever detalhes", () => { saveDraft(id); edit(id); }), decBlock(c),
     h("h3", {}, "Trabalho dos robôs"), c.alert ? h("p", { class: "bd-why" }, WHY[c.alert] || "") : null,
     runs.length ? runs.slice(0, 5).map(runLink) : h("p", { style: "color:var(--fg-secondary)" }, "Nenhum despacho deste cartão ainda."),
@@ -357,14 +380,15 @@ function sheet(id) {
       STAGE().length ? field("Etapa", h("select", { onchange: (e) => patch(S.get(id), { stage: e.target.value }, `${label(c)}: ${name(STAGE(), e.target.value)}`) }, opts(STAGE().filter((x) => x[0] !== liveStage() || c.stage === liveStage()), c.stage))) : null),
     note ? h("p", { class: "bd-why", style: "margin-top:10px" }, `${c.doer}: ${note}.`) : null,
     sug ? h("p", { style: "margin-top:10px" }, `A sugestão era: ${c.suggestion}. `, btn("Voltar à sugestão", () => patch(S.get(id), { doer: c.base.doer, support: str(c.base.support) }, `${label(c)}: de volta à sugestão`))) : null,
-    h("h3", {}, `Ordem: ${i + 1}º de ${l.length} em ${name(cols(), k)}`),
-    h("div", { class: "bd-row" }, mv("Topo", l[0]?.id === id ? l[1]?.id : l[0]?.id, i === 0), mv("Subir", l[i - 1]?.id, i === 0), mv("Descer", l[i + 2]?.id || null, i === l.length - 1), mv("Fim", null, i === l.length - 1)),
+    every() ? h("div", { class: "bd-row", style: "margin-top:14px" }, h("a", { class: "bd-b wide", href: `board.html?id=${encodeURIComponent(ref(id).board)}&card=${encodeURIComponent(ref(id).id)}` }, `Abrir no Kanban de ${(projectOf(c) || {}).title || ref(id).board}`)) : null,
+    every() ? null : h("h3", {}, `Ordem: ${i + 1}º de ${l.length} em ${name(cols(), k)}`),
+    every() ? null : h("div", { class: "bd-row" }, mv("Topo", l[0]?.id === id ? l[1]?.id : l[0]?.id, i === 0), mv("Subir", l[i - 1]?.id, i === 0), mv("Descer", l[i + 2]?.id || null, i === l.length - 1), mv("Fim", null, i === l.length - 1)),
     c.depends.length ? [h("h3", {}, "Depende de"), c.depends.map((d) => (S.has(d) ? link(S.get(d)) : h("p", {}, d)))] : null,
     opens.length ? [h("h3", {}, "Libera"), opens.map(link)] : null,
     h("div", { class: "bd-row", style: "margin-top:20px" },
-      btn("Deixa pra lá", async () => { dlg.close(); if (await letGo([`card:${boardId}/${id}`], c.title)) load(true); }),
+      btn("Deixa pra lá", async () => { dlg.close(); if (await letGo([`card:${ref(id).board}/${ref(id).id}`], c.title)) load(true); }),
       btn("Excluir cartão", () => {
-        const { id: _, dispatches, chosen_status, status: st, auto, alert, archived, created_at, updated_at, status_at, by, ...data } = S.get(id);
+        const { id: _, dispatches, chosen_status, status: st, auto, alert, archived, created_at, updated_at, status_at, by, board: _b, project: _p, stage_label: _s, ...data } = S.get(id);
         S.delete(id); dlg.close(); render(); write(id, () => send("delete", id));
         panelToast(`${label(c)} excluído`, () => write(id, async () => {
           await send("create", id, { set: { ...data, status: chosen_status || st } });
@@ -399,7 +423,7 @@ function handSheet(id) {
     if (!dir.value.trim() || !txt.value.trim()) { err.textContent = !txt.value.trim() ? "Escreva o que o agente deve fazer." : "Diga em qual pasta o agente trabalha."; return; }
     e.target.disabled = true; err.textContent = "";
     try {
-      await postPanel("/api/gui/board/dispatch", { board: boardId, id, machine: mac.value, executor: exe.value, folder: dir.value.trim(), text: txt.value, park });
+      await postPanel("/api/gui/board/dispatch", { ...ref(id), machine: mac.value, executor: exe.value, folder: dir.value.trim(), text: txt.value, park });
       try { localStorage.setItem("llms-surf.hand", JSON.stringify({ machine: mac.value, executor: exe.value, folder: dir.value.trim() })); } catch (_) { /* no storage */ }
       panelToast(park ? "Guardado na reserva. Só roda quando você mandar." : "Na fila. O agente pega em até um minuto."); await load(true); back();
     } catch (ex) { err.textContent = "Não deu: " + (ex.message || ex); e.target.disabled = false; }
@@ -432,6 +456,7 @@ async function linkSheet(id) {
 
 function edit(id) {
   const c = id ? S.get(id) : { num: "", title: "", detail: "", depends: [], doer: agents()[0] || "" }; if (!c) return;
+  const targets = projects.flatMap((p) => p.boards.map((b) => [b, p.boards.length > 1 ? `${p.title}: ${(boardList.find((x) => x.id === b) || {}).title || b}` : p.title]));
   openId = id; mode = id ? "edit" : "new";
   const f = (i, v, t = "input", p = {}) => h(t, { id: i, value: v, ...p }), err = h("p", { class: "bd-err", role: "alert" });
   const form = h("form", { id: "e-form", onsubmit: (e) => {
@@ -441,14 +466,16 @@ function edit(id) {
     for (const t of $("e-dep").value.split(",").map((x) => x.trim()).filter(Boolean)) { const x = [...S.values()].find((y) => y.id !== id && (y.id === t || y.num === t || label(y).toLowerCase() === t.toLowerCase())); if (x) deps.push(x.id); else bad.push(t); }
     if (bad.length) { err.textContent = "Não achei este cartão: " + bad.join(", "); $("e-dep").focus(); return; }
     const p = { title, num: $("e-num").value.trim(), depends: [...new Set(deps)], detail: $("e-det").value.trim() };
+    if (every() && deps.some((d) => ref(d).board !== (id ? ref(id).board : $("e-board").value))) { err.textContent = "Um cartão só depende de outro do mesmo projeto."; $("e-dep").focus(); return; }
     if (id) { const old = undoOf(c, p), w = patch(c, p); sheet(id); inn.scrollTop = 0; w.then((ok) => { if (ok) banner(id, "Texto salvo.", () => patch(S.get(id), old)); }); return; }
-    const k = active === "doing" ? "queue" : active, nid = "n-" + Date.now().toString(36);
+    const k = active === "doing" ? "queue" : active, nid = (every() ? $("e-board").value + "/" : "") + "n-" + Date.now().toString(36);
     const st = view === "status" ? k : k === liveStage() ? lastCol() : "queue", stage = view === "stage" ? k : (STAGE()[0] || [""])[0];
     const data = { ...p, doer: $("e-doer").value, status: st, stage, order: orderFor(nid, k, null) };
-    S.set(nid, { ...data, id: nid, support: "", dispatches: [], base: {}, chosen_status: st }); dlg.close(); render(); write(nid, () => send("create", nid, { set: data }));
+    if (every()) delete data.stage;
+    S.set(nid, { ...data, id: nid, ...(every() ? { board: ref(nid).board, project: (projects.find((x) => x.boards.includes(ref(nid).board)) || {}).id } : {}), support: "", dispatches: [], base: {}, chosen_status: st }); dlg.close(); render(); write(nid, () => send("create", nid, { set: data }));
     panelToast(`Criado no fim de ${name(cols(), k)}`); go(k);
     const l = board.querySelector(`[data-k="${CSS.escape(k)}"] .bd-list`); if (l) l.scrollTop = l.scrollHeight;
-  } }, field("Título", f("e-title", c.title, "textarea", { rows: 3 })),
+  } }, id || !every() ? null : field("Projeto", h("select", { id: "e-board" }, opts(targets, targets[0] && targets[0][0]))), field("Título", f("e-title", c.title, "textarea", { rows: 3 })),
   h("div", { class: "bd-two", style: "margin:0 0 10px" }, field("Número", f("e-num", c.num)), field("Depende de", f("e-dep", c.depends.map((x) => (S.has(x) ? label(S.get(x)) : x)).join(", "), "input", { placeholder: "103, 9.2" }))),
   id ? null : field("Quem faz", h("select", { id: "e-doer" }, opts(agents().map((a) => [a, a]), c.doer))), field("Como deve funcionar", f("e-det", c.detail, "textarea", { rows: 8 })), err);
   show([h("span"), btn("Cancelar", () => { if (id) { sheet(id); inn.scrollTop = 0; } else dlg.close(); }), h("button", { class: "bd-b go", type: "submit", form: "e-form" }, id ? "Salvar" : "Criar")], bar(id ? "Editar cartão " + c.num : "Novo cartão"), form);
@@ -466,17 +493,17 @@ $("v-status").onclick = () => { view = "status"; active = "queue"; keep(); rende
 $("v-stage").onclick = () => { view = "stage"; active = (STAGE()[0] || [""])[0]; keep(); render(); };
 $("bd-agent").onchange = render; $("bd-q").oninput = render;
 $("bd-find").onclick = () => { const r = $("bd-qrow"); r.hidden = !r.hidden; $("bd-find").setAttribute("aria-expanded", !r.hidden); if (r.hidden) { $("bd-q").value = ""; render(); } else $("bd-q").focus(); };
-$("bd-pick").onchange = () => { location.href = "board.html?id=" + encodeURIComponent($("bd-pick").value); };
+$("bd-pick").onchange = () => { const v = $("bd-pick").value; location.href = v === "*projects" ? "projects.html" : "board.html?id=" + encodeURIComponent(v); };
 
 /* ── data ── */
 function take(d) {
-  meta = d.meta; agentStates = d.agent_states || {}; handOff = d.dispatch_from_board || handOff; rev = d.rev;
+  meta = d.meta; projects = d.projects || projects; ownColumns = d.own_columns || {}; agentStates = d.agent_states || {}; handOff = d.dispatch_from_board || handOff; rev = d.rev;
   const ids = new Set();
   for (const c of d.cards) { ids.add(c.id); if (!pend[c.id]) S.set(c.id, c); }
   for (const id of [...S.keys()]) if (!ids.has(id) && !pend[id]) S.delete(id);
   if (!loaded) {
     loaded = true; $("bd-msg").hidden = true; board.hidden = false; $("bd-tools").hidden = false; $("bd-new").hidden = false;
-    $("bd-title").textContent = meta.title || "Kanban"; $("v-stage").parentNode.hidden = !STAGE().length;
+    $("bd-title").textContent = every() ? "Todos os projetos" : meta.title || "Kanban"; $("v-stage").parentNode.hidden = !STAGE().length;
     try { const p = JSON.parse(localStorage.getItem(uiKey()) || "{}"); if (p.view === "stage" && STAGE().length) view = "stage"; if (p.active) active = p.active; } catch (_) { /* no storage */ }
     if (params.get("filter") === "wait") requestAnimationFrame(() => { $("bd-agent").value = "*wait"; render(); });
   }
@@ -503,12 +530,16 @@ function sayError(err) {
 }
 async function boot() {
   try {
-    const boards = (await getJSON("/api/gui/boards")).boards || [];
+    const got = await getJSON("/api/gui/boards"), boards = boardList = got.boards || [];
     if (!boards.length) { $("bd-msg").replaceChildren(h("div", { class: "empty-note" }, "Ainda não há nenhum quadro neste painel. Um quadro chega por importação: bin/board-import.py.")); return; }
     let lastBoard = ""; try { lastBoard = localStorage.getItem("llms-surf.board") || ""; } catch (_) { /* no storage */ }
-    boardId = [params.get("id"), lastBoard, boards[0].id].find((x) => boards.some((b) => b.id === x));
+    const many = boards.length > 1, first = many ? ALL : boards[0].id;
+    boardId = [params.get("id"), lastBoard, first].find((x) => (x === ALL && many) || boards.some((b) => b.id === x));
     try { localStorage.setItem("llms-surf.board", boardId); } catch (_) { /* no storage */ }
-    if (boards.length > 1) { const p = $("bd-pick"); p.replaceChildren(...opts(boards.map((b) => [b.id, b.title]), boardId)); p.hidden = false; }
+    if (many) {
+      const p = $("bd-pick"), n = boards.reduce((a, b) => a + b.decide, 0);
+      p.replaceChildren(...opts([[ALL, "Todos os projetos" + (n ? ` (${n})` : "")], ...boards.map((b) => [b.id, b.title + (b.decide ? ` (${b.decide})` : "")]), ["*projects", "Arrumar os projetos…"]], boardId)); p.hidden = false; p.parentNode.classList.add("many");
+    }
     await load(true);
   } catch (err) { sayError(err); }
 }
