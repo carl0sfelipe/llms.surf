@@ -27,12 +27,14 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-import lib_sessions
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # loaded by path in some tests
+import lib_sessions  # noqa: E402
 
 STATES = ("queued", "running", "done", "failed")
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._-]{0,180}$")
