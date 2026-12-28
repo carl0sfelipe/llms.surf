@@ -38,8 +38,10 @@ DEFAULT_AGENTS = {
     "Codex": {"color": "#8fa3a6", "quota": "codex"}, "Claude": {"color": "#d97757"},
 }
 TEXT_FIELDS = {"num": 40, "short": 60, "title": 400, "detail": 20000, "note": 400, "doer": 80, "support": 120, "status": 40, "stage": 40,
-               "suggestion": 400, "recommendation": 8000, "decision": 8000, "decided_at": 40}
-META_FIELDS = ("title", "columns", "stages", "agents", "notes", "about", "dispatch", "supports", "live_stage", "order")
+               "suggestion": 400, "recommendation": 8000, "decision": 8000, "decided_at": 40,
+               "play": 600, "blocks": 60, "result": 10, "report": 8000, "played_at": 40}
+RESULTS = ("", "ok", "problem")
+META_FIELDS = ("title", "columns", "stages", "agents", "notes", "about", "dispatch", "supports", "live_stage", "order", "play_label")
 MAX_CARDS = 3000
 ALL = "all"  # the general view, not a board: no board may take this name
 BY = ("owner", "claude", "import")
@@ -109,7 +111,7 @@ def fold(records: list[dict]) -> dict:
         elif op == "card" and cid and isinstance(rec.get("set"), dict):
             card = cards.setdefault(cid, {"id": cid, "num": "", "short": "", "title": "", "detail": "", "note": "", "doer": "", "support": "",
                                           "status": "queue", "stage": "", "order": 1e6, "depends": [], "suggestion": "", "recommendation": "",
-                                          "decision": "", "decided_at": "", "base": {}, "dispatches": [], "created_at": ts, "status_at": ts})
+                                          "decision": "", "decided_at": "", "play": "", "blocks": "", "result": "", "report": "", "played_at": "", "base": {}, "dispatches": [], "created_at": ts, "status_at": ts})
             changes = rec["set"]
             at = str(rec.get("at") or ts)
             if "status" in changes:
@@ -151,6 +153,8 @@ def clean_card(changes: dict, columns: list) -> dict:
                 raise BoardError(f"{key} must be text")
             if len(value) > TEXT_FIELDS[key]:
                 raise BoardError(f"{key} is longer than {TEXT_FIELDS[key]} characters")
+            if (key == "play" and value and not re.match(r"https://[^\s/]+\.[^\s]+$", value)) or (key == "result" and value not in RESULTS):
+                raise BoardError(f"invalid {key}")
             out[key] = value
         elif key == "order":
             if isinstance(value, bool) or not isinstance(value, (int, float)) or abs(value) > 1e12:
@@ -340,7 +344,7 @@ def general(logs_dir: Path, items: list[dict], projects: dict[str, dict], pace_a
                 if card["status"] not in keys:  # a board with its own columns: the last one is done, the others wait
                     where = own.get(card["status"], "")
                     card["status"] = keys[-1] if card["status"] == last else "queue"
-                cards.append({**card, "id": f"{board}/{card['id']}", "board": board, "project": pid, "stage_label": where,
+                cards.append({**card, "id": f"{board}/{card['id']}", "board": board, "project": pid, "stage_label": where, "play_label": data["meta"].get("play_label") or "",
                               "depends": [f"{board}/{d}" for d in card["depends"]], "base": {}})
     meta = {**fold([])["meta"], "title": "", "agents": agents}
     return {"ok": True, "board": ALL, "meta": meta, "agent_states": states, "cards": cards, "own_columns": other,

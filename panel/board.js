@@ -146,6 +146,9 @@ function whoLine(c) {
   note && !isLive(c) ? h("small", { class: "off" }, note) : null, c.support ? h("small", {}, c.support) : null,
   waits(c) ? h("button", { class: "bd-b go open-dec", type: "button" }, "Decidir") : null);
 }
+/* a card the owner tests: a link that opens the thing, and what came of it */
+const playWord = (c) => c.play_label || meta.play_label || "Testar";
+const playLink = (c, t, cls = "") => (/^https:\/\//.test(c.play || "") ? h("a", { class: "bd-b go " + cls, href: c.play, target: "_blank", rel: "noopener", draggable: "false" }, t) : null);
 const projectTag = (c) => { const p = projectOf(c); return p ? h("span", { class: "bd-proj" }, h("i", { style: "background:" + p.color.replace(/[^#\w]/g, "") }), p.title) : null; };
 function cardEl(c, pos) {
   const run = (c.dispatches || [])[0];
@@ -153,11 +156,11 @@ function cardEl(c, pos) {
   return h("article", { class: "bd-card" + (c.status === "doing" ? " live" : ""), "data-id": c.id },
     every() ? projectTag(c) : null,
     h("div", { class: "bd-top" }, every() ? null : `${pos}º`, h("b", {}, c.num), h("span", { class: "bd-tag" }, [c.status === "decide" && c.note || null,
-      every() ? (isLive(c) ? null : c.stage_label) : view === "status" ? (isLive(c) ? null : name(STAGE(), c.stage)) : isLive(c) ? null : name(STATUS(), c.status), changed(c) ? "mudado" : null].filter(Boolean).join(", ")),
+      every() ? (isLive(c) ? null : c.stage_label) : view === "status" ? (isLive(c) ? null : name(STAGE(), c.stage)) : isLive(c) ? null : name(STATUS(), c.status), c.play && c.result ? (c.result === "ok" ? "deu certo" : "deu problema") : null, changed(c) ? "mudado" : null].filter(Boolean).join(", ")),
       h("button", { class: "bd-ic bd-grip", type: "button", "aria-label": "Arrastar " + label(c) }, gripIcon())),
     h("button", { class: "bd-open", type: "button" }, c.title),
     show ? runLink(run) : null, c.alert && !isLive(c) ? h("p", { class: "bd-why" }, WHY[c.alert] || "") : null,
-    depChips(c, 5), isLive(c) && !c.doer ? null : whoLine(c));
+    depChips(c, 5), isLive(c) && !c.doer ? null : whoLine(c), c.play && !isLive(c) ? h("div", { class: "bd-row" }, playLink(c, playWord(c))) : null);
 }
 const match = (c) => {
   const a = $("bd-agent").value, q = $("bd-q").value.trim().toLowerCase();
@@ -337,6 +340,22 @@ function decide(id, accept) {
   const w = patch(c, p); inn.scrollTop = 0;
   w.then((ok) => { if (ok) banner(id, (accept ? "Recomendação aceita e salva." : "Decisão salva.") + (move ? " O cartão foi para Na fila." : ""), () => patch(S.get(id), old)); });
 }
+const said = new Map();
+function played(id, result) {
+  const c = S.get(id), report = (said.get(id) ?? str(c.report)).trim();
+  if (result === "problem" && !report) { $("m-err").textContent = "Conte em poucas palavras o que deu errado."; $("m-txt").focus(); return; }
+  said.delete(id); document.activeElement?.blur?.();
+  const to = result === "ok" ? lastCol() : result === "problem" && STATUS().some((s) => s[0] === "review") ? "review" : "queue";
+  patch(c, { result, report, played_at: new Date().toISOString(), status: to }, !result ? `${label(c)}: de volta para testar` : result === "ok" ? `${label(c)}: deu certo` : `${label(c)}: problema anotado, foi para ${name(STATUS(), to)}`);
+  sheet(id);
+}
+function playBlock(c) {
+  if (!c.play) return null;
+  if (c.result) return h("section", { class: "bd-dec" }, h("h3", {}, c.result === "ok" ? "✓ Deu certo" : "Deu problema"), rich(c.report), btn("Testar de novo", () => played(c.id, ""), "wide"));
+  return h("section", { class: "bd-dec" }, playLink(c, playWord(c) + " agora", "wide"), h("h3", { style: "margin-top:16px" }, "Já testou? Conte como foi"),
+    h("label", { class: "bd-f" }, h("textarea", { id: "m-txt", rows: 2, placeholder: "O que você sentiu ou o que deu errado", "aria-label": "Como foi o teste", value: said.get(c.id) ?? str(c.report), oninput: (e) => { said.set(c.id, e.target.value); $("m-err").textContent = ""; } })),
+    h("p", { class: "bd-err", id: "m-err", role: "alert" }), h("div", { class: "bd-row" }, btn("Deu certo", () => played(c.id, "ok"), "go", { id: "m-ok" }), btn("Deu problema", () => played(c.id, "problem"), "", { id: "m-bad" })));
+}
 function decBlock(c) {
   const rec = c.recommendation;
   if (waits(c)) {
@@ -370,7 +389,7 @@ function sheet(id) {
   const sug = c.suggestion && c.base && c.base.doer !== undefined && (c.doer !== c.base.doer || str(c.support) !== str(c.base.support));
   const note = agentNote(c.doer), runs = c.dispatches || [];
   show(doneFoot(), bar(`Cartão ${c.num}` + (c.note && c.status === "decide" ? `, ${c.note.toLowerCase()}` : "")), every() ? projectTag(c) : null, h("h2", {}, c.title), rich(c.detail),
-    btn(c.detail ? "Editar texto" : "Escrever detalhes", () => { saveDraft(id); edit(id); }), decBlock(c),
+    btn(c.detail ? "Editar texto" : "Escrever detalhes", () => { saveDraft(id); edit(id); }), playBlock(c), decBlock(c),
     h("h3", {}, "Trabalho dos robôs"), c.alert ? h("p", { class: "bd-why" }, WHY[c.alert] || "") : null,
     runs.length ? runs.slice(0, 5).map(runLink) : h("p", { style: "color:var(--fg-secondary)" }, "Nenhum despacho deste cartão ainda."),
     h("div", { class: "bd-row" }, btn("Entregar a um agente", () => handSheet(id), runs.some((r) => r.state === "running" && !r.stale) ? "" : "go"), btn("Ligar a um despacho", () => linkSheet(id))),
@@ -388,7 +407,7 @@ function sheet(id) {
     h("div", { class: "bd-row", style: "margin-top:20px" },
       btn("Deixa pra lá", async () => { dlg.close(); if (await letGo([`card:${ref(id).board}/${ref(id).id}`], c.title)) load(true); }),
       btn("Excluir cartão", () => {
-        const { id: _, dispatches, chosen_status, status: st, auto, alert, archived, created_at, updated_at, status_at, by, board: _b, project: _p, stage_label: _s, ...data } = S.get(id);
+        const { id: _, dispatches, chosen_status, status: st, auto, alert, archived, created_at, updated_at, status_at, by, board: _b, project: _p, stage_label: _s, play_label: _l, ...data } = S.get(id);
         S.delete(id); dlg.close(); render(); write(id, () => send("delete", id));
         panelToast(`${label(c)} excluído`, () => write(id, async () => {
           await send("create", id, { set: { ...data, status: chosen_status || st } });

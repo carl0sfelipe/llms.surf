@@ -65,12 +65,14 @@ ok "a list brought in does not undo the owner"        "$(python3 "$ROOT/bin/lib_
 is "and fills what was missing"                       $PRJ "(proj('ideias')['title'],proj('ideias')['folders'],proj('horta')['boards'])==('Ideias soltas',['ideias'],['horta'])"
 
 echo "── one board of every project ──"
-is "every card is there, with its project"            "$ALL" "{c['project'] for c in d['cards']}=={'padaria','sorveteria'} and len(d['cards'])==16"
+is "every card is there, with its project"            "$ALL" "{c['project'] for c in d['cards']}=={'padaria','sorveteria'} and len(d['cards'])==17"
 is "a board with columns of its own fits in"          "$ALL" "(card('padaria/2')['status'],card('padaria/2')['stage_label'],card('padaria/3')['status'])==('queue','No forno','live')"
 is "a dependency still points at the same card"       "$ALL" "card('padaria/2')['depends']==['padaria/1']"
 is "the dispatch is on the card here too"             "$ALL" "[x['id'] for x in card('sorveteria/17')['dispatches']]==['oc:oficina:ses_busca']"
 ok "no board may take the name of the general one"    "$(post /api/gui/board '{"board":"all","op":"create","id":"1","set":{"title":"x"}}' | grep -c 'invalid board id')" 1
 is "the boards list says nothing of it"               /api/gui/boards "sorted(b['id'] for b in d['boards'])==['horta','ideias','padaria','sorveteria'] and len(d['projects'])==4"
+
+ok "a card to test only takes a safe link"             "$(post /api/gui/board '{"board":"padaria","op":"update","id":"4","set":{"play":"javascript:alert(1)"}}' | grep -c 'invalid play')" 1
 
 echo "── the memory goes away ──"
 kill "$MEM"; wait "$MEM" 2>/dev/null; MEM=""
@@ -127,7 +129,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || "playwright");
   const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(e.message));
   const go = async (u, sel) => { await p.goto(B + "/" + u); await p.waitForSelector(sel); };
   await go("board.html", "#board .bd-card");
-  say("the Kanban opens on every project", await p.evaluate(() => document.getElementById("bd-pick").value === "all" && document.querySelectorAll(".bd-proj").length === 16));
+  say("the Kanban opens on every project", await p.evaluate(() => document.getElementById("bd-pick").value === "all" && document.querySelectorAll(".bd-proj").length === 17));
   await go("board.html?id=all&card=padaria%2F1", "#bd-dlg[open]");
   await p.locator("#bd-dlg select").last().selectOption("live");
   await p.waitForFunction(async () => (await (await fetch("/api/gui/board?id=padaria")).json()).cards.find((c) => c.id === "1").status === "served", null, { timeout: 5000 }).then(() => say("a change there lands on the project's own board", true), () => say("a change there lands on the project's own board", false));
@@ -135,6 +137,10 @@ const { chromium } = require(process.env.PLAYWRIGHT || "playwright");
   await p.click("#bd-new"); await p.selectOption("#e-board", "padaria"); await p.fill("#bd-dlg input[id=e-title], #bd-dlg textarea[id=e-title]", "Pão de fermentação longa");
   await p.click("#bd-dlg .go");
   await p.waitForFunction(async () => (await (await fetch("/api/gui/board?id=padaria")).json()).cards.some((c) => c.title === "Pão de fermentação longa"), null, { timeout: 5000 }).then(() => say("a new card goes to the chosen project", true), () => say("a new card goes to the chosen project", false));
+  await go("board.html?id=all&card=padaria%2F4", "#bd-dlg[open]");
+  await p.click("#m-bad"); const asks = await p.textContent("#m-err");
+  await p.fill("#m-txt", "O botão some"); await p.click("#m-bad");
+  await p.waitForFunction(async () => { const c = (await (await fetch("/api/gui/board?id=padaria")).json()).cards.find((x) => x.id === "4"); return c.result === "problem" && c.report === "O botão some" && c.status === "queue"; }, null, { timeout: 5000 }).then(() => say("a test that went wrong asks what happened and is kept", !!asks), () => say("a test that went wrong asks what happened and is kept", false));
   await go("dispatches.html?project=padaria", "#runs .pj-pick, .pj-pick");
   await p.waitForSelector("#runs a, #runs article");
   say("Despachos shows one project", await p.evaluate(() => document.querySelector(".pj-pick").value === "padaria" && document.body.innerText.includes("lista de pães") && !document.getElementById("runs").innerText.includes("Busca por sabor")));

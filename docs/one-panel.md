@@ -96,6 +96,9 @@ word) in the task or prompt, the `card` argument of the connector's `track`/`del
 lives, `review` when a newer one ended well, back to `queue` with the reason when it failed, otherwise
 what the owner chose.
 
+A card with `play` (an https link) is something the owner tests: the page opens it and asks how it went.
+"Went well" closes the card, "had a problem" asks what happened and sends it to review.
+
 Boards live only on the machine: `python3 bin/board-import.py --logs-dir <logs> --board <id> file.json`
 brings one in, and running it again only brings what is newer; `--export` writes one out.
 
