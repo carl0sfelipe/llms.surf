@@ -62,6 +62,7 @@ Still reading only their own file: the failures of Passo a passo (old ledger), E
 | queue task | `agy:<machine>:<name>` | from its live log, or from its OpenCode session when it has one |
 | parked queue task (`prontas*/`) | `ready:<machine>:<name>` | none: not started |
 | OpenCode session on this machine | `oc:<machine>:<session>` | all (`bin/lib_sessions.py`, reads `opencode.db` read-only) |
+| transcript in the Claude Code format, any model (`ORACFIT_TRANSCRIPTS`) | same | all (`bin/lib_transcripts.py`): the way a loose queue of another plan becomes visible |
 | OpenCode session on another machine | same | all, sent by `bin/session-report.py` |
 | any agent, any machine, recorded by an AI Memory server | `mem:<session>` | requests, answers and calls; it does not record thoughts (`bin/lib_memory.py`) |
 | connector (`track`, `delegate`) | `d-…` | what the agent reports |

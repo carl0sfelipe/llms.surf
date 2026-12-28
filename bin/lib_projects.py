@@ -11,8 +11,8 @@ The registry is one append-only file on this machine, <logs-dir>/projects.jsonl,
   memory    names the AI Memory server gave it (lib_memory); a folder name match also counts
   repos     owner/name, to open them
 
-A board nobody claimed is a project by itself, so nothing that has a board is left out. A dispatch
-belongs to the project of its card; without a card, to the one of its folder; otherwise to none, and
+A project written without a board gets an empty one, so every project has its Kanban. A board nobody
+claimed is a project by itself, so nothing that has a board is left out. A dispatch belongs to the project of its card; without a card, to the one of its folder; otherwise to none, and
 it still shows under "no project" instead of disappearing.
 """
 from __future__ import annotations
@@ -21,8 +21,11 @@ import fcntl
 import fnmatch
 import json
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+import lib_board
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -101,6 +104,9 @@ def write(logs_dir: Path, project_id: str, changes: dict) -> dict:
         other = next((pid for pid, p in have.items() if pid != project_id and board in (p.get("boards") or [])), None)
         if other:
             raise ProjectError(f"board {board!r} already belongs to {other!r}")
+    if not (fields.get("boards") or have.get(project_id, {}).get("boards")) and not any(project_id in (p.get("boards") or []) for p in have.values()):
+        lib_board.start(logs_dir, project_id, fields.get("title") or have[project_id]["title"])
+        fields["boards"] = [project_id]
     path = path_of(logs_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
@@ -214,3 +220,25 @@ def overview(projects: dict[str, dict], items: list[dict], boards: dict[str, dic
     loose["memory"] = sorted(loose["memory"], key=lambda m: str(m.get("updated_at") or ""), reverse=True)[:80]
     loose["folders"] = [{"folder": f, "count": n} for f, n in sorted(loose["folders"].items(), key=lambda kv: -kv[1])[:40]]
     return {"projects": list(rows.values()), "loose": loose}
+
+
+def main() -> int:
+    """lib_projects.py --logs-dir DIR FILE.json: bring a list of projects in, [{"id", "title", …}].
+    A project that is already here keeps what the owner wrote; only what is missing is added."""
+    if len(sys.argv) != 4 or sys.argv[1] != "--logs-dir":
+        print(main.__doc__, file=sys.stderr)
+        return 3
+    logs_dir = Path(sys.argv[2])
+    added = 0
+    for raw in json.loads(Path(sys.argv[3]).read_text(encoding="utf-8")):
+        have = stored(logs_dir).get(raw["id"], {})
+        new = {k: v for k, v in raw.items() if k != "id" and k not in have}
+        if new:
+            write(logs_dir, raw["id"], new)
+            added += not have
+    print(f"{added} project(s) added, {len(stored(logs_dir))} in all")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

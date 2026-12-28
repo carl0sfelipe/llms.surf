@@ -55,9 +55,14 @@ is "what waits for the owner says its project"        $OPEN "[t['project'] for t
 is "what belongs to none is listed, not hidden"       $PRJ "[f['folder'] for f in d['loose']['folders']]==['/tmp/x'] and 'tmp' in [m['name'] for m in d['loose']['memory']]"
 post $PRJ '{"id":"ideias","set":{"title":"Ideias soltas","memory":["tmp"]}}' >/dev/null
 is "naming a memory moves what it had, at once"       $DEL "item('mem:0198f0a2-cccc-7e5f-8a9b-000000000003')['project']=='ideias'"
+is "a new project gets its own empty Kanban"          "/api/gui/board?id=ideias" "(d['meta']['title'],d['cards'])==('Ideias soltas',[]) and 'Codex' in d['meta']['agents']"
 ok "a board has one owner"                            "$(post $PRJ '{"id":"ideias","set":{"boards":["padaria"]}}' | grep -c 'already belongs')" 1
 ok "a project cannot be called all"                   "$(post $PRJ '{"id":"all","set":{"title":"x"}}' | grep -c 'invalid project id')" 1
 ok "writing needs the page's own token"               "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"id":"x","set":{"title":"x"}}' "$B$PRJ")" 403
+
+echo '[{"id":"ideias","title":"Outro nome","folders":["ideias"]},{"id":"horta","title":"Horta"}]' > "$TMP/list.json"
+ok "a list brought in does not undo the owner"        "$(python3 "$ROOT/bin/lib_projects.py" --logs-dir "$LOGS" "$TMP/list.json")" "1 project(s) added, 3 in all"
+is "and fills what was missing"                       $PRJ "(proj('ideias')['title'],proj('ideias')['folders'],proj('horta')['boards'])==('Ideias soltas',['ideias'],['horta'])"
 
 echo "── one board of every project ──"
 is "every card is there, with its project"            "$ALL" "{c['project'] for c in d['cards']}=={'padaria','sorveteria'} and len(d['cards'])==16"
@@ -65,7 +70,7 @@ is "a board with columns of its own fits in"          "$ALL" "(card('padaria/2')
 is "a dependency still points at the same card"       "$ALL" "card('padaria/2')['depends']==['padaria/1']"
 is "the dispatch is on the card here too"             "$ALL" "[x['id'] for x in card('sorveteria/17')['dispatches']]==['oc:oficina:ses_busca']"
 ok "no board may take the name of the general one"    "$(post /api/gui/board '{"board":"all","op":"create","id":"1","set":{"title":"x"}}' | grep -c 'invalid board id')" 1
-is "the boards list says nothing of it"               /api/gui/boards "sorted(b['id'] for b in d['boards'])==['padaria','sorveteria'] and len(d['projects'])==3"
+is "the boards list says nothing of it"               /api/gui/boards "sorted(b['id'] for b in d['boards'])==['horta','ideias','padaria','sorveteria'] and len(d['projects'])==4"
 
 echo "── the memory goes away ──"
 kill "$MEM"; wait "$MEM" 2>/dev/null; MEM=""
@@ -127,7 +132,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || "playwright");
   await p.click("#loose-fold summary"); await p.locator("[data-put=memory]").first().selectOption("padaria");
   await p.waitForFunction(async () => (await (await fetch("/api/gui/projects")).json()).projects.find((x) => x.id === "padaria").memory.length === 1, null, { timeout: 5000 }).then(() => say("a loose name is given to a project in one tap", true), () => say("a loose name is given to a project in one tap", false));
   for (const u of ["projects.html", "board.html?id=all", "home.html"]) { await go(u, "main"); await p.waitForTimeout(700); say(`${u} fits the phone`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); }
-  await go("home.html", "#projects-box .pj-row"); say("Agora lists the projects", await p.evaluate(() => document.querySelectorAll("#projects-box .pj-row").length === 4));
+  await go("home.html", "#projects-box .pj-row"); say("Agora lists the projects", await p.evaluate(() => document.querySelectorAll("#projects-box .pj-row").length === 5));
   say("no script error" + (errs.length ? ": " + errs[0] : ""), !errs.length);
   await b.close();
 })().catch((e) => { console.log("FAIL phone: " + e.message.split("\n")[0]); process.exit(0); });

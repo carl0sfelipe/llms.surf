@@ -213,6 +213,15 @@ def apply(logs_dir: Path, board: str, op: str, card_id: str = "", changes: dict 
     return load(logs_dir, board)["cards"][card_id]
 
 
+def start(logs_dir: Path, board: str, title: str) -> None:
+    """An empty board, with the agents the other boards already have. One that exists is left as it is."""
+    if load(logs_dir, board) is not None:
+        return
+    known = [load(logs_dir, name)["meta"] for name in names(logs_dir)]
+    like = max(known, key=lambda m: len(m["agents"] or {}), default={})
+    append(logs_dir, board, [{"op": "meta", "set": {"title": title, **{k: like[k] for k in ("agents", "supports") if like.get(k)}}, "by": "owner"}])
+
+
 def import_board(logs_dir: Path, board: str, doc: dict) -> dict:
     """Bring a board in, or bring newer cards into one that exists. A card changed here after its
     `updated_at` in the file is kept as it is; cards that are only here are kept too."""
