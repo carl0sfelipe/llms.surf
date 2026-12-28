@@ -104,6 +104,18 @@ print("ok")
 PY
 )" ok
 
+( cd "$TMP" && git init -q -b main src && cd src && git config user.email t@t && git config user.name t
+  echo a > "old name é.md"; git add -A; GIT_COMMITTER_DATE="2026-01-02T03:04:05Z" git commit -qm 1
+  git clone -q "$TMP/src" "$TMP/copy"
+  echo b > new.md; git add -A; GIT_COMMITTER_DATE="2026-02-02T03:04:05Z" git commit -qm 2 ) 2>/dev/null
+hour() { date -u -r "$TMP/copy/$1" +%Y-%m-%d; }
+python3 "$ROOT/bin/queue-pull.py" "$TMP/copy"
+ok "a copied queue keeps the hour of each file"      "$(hour "old name é.md") $(hour new.md)" "2026-01-02 2026-02-02"
+( cd "$TMP/src" && echo c > new.md && git add -A && GIT_COMMITTER_DATE="2026-03-02T03:04:05Z" git commit -qm 3 ); python3 "$ROOT/bin/queue-pull.py" "$TMP/copy"
+ok "and follows what changed"                         "$(hour "old name é.md") $(hour new.md) $(cat "$TMP/copy/new.md")" "2026-01-02 2026-03-02 c"
+mv "$TMP/src" "$TMP/gone"; python3 "$ROOT/bin/queue-pull.py" "$TMP/copy" 2>/dev/null
+ok "with the queue out of reach the copy stays"       "$? $(cat "$TMP/copy/new.md")" "1 c"
+
 if [ -n "${CHROMIUM:-}" ] && node -e "require('${PLAYWRIGHT:-playwright}')" 2>/dev/null; then
   echo "── on the phone ──"
   cat > "$TMP/phone.js" <<'JS'

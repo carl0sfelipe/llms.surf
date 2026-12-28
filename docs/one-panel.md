@@ -78,7 +78,8 @@ changed to `POST /api/agent/session` (Bearer token only, so a page in the owner'
 
 The panel may run on a server where no agent runs. Three things feed it then:
 
-- the queue, as a clone kept up to date;
+- the queue, as a clone kept up to date by `bin/queue-pull.py`, which also gives each file the hour of its
+  commit (a fresh clone would show old tasks as ended now);
 - an AI Memory server: `ORACFIT_MEMORY_URL`, `ORACFIT_MEMORY_TOKEN_FILE` and `ORACFIT_HOME_MACHINES`
   (`"user:machine …"`, because the memory knows the folder of a session and not its computer). It is
   swept in the background, only with reads, and the pages never wait for it. The token stays on the
