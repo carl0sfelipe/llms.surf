@@ -135,7 +135,7 @@ def season_of(texts: list, seasons: list[dict]) -> str:
 # ── everything that waits for the owner ──────────────────────────────────────
 
 def open_things(dispatches: list[dict], replies: list[dict], media: list[dict], rounds: list[dict], plans: list[dict], actions: list[dict],
-                boards: list[dict], archive: Archive, today: date | None = None) -> dict:
+                boards: list[dict], archive: Archive, today: date | None = None, projects: dict | None = None) -> dict:
     """{"things", "seasons"}. Each thing: key(s), kind, title, sub, ts, href, `go` (what going on means)."""
     seasons = passed_seasons(today)
     front_of = {str(link.get("name")): p for p in plans for o in p.get("objectives") or [] for t in o.get("tasks") or [] for link in t.get("links") or []}
@@ -143,7 +143,7 @@ def open_things(dispatches: list[dict], replies: list[dict], media: list[dict], 
 
     def add(kind: str, keys: list[str], title: str, texts: list, front: dict | None = None, **kw) -> None:
         season = season_of([title, *texts, *([front.get("title"), front.get("goal")] if front else [])], seasons)
-        things.append({"kind": kind, "keys": keys, "title": title, "season": season, "front": (front or {}).get("title", ""), **kw})
+        things.append({"kind": kind, "keys": keys, "title": title, "season": season, "front": (front or {}).get("title", ""), "project": "", **kw})
 
     for plan in plans:
         if plan.get("total", 0) > plan.get("done", 0) and not plan.get("archived"):
@@ -155,7 +155,7 @@ def open_things(dispatches: list[dict], replies: list[dict], media: list[dict], 
         if it.get("archived"):
             continue
         front = front_of.get(str(it.get("task") or ""))
-        base = {"ts": it.get("updated_at") or "", "href": "task.html?id=" + quote(it["id"], safe=""), "id": it["id"], "source": it.get("source")}
+        base = {"ts": it.get("updated_at") or "", "href": "task.html?id=" + quote(it["id"], safe=""), "id": it["id"], "source": it.get("source"), "project": it.get("project", "")}
         if it["id"] in asked:
             add("reply", [f"dispatch:{it['id']}"], it["title"], [it.get("task")], front, text=asked[it["id"]].get("text", ""), go="answer", **base)
         elif it.get("state") == "failed":
@@ -166,13 +166,14 @@ def open_things(dispatches: list[dict], replies: list[dict], media: list[dict], 
     for reply in replies:  # a paused run of the old runner has no queue item behind it
         if reply.get("source") == "oracfit" and not any(f"dispatch:run:{reply['id']}" in t["keys"] for t in things):
             add("reply", [f"dispatch:run:{reply['id']}"], reply["title"], [], None, text=reply.get("text", ""), ts=reply.get("ts", ""), href=reply["href"], go="answer")
+    project_of = {str(it.get("task")): it.get("project", "") for it in dispatches if it.get("task")}
     groups: dict[str, list[dict]] = {}
     for m in media:
         if m.get("state") == "pending":
             groups.setdefault(str((m.get("tasks") or [{}])[0].get("name") or m["name"]), []).append(m)
     for name, files in groups.items():
         add("media", [f"media:{m['path']}" for m in files], files[0]["name"] if len(files) == 1 else name, [name, *(m["name"] for m in files)],
-            front_of.get(name), count=len(files), ts=max(str(m.get("updated_at") or "") for m in files), href="media.html?filter=pending", go="review")
+            front_of.get(name), project=project_of.get(name, ""), count=len(files), ts=max(str(m.get("updated_at") or "") for m in files), href="media.html?filter=pending", go="review")
     for r in rounds:
         if not r.get("voted") and not archive.has(f"vote:{r['id']}"):
             add("vote", [f"vote:{r['id']}"], r.get("question") or r["id"], [r["id"], *(o.get("label") for o in r.get("options") or [])], None, ts="",
@@ -184,6 +185,7 @@ def open_things(dispatches: list[dict], replies: list[dict], media: list[dict], 
     for board in boards:
         for card in board["cards"]:
             add("card", [f"card:{board['id']}/{card['id']}"], f"{card['num']} {card['title']}".strip(), [], None, ts=card.get("updated_at", ""),
+                project=next((pid for pid, p in (projects or {}).items() if board["id"] in p["boards"]), ""),
                 href=f"board.html?id={quote(board['id'])}&card={quote(card['id'])}", go="decide")
     rank = {"reply": 0, "card": 1, "action": 2, "vote": 3, "failed": 4, "media": 5, "ready": 6, "queued": 7, "front": 8}
     things.sort(key=lambda t: str(t.get("ts") or ""), reverse=True)

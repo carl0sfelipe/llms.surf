@@ -14,8 +14,8 @@ ROOT="${PANEL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 SERVICE="${PANEL_SERVICE:-llms-surf-painel}"; PORT="${PANEL_PORT:-8799}"  # english-ok: the service's own name
 TOKEN_FILE="${PANEL_TOKEN_FILE:-$HOME/.config/llms-surf/painel-fixo-token}"  # english-ok: the file's own name
 STATE="$HOME/.config/llms-surf/panel-previous"
-PAGES="home.html board.html dispatches.html pending.html subscriptions.html media.html fronts.html"
-DATA="home delegations open boards pace cockpit"
+PAGES="home.html projects.html board.html dispatches.html pending.html subscriptions.html media.html fronts.html"
+DATA="home projects delegations open boards pace cockpit"
 
 say() { echo "panel-release: $*"; }
 die() { say "$*" >&2; exit 1; }

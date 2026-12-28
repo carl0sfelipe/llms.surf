@@ -12,11 +12,12 @@ months ago because the current agents do not write to that ledger.
   run        runs of events.jsonl that no delegation started (`run:<run id>`)
   ledger     ledger/ledger.jsonl, escalate-ledger.jsonl, batch-ledger.jsonl (`led:<hash>`)
   opencode   sessions of this machine and of the ones that report (lib_sessions, `oc:<machine>:<id>`)
+  memory     sessions an AI Memory server recorded, of every agent and machine (lib_memory, `mem:<id>`)
   ready      tasks written and parked in the queue's reserve folder (`ready:<machine>:<name>`): nothing
              runs them until they are started
 
 A queue task and the session it opened are one item: the session gives the reasoning and the calls.
-Items carry `card` when a board card is linked to them (lib_board).
+Items carry `card` when a board card is linked to them (lib_board) and `project` (lib_projects).
 """
 from __future__ import annotations
 
@@ -31,7 +32,9 @@ from pathlib import Path
 import lib_archive
 import lib_board
 import lib_delegations as dl
+import lib_memory
 import lib_objectives
+import lib_projects
 import lib_sessions as ls
 
 READY = "prontas"  # english-ok: the queue's reserve folder
@@ -276,6 +279,20 @@ def _join_sessions(items: list[dict], sessions: list[dict]) -> list[dict]:
     return loose
 
 
+def _join_memory(items: list[dict], recorded: list[dict]) -> list[dict]:
+    """Sessions of the AI Memory server that no other source shows. The same OpenCode session read from
+    its own database says more (thoughts, commands), so that one stays."""
+    by_session = {str(it.get("session_id")) for it in items if it.get("session_id")}
+    seen = [(str(it.get("folder")), _ts(it.get("started_at"))) for it in items if it.get("source") == "opencode"]
+    out = []
+    for ses in recorded:
+        start = _ts(ses["started_at"])
+        twin = ses["agent"] == "opencode" and any(f == ses["folder"] and at is not None and start is not None and abs(at - start) < 90 for f, at in seen)
+        if ses["session_id"] not in by_session and not twin:
+            out.append(ses)
+    return out
+
+
 def _drop_covered(ledger: list[dict], items: list[dict]) -> list[dict]:
     """A run and the ledger rows of its attempts are the same work: keep the run, which has the timeline."""
     spans: dict[str, list[tuple[float, float]]] = {}
@@ -325,8 +342,11 @@ def _build(root: Path, logs_dir: Path, agy_queue: Path | None, now: float) -> di
     remote = ls.remote_sessions(logs_dir, now=now)
     sessions = local["items"] + [it for machine in remote for it in machine["items"]]
     items += _join_sessions(items, sessions)
+    memory = lib_memory.read(now)
+    items += _join_memory(items, memory["items"])
     items += ready_items(agy_queue)
     lib_board.attach_cards(logs_dir, items)
+    lib_projects.attach(lib_projects.registry(logs_dir, lib_board.titles(logs_dir)), items)
     gone, task_fronts = lib_archive.Archive(logs_dir), lib_objectives.task_fronts(agy_queue)
     for it in items:
         it["archived"] = gone.dispatch(it, task_fronts.get(str(it.get("task")), []) if it.get("source") in ("agy-ponte", "ready") else ())
@@ -335,6 +355,8 @@ def _build(root: Path, logs_dir: Path, agy_queue: Path | None, now: float) -> di
     sources = base["sources"] + ledger_sources + [
         {"name": f"opencode ({ls.machine_name()})", "path": local["path"], "present": local["present"], "error": local["error"]}]
     sources += [{"name": f"opencode ({m['machine']})", "path": None, "present": True, "last_sign_at": m["at"], "silent": m["silent"]} for m in remote]
+    if memory["on"]:
+        sources.append({"name": "ai-memory", "path": None, "present": bool(memory["at"]), "last_sign_at": memory["at"], "error": memory["error"]})
     counts = {s: sum(1 for it in items if it.get("state") == s and not it["archived"]) for s in (*dl.STATES, "ready")}
     counts["archived"] = sum(1 for it in items if it["archived"])
     return {"ok": True, "items": items, "counts": counts, "sources": sources, "queues": queue_health(sources, agy_queue, now),
@@ -399,6 +421,8 @@ def detail(root: Path, logs_dir: Path, agy_queue: Path | None, item_id: str) -> 
     session = None
     if item["source"] == "opencode":
         session = ls.timeline(logs_dir, item["id"])
+    elif item["source"] == "memory":
+        session = lib_memory.timeline(item["id"])
     elif item.get("session_item"):
         session = ls.timeline(logs_dir, item["session_item"])
     elif item.get("session_id"):

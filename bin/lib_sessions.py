@@ -9,6 +9,7 @@ gives the panel one item per session plus its timeline.
 Sources:
   opencode  ~/.local/share/opencode/opencode.db (ORACFIT_OPENCODE_DB), SQLite; tables session,
             message, part and todo. Verified with opencode 1.19.6.
+  files     one JSON-lines transcript per session, where ORACFIT_TRANSCRIPTS says (lib_transcripts.py)
   remote    <logs-dir>/remote-sessions/<machine>/<session>.json — the same data sent by
             bin/session-report.py from another machine (POST /api/agent/session).
 
@@ -119,7 +120,7 @@ def _connect() -> sqlite3.Connection | None:
 
 def _call_text(tool: str, state: dict) -> str:
     given = state.get("input") if isinstance(state.get("input"), dict) else {}
-    for key in ("command", "filePath", "path", "pattern", "url", "query", "description", "prompt"):
+    for key in ("command", "filePath", "file_path", "path", "pattern", "url", "query", "description", "prompt"):
         if given.get(key):
             return str(given[key])
     return str(state.get("title") or "") or (json.dumps(given, ensure_ascii=False) if given else tool)
@@ -169,7 +170,7 @@ def summarize(events: list[dict], plan: list[dict] | None = None) -> dict:
             finished += 1
         elif ev.get("status") == "error":
             failed += 1
-        if ev.get("tool") in ("write", "edit", "patch", "multiedit", "apply_patch") and ev.get("status") != "error":
+        if str(ev.get("tool")).lower() in ("write", "edit", "patch", "multiedit", "apply_patch") and ev.get("status") != "error":
             name = ev["text"].splitlines()[0][:300] if ev["text"] else ""
             if name and name not in files:
                 files.append(name)
@@ -234,6 +235,16 @@ _COLUMNS = "id, parent_id, title, directory, model, cost, tokens_input, tokens_o
 
 
 def local_sessions(hours: float | None = None, cap: int = LIST_CAP, now: float | None = None) -> dict:
+    """Every session of this machine, newest first: the database's and the transcripts'."""
+    import lib_transcripts  # here, because it uses this module
+    out = _database_sessions(hours, cap, now)
+    more = lib_transcripts.items(LIST_HOURS if hours is None else hours, cap, now)
+    if more:
+        out["items"] = sorted(out["items"] + more, key=lambda it: it["updated_at"], reverse=True)[:cap]
+    return out
+
+
+def _database_sessions(hours: float | None = None, cap: int = LIST_CAP, now: float | None = None) -> dict:
     """{"present", "path", "error", "items"} for the opencode sessions of this machine, newest first.
     Sub-agent sessions (parent_id) are left out: their parent shows them as one call."""
     path = db_path()
@@ -257,6 +268,12 @@ def local_sessions(hours: float | None = None, cap: int = LIST_CAP, now: float |
 
 
 def local_timeline(session_id: str, cap: int = EVENT_CAP) -> dict | None:
+    import lib_transcripts
+    found = _database_timeline(session_id, cap)
+    return found if found is not None or not SESSION_RE.match(session_id or "") else lib_transcripts.timeline(session_id, cap)
+
+
+def _database_timeline(session_id: str, cap: int = EVENT_CAP) -> dict | None:
     """{"events", "now", "request", "response"} of one local session, or None when it is not there."""
     if not SESSION_RE.match(session_id or ""):
         return None

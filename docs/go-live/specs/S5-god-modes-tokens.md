@@ -45,6 +45,8 @@ teste de honestidade existe para pegar.
 
 O gate de honestidade do site, inteiro:
 
+Modo escuro: não se aplica, só muda texto.
+
 VERIFICACAO: bash tests/test-site-honesty.sh && grep -qi waitlist site/index.html
 
 ## Oráculo

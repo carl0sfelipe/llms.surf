@@ -51,6 +51,7 @@ PANEL_UI_FILES = frozenset({
     "panel/board.html",
     "panel/board.js",
     "panel/pending.html",
+    "panel/projects.html",
     "panel/subscriptions.html",
     "panel/keys.html",
     "panel/cockpit.js",

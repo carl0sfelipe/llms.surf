@@ -41,7 +41,8 @@ window.DispatchList = (() => {
   function card(it, opts = {}) {
     const state = it.state === "running" && it.stale ? "stale" : it.state;
     const label = state === "stale" ? "sem sinal" : LABEL[it.state] || it.state;
-    const who = joinMeta(modelOf(it), it.machine);
+    const project = ProjectPick.of(it);
+    const who = joinMeta(ProjectPick.value ? "" : (project || {}).title, modelOf(it), it.machine);
     const cardRef = it.card ? `<a class="dp-card" href="board.html?id=${encodeURIComponent(it.card.board)}&card=${encodeURIComponent(it.card.id)}">Cartão ${esc(it.card.num || it.card.title)}</a>` : "";
     const buttons = [];
     if (opts.actions !== false) {

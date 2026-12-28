@@ -142,6 +142,12 @@ write(ROOT / "quadro.json", {"meta": {"title": "Sorveteria", "about": "Tudo aqui
 LOGS.mkdir(parents=True, exist_ok=True)
 REPO = Path(__file__).resolve().parent.parent
 subprocess.run([sys.executable, str(REPO / "bin" / "board-import.py"), "--board", "sorveteria", "--logs-dir", str(LOGS), str(ROOT / "quadro.json")], check=True, stdout=subprocess.DEVNULL)
+# a second project, with columns of its own, and the registry that says what belongs to each
+write(ROOT / "quadro2.json", {"meta": {"title": "Padaria da esquina", "agents": {"Kimi K3.2": {"color": "#26c6a8"}}, "columns": [["queue", "Fila"], ["oven", "No forno"], ["served", "Servido"]]},
+      "cards": [card("1", "Lista de pães do dia", "queue", "", "Kimi K3.2", 100), card("2", "Encomenda pelo celular", "oven", "", "Kimi K3.2", 200, depends=["1"]),
+                card("4", "Encomendar pelo celular de verdade", "queue", "", "", 250, play="https://padaria.example/teste", blocks="abertura"), card("3", "Aviso de fornada", "served", "", "", 300)]})
+subprocess.run([sys.executable, str(REPO / "bin" / "board-import.py"), "--board", "padaria", "--logs-dir", str(LOGS), str(ROOT / "quadro2.json")], check=True, stdout=subprocess.DEVNULL)
+write(LOGS / "projects.jsonl", json.dumps({"v": 1, "ts": ago(500), "op": "set", "id": "padaria", "set": {"title": "Padaria da esquina", "color": "#ffb400", "order": 2, "boards": ["padaria"], "folders": ["padaria*"]}}) + "\n")
 
 # ── an OpenCode database: one agent at work now, one that finished ───────────
 DB = ROOT / "opencode.db"

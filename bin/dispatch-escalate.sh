@@ -1,5 +1,5 @@
 #!/bin/bash
-# dispatch-escalate.sh — Mode 2: Flash → DeepSeek V4 Pro com detecção de travamento
+# dispatch-escalate.sh — Mode 2: Flash → DeepSeek V4.1 Flash with stuck detection
 #
 # Uso: bin/dispatch-escalate.sh <spec_file> <task_name> [--mode 1|2|3] [--workdir DIR]
 #
@@ -14,8 +14,8 @@
 #
 # Modes:
 #   1 = só Flash (sem escalonamento, max_attempts=3)
-#   2 = Flash → DeepSeek V4 Pro (mesmo family, contexto acumulado)
-#   3 = Flash → DeepSeek V4 Pro → Opus (orquestração completa)
+#   2 = Flash → DeepSeek V4.1 Flash (same family, accumulated context)
+#   3 = Flash → DeepSeek V4.1 Flash → Opus (full orchestration)
 #
 # Exit: 0=sucesso, 1=falhou, 2=rate-limit, 3=erro de uso, 4=quota
 
@@ -92,8 +92,8 @@ fi
 # free vivo, verificado em `opencode models` e no audit.
 case "$MODE" in
   1) TIERS=("opencode/nemotron-3-ultra-free") ;;
-  2) TIERS=("opencode/nemotron-3-ultra-free" "opencode/deepseek-v4-pro") ;;
-  3) TIERS=("opencode/nemotron-3-ultra-free" "opencode/deepseek-v4-pro" "claude:opus") ;;
+  2) TIERS=("opencode/nemotron-3-ultra-free" "opencode-go/deepseek-v4.1-flash") ;;
+  3) TIERS=("opencode/nemotron-3-ultra-free" "opencode-go/deepseek-v4.1-flash" "claude:opus") ;;
   *) echo "mode inválido: $MODE (use 1, 2 ou 3)" >&2; exit 3 ;;
 esac
 # Incidente 2026-08-11-dispatch-batch-v2-2-hardcoded-tiers-open: tiers eram fixos
@@ -248,7 +248,7 @@ errors_similar() {
 tier_label() {
   case "$1" in
     *flash*) echo "flash" ;;
-    *v4-pro*) echo "pro" ;;
+    *v4.1-flash*) echo "flash" ;;
     *sonnet*) echo "sonnet" ;;
     *opus*) echo "opus" ;;
     *) echo "tier" ;;

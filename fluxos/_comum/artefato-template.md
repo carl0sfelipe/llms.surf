@@ -29,6 +29,13 @@ repo, suite de teste, ou screenshot de referência.
 - Passo 1
 - Passo 2
 
+## Tela
+
+Só quando o trabalho muda uma tela. `bin/check-spec.sh` cobra esta parte.
+
+- Abrir no claro e no modo escuro, no tamanho do celular (390x844), e anexar uma imagem de cada.
+- Texto, borda, ícone e botão têm de ser lidos nos dois.
+
 ## Oráculo
 
 Comando + exit esperado que prova que o trabalho foi feito — não que o modelo

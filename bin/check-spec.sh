@@ -94,6 +94,13 @@ fi
 # workaround quando não resolve import — compila, oráculo de tsc passa, produção quebra.
 grep -qiE 'n(a|ã)o use declare|sem declare const|proibido declare|NUNCA.*declare|do not use declare|never.*declare|without declare const' "$SPEC" \
   || faltando+=("cláusula anti-fantasma (ex.: 'NUNCA use declare const como workaround — importe de verdade')")
+
+# 6. Screens are checked in light and in dark, at phone size. A spec that names a screen file has to ask
+# for it, or say why it does not apply. Naming the dark theme anywhere in the spec is enough.
+if grep -qE '\.(html|css|scss|tsx|jsx|vue|svelte)([^A-Za-z]|$)' "$SPEC" \
+  && ! grep -qiE 'dark (mode|theme)|light and dark|modo escuro|no escuro|tema escuro|prefers-color-scheme' "$SPEC"; then
+  faltando+=("conferência de tela no claro e no escuro (ex.: 'Abrir no claro e no modo escuro, no tamanho do celular, e anexar uma imagem de cada'; se nada muda na tela, diga 'modo escuro: não se aplica')")
+fi
 # english-ok-end
 if [ ${#faltando[@]} -eq 0 ]; then
   echo "✅ spec OK (declara dados verificados e proíbe invenção): $SPEC"

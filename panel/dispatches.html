@@ -58,6 +58,7 @@
   <main class="content">
     <h2 class="page-title">Despachos</h2>
     <p class="page-plain">O que cada robô está fazendo agora, o que espera e o que já terminou. Toque em um para ver o que ele pensou e fez.</p>
+    <div id="project"></div>
     <div id="queues"></div>
     <div class="ds-chips" id="chips" role="group" aria-label="Filtrar despachos"></div>
     <input id="search" class="ds-search" type="search" placeholder="Buscar pelo nome…" aria-label="Buscar despacho" hidden />
@@ -109,7 +110,7 @@
   let lastSig = null;
   let data = null;
 
-  const inFilter = (it, k) => k === "archived" ? it.archived
+  const inFilter = (it, k) => !ProjectPick.has(it) ? false : k === "archived" ? it.archived
     : !it.archived && (k === "now" ? it.state === "running" || it.state === "queued" : it.state === k);
 
   function renderChips() {
@@ -133,7 +134,7 @@
     const slice = list.slice(0, runsShown);
     let html;
     if (!list.length) {
-      const last = data.items.find((it) => it.state === "done" && it.updated_at);
+      const last = data.items.find((it) => it.state === "done" && it.updated_at && ProjectPick.has(it));
       html = `<div class="empty-note">${esc(search ? "Nenhum despacho com esse nome." : EMPTY[filter])}${filter === "now" && last && !search
         ? ` O último a terminar foi "${esc(last.title)}", em ${esc(fmtTs(last.updated_at))}.` : ""}</div>`;
     } else if (filter === "now") {
@@ -246,6 +247,7 @@
   }
 
   loadDispatchForm();
+  ProjectPick.mount(document.getElementById("project"), () => { runsShown = 5; if (data) { renderChips(); renderRuns(false); } });
   document.addEventListener("click", (ev) => {
     const chip = ev.target.closest("[data-f]");
     if (chip) { filter = chip.dataset.f; runsShown = 5; renderChips(); renderRuns(false); return; }

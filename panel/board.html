@@ -13,12 +13,15 @@
     height: calc(100dvh - var(--bd-off, 0px)); overflow: hidden; }
   .bd-head { display: flex; align-items: center; gap: 8px; flex: none; }
   .bd-head h2 { flex: 1; margin: 0; min-width: 0; }
+  .bd-head.many h2 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }  /* the picker already says it */
+  .bd-head.many select { flex: 1; min-width: 0; max-width: none; font-size: 17px; font-weight: 700; }
   .bd-head select, .bd-tools select, .bd-tools input {
     font: inherit; font-size: 15px; height: 44px; min-width: 0; flex: 1; color: var(--fg-primary); background: var(--bg-surface);
     border: 1px solid var(--border-default); border-radius: 8px; padding: 0 10px; }
   .bd-tools { display: flex; gap: 8px; margin-top: 8px; flex: none; }
   .bd-tools[hidden] { display: none; }
   .bd-seg { display: flex; flex: none; border: 1px solid var(--border-default); border-radius: 8px; overflow: hidden; }
+  .bd-seg[hidden] { display: none; }
   .bd-seg button { font: inherit; font-size: 14px; height: 42px; padding: 0 11px; border: 0; background: var(--bg-surface); color: var(--fg-secondary); cursor: pointer; }
   .bd-seg [aria-pressed="true"] { background: var(--bg-surface-active); color: var(--fg-primary); font-weight: 600; }
   .bd-ic { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--border-default); border-radius: 8px;
@@ -65,6 +68,8 @@
     background: var(--bg-default); color: var(--fg-primary); padding: 0 12px 0 30px; max-width: 100%; }
   .bd-who small { font-size: 13px; color: var(--fg-secondary); }
   .bd-who .off { color: var(--data-alert-warning); }
+  .bd-proj { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--fg-secondary); margin: 0 0 2px; }
+  .bd-proj i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
   .src { opacity: .35; }
   .bd-slot { height: 6px; border-radius: 3px; background: var(--data-secondary); margin: 0 0 8px; }
   .bd-ghost { position: fixed; z-index: 90; left: 0; top: 0; pointer-events: none; margin: 0; box-shadow: 0 14px 30px rgba(0,0,0,.6); opacity: .96; }

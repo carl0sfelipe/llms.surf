@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llms.surf — Projetos</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="gui.css" />
+  <style>
+  /* The projects — tokens from gui.css only. */
+  .pj { border: 1px solid var(--border-default); border-left: 4px solid var(--border-default); border-radius: var(--radius); background: var(--bg-surface); padding: 12px 14px; margin-bottom: 12px; min-width: 0; }
+  .pj-top { display: flex; align-items: center; gap: 8px; } .pj-top h3 { flex: 1; margin: 0; font-size: 18px; min-width: 0; overflow-wrap: anywhere; }
+  .pj-edit { font: inherit; font-size: 14px; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--data-secondary); cursor: pointer; }
+  .pj-nums { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
+  .pj-nums a, .pj-nums span { font-size: 14px; min-height: 44px; display: inline-flex; align-items: center; gap: 5px; padding: 0 12px; border-radius: 22px; border: 1px solid var(--border-default); color: var(--fg-secondary); text-decoration: none; }
+  .pj-nums strong { color: var(--fg-primary); } .pj-nums .wait { border-color: var(--data-primary); } .pj-nums .live { border-color: var(--data-success); } .pj-nums .bad { border-color: var(--data-alert-critical); }
+  .pj-bar { height: 8px; border-radius: 4px; background: var(--bg-default); overflow: hidden; margin: 6px 0 4px; } .pj-bar i { display: block; height: 100%; background: var(--data-success); }
+  .pj-sub { font-size: 13px; color: var(--fg-secondary); margin: 0 0 8px; }
+  .pj-run { display: block; min-height: 44px; padding: 8px 0; border-top: 1px solid var(--border-subtle); color: var(--fg-primary); text-decoration: none; font-size: 14px; overflow-wrap: anywhere; } .pj-run small { display: block; color: var(--fg-secondary); font-size: 13px; }
+  .pj-act { display: flex; flex-wrap: wrap; gap: 8px; } .pj-act .btn { flex: 1 1 auto; min-height: 44px; }
+  .pj-all { width: 100%; min-height: 48px; margin-bottom: 14px; }
+  .pj-loose { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border-subtle); min-height: 54px; } .pj-loose span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 14px; } .pj-loose small { display: block; color: var(--fg-secondary); font-size: 13px; }
+  .pj-loose select, .pj-form input, .pj-form textarea { font: inherit; font-size: 16px; min-height: 44px; border-radius: 8px; border: 1px solid var(--border-default); background: var(--bg-default); color: var(--fg-primary); padding: 8px 10px; }
+  .pj-loose select { flex: 0 1 46%; min-width: 0; font-size: 14px; }
+  .pj-form label { display: block; font-size: 13px; font-weight: 600; color: var(--fg-secondary); margin: 10px 0; } .pj-form input, .pj-form textarea { width: 100%; margin-top: 4px; font-weight: 400; }
+  .pj-form .err { color: var(--data-alert-critical); font-size: 14px; margin: 0 0 8px; }
+  .pj-fold > summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; color: var(--data-secondary); font-size: 15px; }
+  .pj-warn { border: 1px solid var(--data-alert-warning); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 12px; font-size: 14px; }
+  @media (min-width: 900px) { #list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; align-items: start; } .pj { margin: 0; } }
+  </style>
+</head>
+<body class="gui" data-page="projects">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <h2 class="page-title">Projetos</h2>
+    <p class="page-plain">Tudo que está acontecendo, projeto por projeto, de todas as máquinas.</p>
+    <a class="btn primary pj-all" href="board.html?id=all">Kanban de todos os projetos</a>
+    <div id="note"></div>
+    <div id="list"><div class="empty-note">Carregando…</div></div>
+    <div id="loose"></div>
+  </main>
+  <script src="gui.js"></script>
+  <script>
+  "use strict";
+  // Data: /api/gui/projects (bin/lib_projects.overview).
+  const byId = (i) => document.getElementById(i);
+  let data = null, lastSig = "", editing = "", shownLoose = 8;
+  const enc = encodeURIComponent;
+  const lines = (id) => byId(id).value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
+
+  function chips(p, id) {
+    const n = (cls, value, one, many, href) => (value ? `<a class="${cls}" href="${href}"><strong>${value}</strong> ${value === 1 ? one : many}</a>` : "");
+    return `<div class="pj-nums">${n("live", p.running.length, "robô agora", "robôs agora", `dispatches.html?project=${id}`)}${n("wait", p.waiting, "espera você", "esperam você", `pending.html?project=${id}`)}
+      ${n("bad", p.failed, "falhou", "falharam", `dispatches.html?filter=failed&project=${id}`)}${n("", p.queued, "na fila", "na fila", `dispatches.html?project=${id}`)}
+      ${p.running.length || p.waiting || p.failed || p.queued ? "" : "<span>Nada pendente</span>"}</div>`;
+  }
+  const runs = (p) => p.running.slice(0, 3).map((r) => `<a class="pj-run" href="task.html?id=${enc(r.id)}">${esc(r.title)}<small>${esc(joinMeta(String(r.model || "").split("/").pop() || r.executor, r.machine, fmtAgo(r.updated_at).replace("atualizado", "último sinal")))}</small></a>`).join("");
+
+  function form(p) {
+    const list = (id, label, value, hint) => `<label>${label}<textarea id="${id}" rows="3" placeholder="${esc(hint)}">${esc((value || []).join("\n"))}</textarea></label>`;
+    return `<form class="pj-form" data-form="${esc(p.id || "")}"><label>Nome<input id="f-title" value="${esc(p.title || "")}" maxlength="80" /></label>
+      ${list("f-folders", "Pastas dele nas máquinas, uma por linha", p.folders, "minha-loja\nminha-loja-*")}
+      ${list("f-memory", "Nomes dele na memória, um por linha", p.memory, "minha-loja")}
+      ${list("f-boards", "Quadros dele", p.boards, "loja")}
+      <p class="err" id="f-err" role="alert"></p><div class="pj-act"><button type="button" class="btn" data-cancel>Cancelar</button><button type="submit" class="btn primary">Salvar</button></div></form>`;
+  }
+  function projectHtml(p) {
+    if (editing === p.id) return `<section class="pj">${form(p)}</section>`;
+    const pct = p.cards ? Math.round(100 * p.cards_done / p.cards) : 0;
+    return `<section class="pj" style="border-left-color:${esc(p.color)}"><div class="pj-top"><h3>${esc(p.title)}</h3><button type="button" class="pj-edit" data-edit="${esc(p.id)}" aria-label="Arrumar ${esc(p.title)}">Arrumar</button></div>
+      ${chips(p, enc(p.id))}
+      ${p.cards ? `<div class="pj-bar"><i style="width:${pct}%"></i></div><p class="pj-sub">${p.cards_done} de ${p.cards} cartões prontos${p.cards_doing ? `, ${p.cards_doing} sendo ${p.cards_doing === 1 ? "feito" : "feitos"} agora` : ""}</p>` : ""}
+      ${runs(p)}${p.last_at ? `<p class="pj-sub">Último movimento: ${esc(fmtTs(p.last_at))}${p.sessions ? `, ${pluralPt(p.sessions, "conversa", "conversas")} nos últimos dias` : ""}</p>` : ""}
+      <div class="pj-act">${p.boards.map((b) => `<a class="btn" href="board.html?id=${enc(b)}">Kanban${p.boards.length > 1 ? " " + esc(b) : ""}</a>`).join("")}<a class="btn" href="dispatches.html?project=${enc(p.id)}">Despachos</a></div></section>`;
+  }
+  function looseHtml(l) {
+    const targets = data.projects.filter((p) => p.active);
+    const pick = (kind, name) => `<select data-put="${kind}" data-name="${esc(name)}" aria-label="Projeto de ${esc(name)}"><option value="">Escolher…</option>${targets.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join("")}<option value="*new">Novo projeto</option></select>`;
+    const rows = [...l.folders.map((f) => [`folders`, f.folder, pluralPt(f.count, "trabalho", "trabalhos")]), ...l.memory.map((m) => ["memory", m.name, m.updated_at ? `na memória, ${fmtTs(m.updated_at)}` : "na memória"])];
+    return `<details class="pj-fold" id="loose-fold"${byId("loose-fold") && byId("loose-fold").open ? " open" : ""}><summary>Sem projeto (${rows.length})</summary>
+      ${l.running.length || l.waiting ? chips(l, "none") : ""}<p class="pj-sub">Diga de que projeto é cada um. Vale também para o que vier depois.</p>
+      ${rows.slice(0, shownLoose).map(([kind, name, sub]) => `<div class="pj-loose"><span>${esc(name)}<small>${esc(sub)}</small></span>${pick(kind, name)}</div>`).join("")}
+      ${rows.length > shownLoose ? `<button type="button" class="see-more" id="loose-more">ver mais ${rows.length - shownLoose}</button>` : ""}
+      <button type="button" class="btn pj-all" style="margin-top:12px" data-edit="*new">Criar projeto</button></details>`;
+  }
+  function render() {
+    const m = data.memory;
+    byId("note").innerHTML = m.on && m.error ? `<div class="pj-warn"><strong>A memória não respondeu.</strong> As conversas podem estar desatualizadas${m.at ? ` desde ${esc(fmtTs(m.at))}` : ""}.</div>` : "";
+    const active = data.projects.filter((p) => p.active);
+    byId("list").innerHTML = (editing === "*new" ? `<section class="pj">${form({})}</section>` : "") + (active.map(projectHtml).join("") || '<div class="empty-note">Nenhum projeto ainda. Um quadro importado vira um projeto sozinho.</div>');
+    byId("loose").innerHTML = looseHtml(data.loose);
+  }
+  async function load() {
+    try {
+      const d = await getJSON("/api/gui/projects"), sig = JSON.stringify([d.projects, d.loose, d.memory.error]);
+      data = d;
+      if (sig !== lastSig && !editing && !document.activeElement.closest("select[data-put]")) { lastSig = sig; render(); }
+    } catch (err) {
+      if (!data) byId("list").innerHTML = `<div class="empty-note">Não deu para ler os projetos agora.</div><button type="button" class="btn" id="retry">Tentar de novo</button><details class="ver-mais"><summary>Detalhe técnico</summary><pre>${esc(err.message || err)}</pre></details>`;
+    }
+  }
+  const slug = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "projeto";
+  const save = async (id, set) => { await postPanel("/api/gui/projects", { id, set }); lastSig = ""; await load(); };
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-edit],[data-cancel],#retry,#loose-more");
+    if (!b) return;
+    if (b.id === "retry") { load(); return; }
+    if (b.id === "loose-more") { shownLoose += 20; render(); return; }
+    editing = b.dataset.edit || ""; render();
+    if (editing) { byId("f-title").scrollIntoView({ block: "center" }); byId("f-title").focus(); }
+  });
+  document.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const id = ev.target.dataset.form, title = byId("f-title").value.trim();
+    if (!title) { byId("f-err").textContent = "Falta o nome."; return; }
+    const set = { title, folders: lines("f-folders"), memory: lines("f-memory"), boards: lines("f-boards") };
+    try {
+      await postPanel("/api/gui/projects", { id: id || slug(title), set });
+      editing = ""; lastSig = ""; panelToast("Projeto salvo."); await load();
+    } catch (err) { byId("f-err").textContent = /already belongs/.test(err.message) ? "Este quadro já é de outro projeto." : `Não deu: ${err.message || err}`; }
+  });
+  document.addEventListener("change", async (ev) => {
+    const s = ev.target.closest("[data-put]");
+    if (!s || !s.value) return;
+    const { put, name } = s.dataset;
+    const short = put === "folders" ? name.replace(/\/+$/, "").split("/").slice(-2).join("/") : name;
+    if (s.value === "*new") {
+      editing = "*new"; render();
+      byId("f-title").value = short.split("/").pop(); byId(put === "folders" ? "f-folders" : "f-memory").value = short;
+      byId("f-title").scrollIntoView({ block: "center" }); return;
+    }
+    const p = data.projects.find((x) => x.id === s.value);
+    s.disabled = true; s.blur();
+    try {
+      await save(p.id, { title: p.title, boards: p.boards, folders: p.folders, memory: p.memory, [put]: [...p[put], short] });
+      panelToast(`${short} agora é de ${p.title}.`);
+    } catch (err) { panelToast(`Não deu: ${err.message || err}`); s.disabled = false; }
+  });
+  document.addEventListener("panel:changed", load);
+  load();
+  setInterval(() => { if (!document.hidden) load(); }, 8000);
+  </script>
+</body>
+</html>
