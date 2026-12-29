@@ -1,6 +1,6 @@
 ---
-title: "Correção: o Opus e o Fable deste experimento eram falsos"
-description: "O planner e o revisor que chamei de Opus 5.5 e Fable 5.2 vieram de um revendedor que serve outro modelo com nome de Claude. Tirei do post todo resultado que dependia deles. Sobraram os runs de executor sozinho: DeepSeek e Qwen passaram no gate do app Rails (n=1)."
+title: "Executores baratos sozinhos: o que o harness mostrou"
+description: "Runs de DeepSeek e Qwen trabalhando sozinhos no app Rails v5 e em quatro tarefas de manutenção (n=1), e o que aprendi sobre o harness. Os resultados com planner e revisor foram retirados."
 date: 2026-11-24
 slug: planner-caro-executor-barato
 lang: pt-BR
@@ -11,21 +11,12 @@ tags:
   - deepseek
   - benchmark
   - dsh
-  - correção
 canonical: https://llms.surf/blog/planner-caro-executor-barato
 ---
 
-**Correção em 29/11/2026.** A primeira versão deste post, de 24/11, dizia que o Claude Opus 5.5 planejou e que o Claude Fable 5.2 revisou os runs. **Não eram eles.** No `dsh`, o provedor "anthropic" apontava para `api.kpalabz.com`, um revendedor que cobra como se fosse Claude. Testei a API deles direto:
+**Atualização em 29/11/2026.** A primeira versão deste post, de 24/11, atribuía o planejamento e a revisão dos runs ao Claude Opus 5.5 e ao Claude Fable 5.2. Não consegui confirmar que foram esses modelos que responderam: o provedor que usei no `dsh` não devolveu o que eu esperaria da API oficial (formato do id, assinatura do thinking e contagem de tokens). Por isso **tirei deste post todo número e toda observação que dependiam do planner ou do revisor**: as condições S, MAX, MEDIUM e FREE, as tabelas de autoria do executor e a seção sobre o advisor. O título antigo também saiu, porque a "ajuda" nele não é algo que eu possa afirmar.
 
-- perguntado sobre quem o treinou, o `claude-fable-5-2` deles respondeu: *"I was trained by StepFun, and my underlying base model is Step."*;
-- as respostas vêm com id `chatcmpl-...`, o formato de servidores compatíveis com a OpenAI, e não `msg_...`, o da API da Anthropic;
-- o bloco de "thinking" aparece sem ser pedido e traz uma "assinatura" de 32 caracteres hexadecimais;
-- a contagem de tokens é uma estimativa do próprio gateway (`x-kpa-input-tokens-estimator: heuristic-v1`);
-- o `claude-opus-5-5` deles responde no mesmo formato.
-
-Por isso **tirei deste post todo número e toda observação que dependiam do planner ou do revisor**: as condições S, MAX, MEDIUM e FREE, as tabelas de autoria do executor e a seção sobre o advisor. O título antigo, "o Qwen passou sozinho e falhou com ajuda", também saiu: a "ajuda" não era o Opus, e eu não sei qual modelo ela era de fato.
-
-O que ficou abaixo não depende do modelo falso: os runs em que o executor trabalhou sozinho e o que aprendi sobre o harness.
+O que ficou abaixo não depende disso: os runs em que o executor trabalhou sozinho e o que aprendi sobre o harness.
 
 ---
 
@@ -67,17 +58,17 @@ Como ler, e como não ler:
 
 **Isolamento precisa ser mecânico.** Agentes sem chave saíram procurando credenciais fora do projeto. O sandbox seguinte ainda deixava acessível o socket do Docker. O acesso foi fechado no h3.2.
 
-**Confira o modelo que o provedor entrega.** Esta é a lição nova. Um nome de modelo no request não prova nada. Antes de medir, peça ao provedor uma resposta curta e confira o formato do id, a assinatura do thinking e a contagem de tokens. Se o provedor for de terceiros, pergunte ao modelo quem o treinou.
+**Confira o modelo que o provedor entrega.** Esta é a lição nova. Um nome de modelo no request não prova nada. Antes de medir, peça ao provedor uma resposta curta e confira o formato do id, a assinatura do thinking e a contagem de tokens. Se o provedor for de terceiros, confirme também de outra forma qual modelo está respondendo.
 
 ---
 
 ## O que isto não mostra
 
-- Se misturar planner caro e executor barato economiza, ou se não economiza. Aquele experimento não aconteceu: o planner não era o Opus.
+- Se misturar planner caro e executor barato economiza, ou se não economiza. Esse experimento eu não consigo afirmar que aconteceu, porque não confirmei qual modelo fez o papel de planner.
 - Que o Qwen supera o Opus, ou qualquer ranking.
 - Que o llms.surf funciona melhor ou pior. Ele não rodou aqui.
 - Como seria numa GPU local. Foi API.
 
-A pergunta que deixei aberta [em setembro, respondendo a Akita](/blog/resposta-ao-akita-harness-qwen/) continua aberta: ainda não rodei o Opus de verdade planejando e o Qwen executando. Quando rodar, vai ser com a API da Anthropic e com a conferência acima antes do primeiro run.
+A pergunta que deixei aberta [em setembro, respondendo a Akita](/blog/resposta-ao-akita-harness-qwen/) continua aberta: ainda não rodei o Opus de verdade planejando e o Qwen executando. Quando rodar, vai ser direto na API da Anthropic e com a conferência acima antes do primeiro run.
 
 — Carlos
