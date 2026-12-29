@@ -228,9 +228,9 @@
   <section class="section reveal" id="measured">
     <div class="wrap">
       <div class="section-head">
-        <span class="kicker">// correction, 2026-11-29</span>
-        <h2>the "expensive planner" we measured was not Claude</h2>
-        <p>Our expensive-planner + cheap-executor runs on another harness (<code>dsh</code>, not llms.surf) used a third-party reseller whose "Claude Opus" and "Claude Fable" turned out to be a different model. We removed every result that depended on them. What is left: DeepSeek and Qwen alone passed the gate on a from-scratch Rails app (n=1), and the mix question is still open. <a href="blog/planner-caro-executor-barato/">The correction and how we checked</a> (in Portuguese).</p>
+        <span class="kicker">// measured, 2026-11-24 · updated 2026-11-29</span>
+        <h2>cheap executors, on their own: what the harness showed</h2>
+        <p>DeepSeek and Qwen, each working alone, passed the gate on a from-scratch Rails app (n=1), on another harness (<code>dsh</code>, not llms.surf). We removed the runs with a planner and a reviewer, because we could not confirm which model answered them. Whether the mix pays off is still open. <a href="blog/planner-caro-executor-barato/">What ran and what we learned</a> (in Portuguese).</p>
       </div>
     </div>
   </section>

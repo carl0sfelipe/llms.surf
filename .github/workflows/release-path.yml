@@ -1,0 +1,25 @@
+# The only way to the public version: dev -> test -> main.
+# Agents work on dev. The owner looks at test and merges the pull request into main.
+name: release-path
+
+on:
+  pull_request:
+    branches: [main, test]
+
+permissions:
+  contents: read
+
+jobs:
+  release-path:
+    runs-on: ubuntu-latest
+    steps:
+      - name: the pull request follows dev -> test -> main
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [ "$BASE" = main ] && { [ "$HEAD" != test ] || [ "$SAME_REPO" != true ]; }; then
+            echo "::error::main only takes the test branch, after the owner approved it there"; exit 1
+          fi
+          echo "ok: $HEAD -> $BASE"
