@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
-"""Extract session_id and token usage from a run log.
+"""Extract session_id, token usage and cost from a run log.
 
 Usage:
     lib-oracfit-session-facts.py <log_file>
 
 Reads the file line by line (never the whole file at once). Each JSON object
 with type "result" and a string session_id replaces the stored facts; the last
-such event wins. Usage keys inputTokens, outputTokens, cacheReadTokens and
-cacheWriteTokens become integers (missing or non-numeric = 0).
+such event wins. Two shapes carry the counters:
+
+  - the stream of a runner (core/runner-contract.md): usage.inputTokens,
+    outputTokens, cacheReadTokens and cacheWriteTokens;
+  - the `claude -p --output-format json` reply (the keys
+    adapters/claude-code/result_summary.py reads): usage.input_tokens,
+    output_tokens, cache_read_input_tokens, cache_creation_input_tokens, and
+    total_cost_usd.
+
+Token counters become integers (missing or non-numeric = 0). cost_usd is the
+number the event reports, or null when it reports none.
 
 Always prints one JSON object and exits 0. A missing log, an empty log, a
-log from another CLI, or a malformed line yields empty facts (session_id ""
-and four zeros) rather than a non-zero exit.
+log from another CLI, or a malformed line yields empty facts (session_id "",
+four zeros and cost_usd null) rather than a non-zero exit.
 """
 
 import json
@@ -24,6 +33,15 @@ EMPTY = {
     "tokens_output": 0,
     "tokens_cache_read": 0,
     "tokens_cache_write": 0,
+    "cost_usd": None,
+}
+
+# counter -> the keys that hold it, in the order the shapes are tried
+USAGE_KEYS = {
+    "tokens_input": ("inputTokens", "input_tokens"),
+    "tokens_output": ("outputTokens", "output_tokens"),
+    "tokens_cache_read": ("cacheReadTokens", "cache_read_input_tokens"),
+    "tokens_cache_write": ("cacheWriteTokens", "cache_creation_input_tokens"),
 }
 
 
@@ -34,8 +52,13 @@ def token_int(value):
     return 0
 
 
+def number_or_none(value):
+    """The number the event reports, or None when it reports none."""
+    return value if type(value) in (int, float) else None
+
+
 def facts_from_event(obj):
-    """Facts from one stream object, or None if it is not a result event."""
+    """Facts from one result event, or None if it is not a result event."""
     if not isinstance(obj, dict):
         return None
     if obj.get("type") != "result":
@@ -46,13 +69,10 @@ def facts_from_event(obj):
     usage = obj.get("usage")
     if not isinstance(usage, dict):
         usage = {}
-    return {
-        "session_id": session_id,
-        "tokens_input": token_int(usage.get("inputTokens")),
-        "tokens_output": token_int(usage.get("outputTokens")),
-        "tokens_cache_read": token_int(usage.get("cacheReadTokens")),
-        "tokens_cache_write": token_int(usage.get("cacheWriteTokens")),
-    }
+    facts = {"session_id": session_id, "cost_usd": number_or_none(obj.get("total_cost_usd"))}
+    for counter, keys in USAGE_KEYS.items():
+        facts[counter] = token_int(usage.get(keys[0]) if keys[0] in usage else usage.get(keys[1]))
+    return facts
 
 
 def facts_from_log(path):

@@ -190,8 +190,32 @@ oracfit panel                     # every run of this workdir, live
 
 The panel shows the run **while it works** — the run announces itself when it
 starts and closes itself when it ends, so a run that is stuck is visible as
-stuck. The ledger row (`ledger/ledger.jsonl`) keeps the cost, the tokens and
-the oracle exit of every run; `oracfit roi` sums it.
+stuck. The ledger row of the mode (`.dispatch/ledger/mode.jsonl`) keeps the
+cost, the tokens and the oracle exit of every run; `oracfit roi` sums it.
+
+The simple dispatch (`bin/dispatch.sh <model> <spec> <task>`) writes a row of
+its own to `ledger/ledger.jsonl` through `bin/ledger-finalize.sh`. That row
+says what happened, and says `unknown` where nothing was measured:
+
+- **The row is always written.** A spec without the `expected exit` line, or
+  with an oracle section without a command, still closes the run. Without the
+  line, exit 0 is the expected one.
+- **The oracle runs where the model worked.** In `ORACFIT_WORKDIR` when the
+  dispatch sets it, in the caller's directory otherwise. If that directory is
+  gone, the oracle does not run: the row says `falhou` and `oracle_exit` is
+  `null`.
+- **`cost_usd` is `null` when unknown.** No source reported a price, or the
+  source reported zero: opencode itself writes a zero cost when it has no
+  price for the model. `bin/ledger.sh` prints `unknown`; `bin/dispatch-report.sh`
+  sums only the runs that reported a price and says how many did not.
+- **Tokens come from the source that has them**: the opencode store (table
+  `session_v2` in opencode 2, table `session` in the older ones), or the
+  `result` event the CLI wrote into the run log. A counter that no source
+  reported is `null`, never `0`.
+
+`bin/ledger.sh` lists the rows and `bin/ledger.sh <task>` prints one whole.
+The rings append their own events to the same file: `bin/ledger.sh` and
+`bin/dispatch-report.sh` read only the rows that have a task.
 
 A red run is the normal first run: the oracle is red until the work exists,
 and the stub runner writes nothing, so a stub run ends red **on purpose**.
@@ -236,7 +260,7 @@ it leaves nothing half-installed.
 | `core/prompts/`, `core/schemas/` | the files a mode may promise by name |
 | `core/gotchas/` | the memory of the factory: triads compiled from real incidents |
 | `incidents/` | 126 postmortems; the raw material of the triads |
-| `ledger/ledger.jsonl` | the ledger of every run: cost, tokens, oracle exit |
+| `ledger/ledger.jsonl` | the ledger of the simple dispatch: tokens, cost (`null` when unknown) and oracle exit of each run |
 | `.dispatch/` | logs and events of this workdir |
 | `docs/decision-supervisor.md` | the design of the supervisor and the ladder it climbs |
 | `specs/` | **private**, gitignored: the dispatchable specs live here |

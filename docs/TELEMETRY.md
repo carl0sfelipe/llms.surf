@@ -56,6 +56,13 @@ esse objeto vai no slot como está. Se o texto não parseia, ou parseia mas
 não é objeto, o slot vira `{"raw": "<texto original>"}`. Texto cru nunca
 entra no slot.
 
+### Keys the simple dispatch adds to `extra`
+
+`bin/ledger-finalize.sh` writes `runner_exit`, `oracle_status`, `duration_s`
+and `session_id`, plus the token counters a source reported for the run:
+`tokens_input`, `tokens_output`, `tokens_cache_read`, `tokens_cache_write`. A
+counter that no source reported is left out, never written as zero.
+
 ### Slots `mode` e `exit_code`
 
 São um inteiro JSON ou `null`. Texto que não é inteiro vira `null` — a

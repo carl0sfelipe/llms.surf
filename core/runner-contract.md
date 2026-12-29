@@ -71,3 +71,18 @@ The runner runs the model it was given and no other, so the cost and the result 
 ## Fim de stream (evento `result`)
 
 Um runner cujo CLI entregue um stream JSON pode fechá-lo com um evento `result`: um objeto com `type` igual a `result`, um `session_id` (string) e um objeto `usage` com `inputTokens`, `outputTokens`, `cacheReadTokens` e `cacheWriteTokens`. O finalizador (`bin/ledger-finalize.sh`) lê esses fatos do log da run quando o CLI não tem banco de sessões. Quando o banco existe e devolve uma sessão para a run, ele continua sendo a fonte primária.
+
+### What the finalizer reads
+
+`bin/ledger-finalize.sh` closes the ledger row of the simple dispatch with the usage of the run. It takes the first source that has the run:
+
+1. **The session store** (`DB_PATH`, when the CLI has one). The opencode store is read in both of its layouts: table `session_v2` (opencode 2, which renamed the old table) and table `session` (the older versions). The run is the first session created at or after the dispatch started.
+2. **The run log**, when the store has no session for the run: the last JSON line with `type` `result` and a `session_id`. Two shapes are read:
+   - the stream shape of the section above: `usage.inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`;
+   - the `claude -p --output-format json` reply: `usage.input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`, and the price in `total_cost_usd`.
+
+Rules of the row:
+
+- A counter that no source reported is `null`, never `0`. A `result` event has no reasoning counter, so `tokens_reasoning` stays `null` when the log is the source.
+- `cost_usd` is `null` unless a source reported a price above zero. Zero is not a measurement: opencode returns a zero cost when it has no price for the model.
+- The oracle of the spec runs in the workdir of the run (`ORACFIT_WORKDIR`, else the caller's directory), the place the runner worked in. Without an `expected exit` line, exit 0 is the expected one.

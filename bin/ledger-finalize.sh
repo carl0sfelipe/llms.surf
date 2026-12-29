@@ -7,7 +7,13 @@
 # Optional env: DB_PATH (session store of the active CLI; when unset, the
 #   finalizer still closes the ledger from the run log), DISPATCH_RUNNER_NAME
 #   (RF-07 — CLI name, written as "runner" on the ledger row), DISPATCH_LOCK_FILE
-#   (removed at the end, see RNF-07 in bin/dispatch.sh)
+#   (removed at the end, see RNF-07 in bin/dispatch.sh), ORACFIT_WORKDIR
+#   (where the oracle runs: the runners work there, and the caller's cwd is
+#   the fallback, the same rule the runners use)
+#
+# The row is written as it happened: a spec without the expected-exit line, or
+# with an oracle section without a command, still gets its row; usage and cost
+# nobody reported are null, never 0.
 
 set -euo pipefail
 
@@ -26,6 +32,7 @@ LEDGER_FILE="$LEDGER_DIR/ledger.jsonl"
 [ -f "$META_FILE" ] || exit 0
 source "$META_FILE"
 
+PID=""  # without a pid file the end of this script still reads it
 if [ -f "$PID_FILE" ]; then
   PID=$(cat "$PID_FILE" 2>/dev/null || echo "")
   if [ -n "$PID" ]; then
@@ -53,24 +60,45 @@ fi
 BIN_DIR="$(cd "$(dirname "$0")" && pwd)"
 ORACULO_CMD=""
 ORACULO_EXPECT="0"
+# spec_line <ERE> — the first line of the spec that matches, or nothing.
+# A missing line is a normal spec shape, not a script error. `grep` exits 1
+# when nothing matches, and under `set -e -o pipefail` that killed the
+# finalizer right here: no ledger row, no usage row, no run_finished event,
+# and the meta and lock files left behind.
+spec_line() { { grep -iE -- "$1" "$SPEC_FILE" || true; } | head -1; }
 # english-ok-begin: spec headings are accepted in Portuguese and in English
 if [ -f "$SPEC_FILE" ] && grep -qiE '^#{1,6}[[:space:]]*(or(a|á)culo|oracle)' "$SPEC_FILE"; then
-  ORACULO_CMD=$(grep -iE '^[-*][[:space:]]*(comando|command):' "$SPEC_FILE" | head -1 | sed -E 's/^[-*][[:space:]]*(comando|command):[[:space:]]*//I' | sed -E 's/^`(.*)`$/\1/' || true)
-  EXPECT_LINE=$(grep -iE '^[-*][[:space:]]*(exit esperado|expected exit):' "$SPEC_FILE" | head -1 || true)  # optional line: no match must not end this script
+  ORACULO_CMD=$(spec_line '^[-*][[:space:]]*(comando|command):' | sed -E 's/^[-*][[:space:]]*(comando|command):[[:space:]]*//I' | sed -E 's/^`(.*)`$/\1/')
+  EXPECT_LINE=$(spec_line '^[-*][[:space:]]*(exit esperado|expected exit):')
 # english-ok-end
-  if [ -n "$EXPECT_LINE" ]; then
-    ORACULO_EXPECT=$(echo "$EXPECT_LINE" | grep -oE '[0-9]+' | head -1 || true)
-    [ -n "$ORACULO_EXPECT" ] || ORACULO_EXPECT="0"
-  fi
+  # Without the line, or without a number on it, exit 0 is the expected one
+  # (fluxos/_comum/artefato-template.md: default 0 when omitted).
+  ORACULO_EXPECT=$(echo "$EXPECT_LINE" | grep -oE '[0-9]+' | head -1 || true)
+  [ -n "$ORACULO_EXPECT" ] || ORACULO_EXPECT="0"
 fi
 
 if [ -n "$ORACULO_CMD" ]; then
   # set +e: o comando do oráculo pode legitimamente sair não-zero (ex.:
   # check-dup-kit.sh reporta duplicata pendente) — isso é DADO, não erro do
   # script. set -e mataria o finalizador no primeiro oráculo "esperado falhar".
+  #
+  # The oracle judges the work where the runner did it. The runners work in
+  # ORACFIT_WORKDIR when the dispatch sets it (the contract of
+  # adapters/*/runner.sh), so the caller's cwd is the wrong directory: the
+  # same command failed there with the proof in place.
+  # A workdir that cannot be entered means the oracle does not run. That is
+  # not a pass and it gets no exit code; another directory could invent one.
+  ORACLE_WORKDIR="${ORACFIT_WORKDIR:-$PWD}"
+  ORACLE_NOT_RUN=0
   set +e
-  bash "$BIN_DIR/run-check.sh" --quiet bash -c "$ORACULO_CMD" >/dev/null 2>&1
-  ORACLE_EXIT=$?
+  if ( cd "$ORACLE_WORKDIR" 2>/dev/null ); then
+    ( cd "$ORACLE_WORKDIR" && bash "$BIN_DIR/run-check.sh" --quiet bash -c "$ORACULO_CMD" >/dev/null 2>&1 )
+    ORACLE_EXIT=$?
+  else
+    ORACLE_EXIT="null"
+    ORACLE_NOT_RUN=1
+    [ -s "$LOG_FILE" ] && echo "oracle did not run: workdir not found: $ORACLE_WORKDIR" >> "$LOG_FILE"
+  fi
   set -e
   if [ "$ORACLE_EXIT" = "$ORACULO_EXPECT" ]; then
     ORACLE_STATUS="passou"
@@ -91,42 +119,62 @@ fi
 
 SESSION_ID=""
 FORKS=""
-TOKENS_INPUT=0; TOKENS_OUTPUT=0; TOKENS_REASONING=0
-TOKENS_CACHE_READ=0; TOKENS_CACHE_WRITE=0
-COST_USD=0; MODEL_ID=""; PROVIDER_ID=""
+# Usage and cost start unknown (empty, written as null). They used to start
+# at 0, so a run nobody measured read as "used nothing, cost nothing".
+TOKENS_INPUT=""; TOKENS_OUTPUT=""; TOKENS_REASONING=""
+TOKENS_CACHE_READ=""; TOKENS_CACHE_WRITE=""
+COST_USD=""; MODEL_ID=""; PROVIDER_ID=""
 
 if [ -f "$DB_PATH" ]; then
-  # The database is shared by every run on the machine: the log of this run names its own session.
-  # The time search is only for a log without events, where a parallel run could be mistaken for this one.
-  SESSION_ID=$(grep -oE '"sessionID": ?"ses_[A-Za-z0-9]+"' "$LOG_FILE" 2>/dev/null | tail -1 | grep -oE 'ses_[A-Za-z0-9]+' || true)
-  # Prefer a session of the dispatched model; a registry alias may match none, then take the oldest.
-  [ -n "$SESSION_ID" ] || SESSION_ID=$(sqlite3 "file:${DB_PATH}?mode=ro" "
-    SELECT id FROM session
-    WHERE time_created >= $((STARTED_AT * 1000))
-    ORDER BY '/${MODEL//\'/}' LIKE '%/' || json_extract(model,'$.id') DESC, time_created ASC LIMIT 1;
-  " 2>/dev/null || true)
-
-  if [ -n "$SESSION_ID" ]; then
-    IFS='|' read -r TOKENS_INPUT TOKENS_OUTPUT TOKENS_REASONING \
-      TOKENS_CACHE_READ TOKENS_CACHE_WRITE COST_USD MODEL_ID PROVIDER_ID < <(
-      sqlite3 "file:${DB_PATH}?mode=ro" "
-        SELECT tokens_input, tokens_output, tokens_reasoning,
-               tokens_cache_read, tokens_cache_write,
-               cost, json_extract(model,'$.id'), json_extract(model,'$.providerID')
-        FROM session WHERE id = '$SESSION_ID';
-      " 2>/dev/null || echo "0|0|0|0|0|0||"
-    )
-
-    FORKS=$(sqlite3 "file:${DB_PATH}?mode=ro" "
-      SELECT id FROM session WHERE parent_id = '$SESSION_ID' ORDER BY time_created ASC;
+  # opencode 2 keeps its sessions in `session_v2` (it renamed the old
+  # `session` table); the older stores keep `session`. The tables this store
+  # has are read as one row set, so a run is found in either store.
+  SESSION_ROWS=""
+  for _table in session_v2 session; do
+    _present=$(sqlite3 "file:${DB_PATH}?mode=ro" "
+      SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '$_table';
     " 2>/dev/null || true)
+    [ -n "$_present" ] || continue
+    SESSION_ROWS="${SESSION_ROWS:+$SESSION_ROWS UNION ALL }
+      SELECT id, parent_id, time_created, tokens_input, tokens_output,
+             tokens_reasoning, tokens_cache_read, tokens_cache_write, cost, model
+      FROM $_table"
+  done
+
+  if [ -n "$SESSION_ROWS" ]; then
+    # The database is shared by every run on the machine: the log of this run names its own session.
+    # The time search is only for a log without events, where a parallel run could be mistaken for this one.
+    SESSION_ID=$(grep -oE '"sessionID": ?"ses_[A-Za-z0-9]+"' "$LOG_FILE" 2>/dev/null | tail -1 | grep -oE 'ses_[A-Za-z0-9]+' || true)
+    # Prefer a session of the dispatched model; a registry alias may match none, then take the oldest.
+    [ -n "$SESSION_ID" ] || SESSION_ID=$(sqlite3 "file:${DB_PATH}?mode=ro" "
+      SELECT id FROM ($SESSION_ROWS)
+      WHERE time_created >= $((STARTED_AT * 1000))
+      ORDER BY '/${MODEL//\'/}' LIKE '%/' || json_extract(model,'$.id') DESC, time_created ASC LIMIT 1;
+    " 2>/dev/null || true)
+
+    if [ -n "$SESSION_ID" ]; then
+      IFS='|' read -r TOKENS_INPUT TOKENS_OUTPUT TOKENS_REASONING \
+        TOKENS_CACHE_READ TOKENS_CACHE_WRITE COST_USD MODEL_ID PROVIDER_ID < <(
+        sqlite3 "file:${DB_PATH}?mode=ro" "
+          SELECT tokens_input, tokens_output, tokens_reasoning,
+                 tokens_cache_read, tokens_cache_write,
+                 cost, json_extract(model,'\$.id'), json_extract(model,'\$.providerID')
+          FROM ($SESSION_ROWS) WHERE id = '$SESSION_ID';
+        " 2>/dev/null || echo "|||||||"
+      ) || true
+
+      FORKS=$(sqlite3 "file:${DB_PATH}?mode=ro" "
+        SELECT id FROM ($SESSION_ROWS) WHERE parent_id = '$SESSION_ID' ORDER BY time_created ASC;
+      " 2>/dev/null || true)
+    fi
   fi
 fi
 
 # When the session store did not yield a session for this run, read the facts
-# the CLI already wrote into the run log (stream event `result`). Invalid
-# output from the reader must not abort the finalizer: keep the empty/zero
-# values from above. cost_usd stays 0 — the stream does not report a price.
+# the CLI already wrote into the run log (its `result` event: the stream shape
+# of core/runner-contract.md or the claude-code one). Invalid output from the
+# reader must not abort the finalizer: keep the unknown values from above.
+# A result event has no reasoning counter, so that one stays unknown.
 if [ -z "$SESSION_ID" ]; then
   _facts_row=$(
     python3 "$BIN_DIR/lib-oracfit-session-facts.py" "$LOG_FILE" 2>/dev/null \
@@ -139,24 +187,29 @@ except Exception:
 if not isinstance(obj, dict):
     sys.exit(1)
 sid = obj.get("session_id", "")
-if not isinstance(sid, str):
+# No session id means the log told nothing: keep the unknown values.
+if not isinstance(sid, str) or not sid:
     sys.exit(1)
 
 def n(key):
     value = obj.get(key, 0)
     return value if type(value) is int else 0
 
-print("%s|%d|%d|%d|%d" % (
+cost = obj.get("cost_usd")
+cost_text = repr(cost) if type(cost) in (int, float) else ""
+
+print("%s|%d|%d|%d|%d|%s" % (
     sid.replace("|", ""),
     n("tokens_input"),
     n("tokens_output"),
     n("tokens_cache_read"),
     n("tokens_cache_write"),
+    cost_text,
 ))
 ' 2>/dev/null || true
   )
   if [ -n "${_facts_row:-}" ]; then
-    IFS='|' read -r SESSION_ID TOKENS_INPUT TOKENS_OUTPUT TOKENS_CACHE_READ TOKENS_CACHE_WRITE <<EOF
+    IFS='|' read -r SESSION_ID TOKENS_INPUT TOKENS_OUTPUT TOKENS_CACHE_READ TOKENS_CACHE_WRITE COST_USD <<EOF
 ${_facts_row}
 EOF
   fi
@@ -197,10 +250,31 @@ export REF_EFETIVO PROVIDER_EFETIVO ALLOWLIST_STATUS KERNEL_SHADOW_DIFF
 export POLICY_VERSION_CRATE POLICY_VERSION_SHA
 
 python3 -c '
-import json, os
+import json, math, os
 
 forks_raw = os.environ.get("FORKS", "")
 session_ids_forks = [f for f in forks_raw.split("\n") if f]
+
+
+def reported(text, cast):
+    """What a source reported for this run, or None: no source did, or it does not parse."""
+    if text == "":
+        return None
+    try:
+        return cast(text)
+    except ValueError:
+        return None
+
+
+def price(text):
+    """A cost a source measured, or None. Zero is not a measurement: opencode
+    returns a zero cost when it has no price for the model, so a zero never
+    proves that the run was free."""
+    value = reported(text, float)
+    if value is not None and value > 0 and math.isfinite(value):
+        return value
+    return None
+
 
 record = {
     "task_name": os.environ["TASK_NAME"],
@@ -215,12 +289,12 @@ record = {
     "finished_at": os.environ["FINISHED_AT"],
     "duration_seconds": int(os.environ["DURATION"]),
     "exit_status": os.environ["EXIT_STATUS"],
-    "tokens_input": int(os.environ.get("TOKENS_INPUT", 0)),
-    "tokens_output": int(os.environ.get("TOKENS_OUTPUT", 0)),
-    "tokens_reasoning": int(os.environ.get("TOKENS_REASONING", 0)),
-    "tokens_cache_read": int(os.environ.get("TOKENS_CACHE_READ", 0)),
-    "tokens_cache_write": int(os.environ.get("TOKENS_CACHE_WRITE", 0)),
-    "cost_usd": float(os.environ.get("COST_USD", 0) or 0),
+    "tokens_input": reported(os.environ.get("TOKENS_INPUT", ""), int),
+    "tokens_output": reported(os.environ.get("TOKENS_OUTPUT", ""), int),
+    "tokens_reasoning": reported(os.environ.get("TOKENS_REASONING", ""), int),
+    "tokens_cache_read": reported(os.environ.get("TOKENS_CACHE_READ", ""), int),
+    "tokens_cache_write": reported(os.environ.get("TOKENS_CACHE_WRITE", ""), int),
+    "cost_usd": price(os.environ.get("COST_USD", "")),
     "log_lines": int(os.environ.get("LOG_LINES", 0)),
     "log_file": os.environ["LOG_FILE"],
     "quantization": "n/a — modelo cloud",
@@ -268,11 +342,21 @@ case "$ORACLE_STATUS" in
   falhou) USAGE_RESULT="failed" ;;
 esac
 REPO_ROOT_FOR_USAGE="$(cd "$(dirname "$0")/.." && pwd)"
+# The token counters a source reported ride on the usage row. The unknown
+# ones stay out: a zero there would read as a run that used nothing.
+USAGE_EXTRA="{\"runner_exit\":\"$RUNNER_EXIT\",\"oracle_status\":\"$ORACLE_STATUS\",\"duration_s\":$DURATION,\"session_id\":\"${SESSION_ID:-}\""
+for _pair in "tokens_input:$TOKENS_INPUT" "tokens_output:$TOKENS_OUTPUT" \
+  "tokens_cache_read:$TOKENS_CACHE_READ" "tokens_cache_write:$TOKENS_CACHE_WRITE"; do
+  _value="${_pair#*:}"
+  case "$_value" in ''|*[!0-9]*) continue ;; esac
+  USAGE_EXTRA+=",\"${_pair%%:*}\":$_value"
+done
+USAGE_EXTRA+="}"
 USAGE_ARGS=(
   --source dispatch
   --task "$TASK_NAME"
   --result "$USAGE_RESULT"
-  --extra-json "{\"runner_exit\":\"$RUNNER_EXIT\",\"oracle_status\":\"$ORACLE_STATUS\",\"duration_s\":$DURATION,\"session_id\":\"${SESSION_ID:-}\"}"
+  --extra-json "$USAGE_EXTRA"
 )
 [ -n "${SPEC_FILE:-}" ] && USAGE_ARGS+=(--spec "$SPEC_FILE")
 [ -n "${ORACULO_CMD:-}" ] && USAGE_ARGS+=(--oracle "$ORACULO_CMD")
@@ -294,6 +378,8 @@ if [ -n "${ORACFIT_RUN_ID:-}" ]; then
     failed)
       if [ "$ORACLE_EXIT" != "null" ]; then
         EVENT_REASON=oracle_failed
+      elif [ "${ORACLE_NOT_RUN:-0}" = "1" ]; then
+        EVENT_REASON=oracle_not_run
       elif [ "$RUNNER_EXIT" = "killed" ] || [ "$RUNNER_EXIT" = "unknown" ]; then
         EVENT_REASON=runner_killed
       fi

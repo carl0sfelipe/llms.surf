@@ -75,6 +75,10 @@ for line in open(ledger):
         d = json.loads(line)
     except Exception:
         continue
+    # The rings append their `ring-v1` events to the central ledger. Only a
+    # row with a task is a dispatch.
+    if not d.get("task_name") or "schema" in d:
+        continue
     if since and d.get("started_at", "") < since:
         continue
     rows.append(d)
@@ -96,6 +100,7 @@ print()
 if com_oraculo:
     por_modelo = defaultdict(lambda: {"passou": 0, "falhou": 0, "killed": 0,
                                       "custo": 0.0, "seg": 0})
+    unpriced = 0  # runs whose cost no source reported
     for d in com_oraculo:
         mid = d.get("model", {}).get("id", "?")
         st = por_modelo[mid]
@@ -105,7 +110,13 @@ if com_oraculo:
             st["passou"] += 1
         else:
             st["falhou"] += 1
-        st["custo"] += float(d.get("cost_usd") or 0)
+        # null means no source measured the cost; rows written before that
+        # rule carry 0 for the same thing. Only a reported price enters the sum.
+        price = d.get("cost_usd")
+        if type(price) in (int, float) and price > 0:
+            st["custo"] += price  # english-ok: key of the existing report row
+        else:
+            unpriced += 1
         st["seg"] += int(d.get("duration_seconds") or 0)
 
     print("── Resolveu de verdade? (oráculo, não log não-vazio) ──")
@@ -113,6 +124,9 @@ if com_oraculo:
     for mid, st in sorted(por_modelo.items(), key=lambda kv: -kv[1]["passou"]):
         print(f"{mid:<34}{st['passou']:>7}{st['falhou']:>7}{st['killed']:>7}"
               f"{st['custo']:>9.4f}{st['seg']:>7}")
+    if unpriced:
+        print(f"   cost: unknown for {unpriced} of {len(com_oraculo)} run(s); "
+              f"US$ sums only the runs that reported a price")
     print()
 
     print("── Detalhe por dispatch ──")
@@ -233,6 +247,7 @@ if rows:
     print()
     print(f"── modo Oracfit (mode.jsonl): {len(rows)} run(s) ──")
     por_modelo = defaultdict(lambda: {"passou": 0, "falhou": 0, "custo": 0.0, "seg": 0.0})
+    unpriced = 0  # runs whose cost no source reported
     for d in rows:
         mid = d.get("model_id", "?")
         st = por_modelo[mid]
@@ -240,11 +255,24 @@ if rows:
             st["passou"] += 1
         else:
             st["falhou"] += 1
-        st["custo"] += float(d.get("estimated_cost") or 0)
+        # Same rule as `oracfit roi` (bin/oracfit-roi.py): a row carries a price
+        # only together with executor_out_tok; without it the 0 means "not measured".
+        try:
+            out_tok = float(d["executor_out_tok"])
+            cost = float(d["estimated_cost"])
+        except (KeyError, TypeError, ValueError):
+            out_tok, cost = 0.0, 0.0
+        if out_tok > 0:
+            st["custo"] += cost  # english-ok: key of the existing report row
+        else:
+            unpriced += 1
         st["seg"] += float(d.get("flash_work_s") or 0)
     print(f"{'modelo':<34}{'passou':>7}{'falhou':>7}{'US$':>9}{'seg':>8}")
     for mid, st in sorted(por_modelo.items(), key=lambda kv: -kv[1]["passou"]):
         print(f"{mid:<34}{st['passou']:>7}{st['falhou']:>7}{st['custo']:>9.4f}{st['seg']:>8.1f}")
+    if unpriced:
+        print(f"   cost: unknown for {unpriced} of {len(rows)} run(s); "
+              f"US$ sums only the runs that reported a price")
 else:
     print()
     print("── nenhum run do modo Oracfit registrado (mode.jsonl vazio/ausente) ──")

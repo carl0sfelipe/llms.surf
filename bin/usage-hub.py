@@ -90,6 +90,25 @@ def load_registry_models():
     return data.get("models", [])
 
 
+# opencode 2 keeps its sessions in `session_v2` (it renamed the old `session`
+# table); the older stores keep `session`. Both are read, as one row set.
+SESSION_TABLES = ("session_v2", "session")
+
+
+def session_row_set(con):
+    """SQL of every session table this store has, or None when it has neither.
+
+    Same columns on both arms: (providerID, tokens in + out, time_created).
+    The table names come from SESSION_TABLES, never from outside.
+    """
+    names = {row[0] for row in con.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table'")}
+    arms = [f"SELECT json_extract(model,'$.providerID') AS provider,"
+            f" tokens_input + tokens_output AS tokens, time_created FROM {table}"
+            for table in SESSION_TABLES if table in names]
+    return " UNION ALL ".join(arms) or None
+
+
 def usage_by_provider():
     """{provider: {janela: tokens_in+out}} a partir do opencode.db.
 
@@ -102,13 +121,15 @@ def usage_by_provider():
     try:
         con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=3)
         try:
+            row_set = session_row_set(con)
+            if row_set is None:
+                return {}, f"db-error:no session table:{DB_PATH}"
             for wname, wsecs in WINDOWS.items():
                 cutoff = now_ms - wsecs * 1000
                 rows = con.execute(
-                    "SELECT json_extract(model,'$.providerID'),"
-                    "       SUM(tokens_input+tokens_output)"
-                    " FROM session WHERE time_created > ?"
-                    "   AND model IS NOT NULL GROUP BY 1",
+                    "SELECT provider, SUM(tokens) FROM (" + row_set + ")"
+                    " WHERE time_created > ?"
+                    "   AND provider IS NOT NULL GROUP BY 1",
                     (cutoff,)).fetchall()
                 for prov, tok in rows:
                     if not prov:
