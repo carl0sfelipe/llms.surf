@@ -16,6 +16,8 @@ todo null — o scheduler respondia "use" para sempre. O que FUNCIONAVA era
   3. .dispatch/usage/observations.jsonl   — eventos reais de rate_limit /
      balance vindos da cadeia RF-08 (run-with-fallback.sh exit 2/4)
   4. model-registry.json                  — id_status / tier / provider
+  5. ai-usagebar (bin/lib_quota.py)       — the plan's real quota, when it is
+     installed and the reading is fresh (ORACFIT_QUOTA_REPORT, _QUOTA_CMD)
 
 Subcomandos:
   status    [--json]                visão por provider (janelas 5h/day/week)
@@ -44,6 +46,9 @@ import sqlite3
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lib_quota  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -198,6 +203,17 @@ def registry_entry(ref, models):
     return None
 
 
+_plan_quotas = None
+
+
+def plan_quotas():
+    """One reading per process: pick() asks for several providers in a row."""
+    global _plan_quotas
+    if _plan_quotas is None:
+        _plan_quotas = lib_quota.quotas(lib_quota.load_report())
+    return _plan_quotas
+
+
 # ── decisão ──────────────────────────────────────────────────────────────────
 
 def recommend(provider, usage=None, warn=None):
@@ -228,6 +244,11 @@ def recommend(provider, usage=None, warn=None):
                 "message": (f"{kind} observado ha {age_min:.0f}min"
                             f" ({obs.get('source', '?')}:"
                             f" {obs.get('model', '?')})")}
+
+    # 1b. the plan's own quota beats an estimate from token counts
+    quota = lib_quota.for_provider(provider, plan_quotas())
+    if quota:
+        return {"provider": provider, **lib_quota.verdict(quota)}
 
     # 2. limites calibrados (null = só rastreia, nunca bloqueia)
     prov_usage = usage.get(provider, {})

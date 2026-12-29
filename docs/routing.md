@@ -26,7 +26,7 @@ oracfit run --mode auto --spec specs/example.md                 # pick, run, cli
    and effort. A model with no benchmark starts below the floor and earns its
    place with local wins.
 4. **Filters.** Out go models the active CLI cannot run, the policy's `deny`
-   list, and any account `bin/usage-hub.py` says has no quota left
+   list, and any account `bin/usage-hub.py` says has no quota left (`docs/quotas.md`)
    (`ORACFIT_QUOTA_GATE=0` turns that off).
 5. **Choice.** The cheapest arm above the floor, by mean cost per attempt plus a
    small price for waiting. If none clears the floor, the strongest arm, and the

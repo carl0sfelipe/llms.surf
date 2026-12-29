@@ -42,7 +42,7 @@ const DATA = {
     modes: 22,
     adapters: 8,
     adaptersStub: 1,
-    suites: 86,
+    suites: 87,
     version: "0.6.0"
   },
 

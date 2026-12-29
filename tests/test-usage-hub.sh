@@ -13,6 +13,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HUB="$ROOT/bin/usage-hub.py"
 PREDISPATCH="$ROOT/bin/pre-dispatch-check.sh"
+export ORACFIT_QUOTA_CMD=true  # no reading: this machine's own plans must not decide a test
 TMPDIR="$(mktemp -d /tmp/oracfit-usage-hub.XXXXXX)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
