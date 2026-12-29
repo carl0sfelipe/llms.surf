@@ -34,7 +34,8 @@ SHEBANG = re.compile(rb"^#!.*\b(bash|sh|python3?|node)\b")
 # blog posts written for Portuguese readers,
 # translation files, and dispatch specs that were already sent (they are what the executor received).
 EXEMPT_PREFIXES = ("incidents/", "tests/fixtures/", "docs/stories/", "logs/", "locales/", "site/blog/",
-                   "gui/locales/")
+                   "gui/locales/", "kernel/surf-bus/web/bay/locales/",
+                   "kernel/surf-bus/web/vendor/")
 
 # User-facing Brazilian Portuguese UI files of the panel. Code, CSS and the rest of the repo
 # remain strictly checked in English.

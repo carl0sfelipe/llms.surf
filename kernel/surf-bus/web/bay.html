@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LLMS.surf bay</title>
+<meta name="claude:search" content="A playable 3D city by the sea, grown from the history of tasks handed to AI models. The player walks the streets, opens buildings to see what each task did, picks a surfboard that stands for a model, collects written lessons, watches the city grow over time and surfs the waves. Low-poly open-world game and agent dashboard in one.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="bay/bay.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="stage" aria-label="A playable city by the sea. Every building is a delivery."></canvas>
+<div id="labels" aria-hidden="true"></div>
+
+<header id="bar">
+  <button id="brand" class="brand">LLMS<b>.surf</b></button>
+  <div id="counts"></div>
+  <div class="tools">
+    <button id="sound" aria-pressed="true"></button>
+    <button id="lang"></button>
+  </div>
+</header>
+
+<section id="intro">
+  <div class="intro-box">
+    <p class="eyebrow" data-t="introEyebrow"></p>
+    <h1><span>LLMS.surf</span></h1>
+    <p class="slogan">BUILD YOUR WORLD.<br>PLAY YOUR WORK.</p>
+    <p id="intro-text" class="lead"></p>
+    <div class="row">
+      <button id="enter" class="primary" disabled data-t="loading"></button>
+      <button id="replay-intro" class="ghost" disabled data-t="replay"></button>
+    </div>
+  </div>
+</section>
+
+<div id="prompt" hidden></div>
+<div id="replay-bar" hidden><b id="replay-date"></b><span id="replay-count"></span><div><i id="replay-fill"></i></div><button id="replay-stop" data-t="stop"></button></div>
+<div id="ride" hidden><span data-t="riding"></span> <b id="ride-score">0</b><small id="ride-best"></small></div>
+<div id="toast" role="status" hidden></div>
+<aside id="sheet" hidden aria-live="polite"><button id="close" aria-label="close">×</button><div id="sheet-body"></div></aside>
+<nav id="places"></nav>
+<div id="stick" hidden><i></i></div>
+<div id="hint"></div>
+<script type="module" src="bay/main.js"></script>
+</body>
+</html>

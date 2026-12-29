@@ -118,7 +118,7 @@ resets. Only real silence dies.
 - **Usage hub** — token/quota tracking from local sources only, so the
   orchestrator picks the cheapest viable model per task.
 - **The memory** — 138 incident postmortems in this cut, 35 models in the registry,
-  23 modes, 9 adapters + stub, 103 test suites guarding the guards.
+  23 modes, 9 adapters + stub, 106 test suites guarding the guards.
 
 ---
 

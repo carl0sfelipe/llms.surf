@@ -13,6 +13,7 @@ de IA, usável a partir de vários CLIs.
 | entender um dispatch que travou | `fluxos/diagnose/SKILL.md` |
 | medir um modelo antes de gravar no registry | `fluxos/verify/SKILL.md` |
 | transformar uma falha em proteção real | `fluxos/incident/SKILL.md` |
+| write something new (first look for mature open source) | `bin/reuse-first.py "what it does"` |
 | saber onde foi parar a regra N | `fluxos/_comum/mapa-regras.md` |
 
 ## Ativação
