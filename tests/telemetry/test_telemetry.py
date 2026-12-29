@@ -25,7 +25,7 @@ SECRETS = [
     "sk-ant-api03-FAKEFAKEFAKE1234567890abcdefXYZ",
     "ghp_FAKEFAKEFAKEFAKE1234567890abcdefghij",
     "Zk9qW3xLm2PvB7nQ4rT8yUc6HdJfA1sEoGiN5wXb0VtRzY",  # 46 chars aleatorios
-    "fulano.da.silva@empresa-exemplo.com",
+    "jane.doe@example.com",
     "hunter2-value-of-env-AAA",
 ]
 
