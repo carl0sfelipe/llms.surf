@@ -7,7 +7,8 @@
   "required": ["id", "task_class"],
   "properties": {
     "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
-    "task_class": {"enum": ["MECANICO_TRANSFORM", "T0", "COPY", "ARCH", "SCAFFOLD", "PLANNING", "DECOMPOSITION"]},
+    "task_class": {"enum": ["MECANICO_TRANSFORM", "T0", "COPY", "ARCH", "SCAFFOLD", "PLANNING", "DECOMPOSITION", "CODE", "BUGFIX"]},
+    "difficulty": {"enum": ["easy", "normal", "hard", "frontier"], "description": "Overrides the difficulty core/routing-policy.json gives the task class. Drives the model and effort choice."},
     "backend_contract": {
       "type": "object",
       "properties": {

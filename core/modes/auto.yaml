@@ -1,0 +1,17 @@
+id: auto
+version: "1"
+stages:
+  - role: run
+    model_ref: auto
+    oracle: true
+max_attempts: 3
+description: >
+  The classify phase picks the cheapest model and effort expected to pass this
+  spec (core/routing-policy.json, docs/routing.md). A red oracle climbs to the
+  next stronger arm; an empty quota moves to the next spare model.
+gauntlet:
+  enabled: true
+  inject_feedback: true
+  until_approved: true
+  safety_ceiling: 5
+on_fail: halt

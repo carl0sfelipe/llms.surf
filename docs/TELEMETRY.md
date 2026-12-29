@@ -114,16 +114,20 @@ Oracfit — Carlos Felipe
 `bin/lib_local_telemetry.py` keeps per-run outcomes for routing, 100% local:
 
 - `.dispatch/telemetry/runs.jsonl` — append-only, one redacted record per run
-  (`run_id`, `task_class`, `model`, `model_family`, `model_size_b`,
+  (`run_id`, `task_class`, `model`, `effort`, `model_family`, `model_size_b`,
   `hardware_tier`, `oracle_pass`, `latency_ms`, `salvage_pick`, `lost_battle`,
   `failure_trace`, `ts`).
 - `.dispatch/telemetry/index.json` — deterministic aggregate per
-  `task_class|model`, rebuilt on every write.
+  `task_class|model`, and per `task_class|model|effort` when the effort is
+  known, rebuilt on every write.
+- `bin/dispatch-mode.sh` writes one record per judged attempt, in every mode.
+  A quota or rate-limit failure is not a judged attempt.
 - No network code at all (it never reads `ORACFIT_TELEMETRY_URL`); secrets,
   tokens and absolute host paths are redacted before writing.
 - `ORACFIT_TELEMETRY=0` disables it; `ORACFIT_TELEMETRY_DIR` moves it.
 
 `bin/classify_auto.py` (also `bin/classify-dispatch.sh --auto --spec FILE`)
-reads this index to rank models by smoothed empirical win rate per task class.
-`bin/dispatch-mode.sh` runs it only when `ORACFIT_CLASSIFY_AUTO=1` and exports
-`ORACFIT_AUTO_MODEL` as an advisory hint.
+reads this index to choose a model and an effort per task class
+(`docs/routing.md`). A stage with `model_ref: auto` runs what it chose. In other
+modes `ORACFIT_CLASSIFY_AUTO=1` only logs the choice and exports it as
+`ORACFIT_AUTO_MODEL`; the mode keeps its own model.

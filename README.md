@@ -117,8 +117,8 @@ resets. Only real silence dies.
   ledger.
 - **Usage hub** — token/quota tracking from local sources only, so the
   orchestrator picks the cheapest viable model per task.
-- **The memory** — 127 incident postmortems in this cut, 31 models in the registry,
-  21 modes, 8 adapters + stub, 85 test suites guarding the guards.
+- **The memory** — 127 incident postmortems in this cut, 35 models in the registry,
+  22 modes, 8 adapters + stub, 86 test suites guarding the guards.
 
 ---
 

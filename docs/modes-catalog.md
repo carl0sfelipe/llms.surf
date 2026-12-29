@@ -234,12 +234,13 @@ Four ready-made examples live in `examples/`:
 oracfit mode add ./examples/mechanical.yaml
 ```
 
-## 8. Two modes worth knowing
+## 8. Three modes worth knowing
 
 | Mode | Alias | Shape |
 |---|---|---|
 | `normal` | `paddle` | one cheap stage, gauntlet with feedback, oracle-gated |
 | `unlock_plan` | `tow` | unlock (expensive) → plan (mid) → run (cheap), `on_fail: halt` |
+| `auto` | | one stage; the classify phase picks model and effort, a red oracle climbs |
 
 `normal` is the mechanical one: one cheap model, retried until the oracle
 approves, capped by `safety_ceiling`.
@@ -247,6 +248,10 @@ approves, capped by `safety_ceiling`.
 `unlock_plan` is the elevating one: it spends an expensive unlock to clear the
 plan, then plans at mid cost, then runs at cheap cost. A red unlock halts the
 run before anything is spent downstream.
+
+`auto` names no model: `model_ref: auto` lets the classify phase choose the
+cheapest model and effort that should pass (`docs/routing.md`). It is allowed in
+single-stage modes only.
 
 ## 9. The rules the loader enforces
 

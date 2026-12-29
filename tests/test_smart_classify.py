@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bin"))
 
 import classify_auto  # noqa: E402
+import lib_routing as routing  # noqa: E402
 import lib_local_telemetry as telemetry  # noqa: E402
 from lib_spec_schema import SpecError, load_spec, validate_blueprint  # noqa: E402
 
@@ -208,6 +209,130 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         for key in ("selected_model", "task_class", "fit_score", "evidence_n", "rationale", "fallback_chain"):
             self.assertIn(key, payload)
+
+
+REAL_REGISTRY = json.loads((ROOT / "model-registry.json").read_text(encoding="utf-8"))
+ORACLE = {"oracle": {"command": "true"}}
+
+
+class ModelAndEffortTests(unittest.TestCase):
+    """The shipped registry and policy, with no local evidence: what a fresh install picks."""
+
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp()) / "telemetry"
+
+    def pick(self, task_class: str, index: dict | None = None, **kwargs: object):
+        extra = kwargs.pop("spec", {})
+        return classify_auto.decide(blueprint(task_class, **{**ORACLE, **extra}), REAL_REGISTRY, index or {}, **kwargs)
+
+    def arm(self, decision) -> tuple[str, str]:
+        return decision.selected_model, decision.effort
+
+    def test_a_rename_does_not_go_to_a_frontier_model(self) -> None:
+        self.assertEqual(self.arm(self.pick("MECANICO_TRANSFORM")), ("claude-haiku-5-5", "low"))
+
+    def test_harder_classes_get_stronger_arms(self) -> None:
+        self.assertEqual(self.arm(self.pick("CODE")), ("claude-sonnet-5-6", "low"))
+        self.assertEqual(self.arm(self.pick("BUGFIX")), ("claude-sonnet-5-6", "medium"))
+        self.assertEqual(self.arm(self.pick("ARCH")), ("claude-opus-5-6", "low"))
+
+    def test_only_models_the_cli_can_run(self) -> None:
+        decision = self.pick("MECANICO_TRANSFORM", cli="opencode")
+        self.assertEqual(self.arm(decision), ("deepseek-v4.1-flash", "low"))
+        self.assertEqual(decision.excluded["claude-haiku-5-5"], "no cli hint for opencode")
+
+    def test_policy_deny_and_quota_leave_the_chain(self) -> None:
+        decision = self.pick("CODE", blocked={"claude-sonnet-5-6": "quota: claude says wait"})
+        offered = {decision.selected_model, *decision.fallback_chain, *(e["model"] for e in decision.escalation)}
+        self.assertNotIn("claude-sonnet-5-6", offered)
+        self.assertNotIn("deepseek-v4-pro", offered)
+        self.assertIn("owner rule", decision.excluded["deepseek-v4-pro"])
+        self.assertIn("quota", decision.excluded["claude-sonnet-5-6"])
+
+    def test_a_perfect_smoke_suite_is_not_proof(self) -> None:
+        registry = {"models": [{"id": "smoke-perfect", "tier": "free", "measured": {"suite_accuracy": 1.0, "suite_n": 8}},
+                               {"id": "claude-haiku-5-5", "tier": "paid"}]}
+        spec = blueprint(**ORACLE)
+        self.assertEqual(classify_auto.decide(spec, registry, {}).selected_model, "claude-haiku-5-5")
+        record(self.dir, "smoke-perfect", "MECANICO_TRANSFORM", 3, 0)
+        learned = classify_auto.decide(spec, registry, telemetry.load_index(self.dir))
+        self.assertEqual((learned.selected_model, learned.est_cost_usd), ("smoke-perfect", 0.0))
+
+    def test_local_losses_push_an_arm_out_and_only_that_effort(self) -> None:
+        for i in range(4):
+            telemetry.record_run(telemetry.RunRecord(run_id=f"r{i}", task_class="CODE", model="claude-sonnet-5-6",
+                                                     effort="low", oracle_pass=False), self.dir)
+        decision = self.pick("CODE", telemetry.load_index(self.dir))
+        self.assertNotEqual(self.arm(decision), ("claude-sonnet-5-6", "low"))
+        self.assertTrue(decision.clears_floor)
+        arms = {a.effort: a for a in routing.build_arms({"id": "claude-sonnet-5-6", "tier": "paid"}, "CODE", "normal",
+                                                        telemetry.load_index(self.dir), routing.load_policy())}
+        self.assertEqual((arms["low"].runs, arms["medium"].runs), (4, 0))
+
+    def test_no_oracle_raises_the_difficulty(self) -> None:
+        with_oracle = self.pick("MECANICO_TRANSFORM")
+        without = classify_auto.decide(blueprint("MECANICO_TRANSFORM"), REAL_REGISTRY, {})
+        self.assertEqual((with_oracle.difficulty, without.difficulty), ("easy", "normal"))
+        self.assertIn("no oracle", without.rationale)
+
+    def test_the_spec_can_set_its_difficulty(self) -> None:
+        decision = self.pick("CODE", spec={"difficulty": "frontier"})
+        self.assertEqual(self.arm(decision), ("claude-opus-5-6", "low"))
+        with self.assertRaises(SpecError):
+            blueprint("CODE", difficulty="impossible")
+
+    def test_escalation_climbs_and_the_chain_never_repeats(self) -> None:
+        decision = self.pick("MECANICO_TRANSFORM")
+        rates = [decision.fit_score, *(e["expected_pass"] for e in decision.escalation)]
+        self.assertEqual(rates, sorted(rates))
+        self.assertGreaterEqual(len(decision.escalation), 2)
+        chain = [decision.selected_model, *decision.fallback_chain]
+        self.assertEqual(len(chain), len(set(chain)))
+
+    def test_a_cli_without_effort_only_gets_default_efforts(self) -> None:
+        self.assertEqual(self.pick("CODE", effort_supported=False).effort, "medium")
+
+    def test_policy_is_complete_and_sourced(self) -> None:
+        policy = routing.load_policy()
+        for model, profile in policy["profiles"].items():
+            for effort, row in profile["efforts"].items():
+                with self.subTest(arm=f"{model}:{effort}"):
+                    self.assertEqual(len(row), 3)
+                    self.assertTrue(0 < row[0] < 1 and row[1] > 0 and row[2] > 0)
+        known = {m["id"] for m in REAL_REGISTRY["models"]}
+        self.assertLessEqual(set(policy["profiles"]), known)
+        self.assertTrue(all(row.get("basis") for row in policy["difficulty"].values()))
+
+
+class TaskClassInferenceTests(unittest.TestCase):
+    # Titles written for this test, plus ones that must NOT be read as the class their words suggest.
+    CASES = (
+        ("# Rename getUser and update its tests", "MECANICO_TRANSFORM"),
+        ("# Renomear a tabela de pedidos", "MECANICO_TRANSFORM"),  # english-ok: Portuguese spec title
+        ("# Fix: login crashes on an empty e-mail", "BUGFIX"),
+        ("# Corrigir o total do carrinho", "BUGFIX"),  # english-ok: Portuguese spec title
+        ("# Add a CSV export endpoint", "CODE"),
+        ("# Security review of the upload route", "ARCH"),
+        ("# Fix the vulnerability in the upload route", "ARCH"),
+        ("# Usage per executor in the panel", "CODE"),
+        ("# Prefix cache for the preamble", "CODE"),
+    )
+
+    def test_titles(self) -> None:
+        for title, expected in self.CASES:
+            with self.subTest(title=title):
+                self.assertEqual(routing.infer_task_class(title)[0], expected)
+
+    def test_the_body_does_not_decide(self) -> None:
+        body = "# Add a CSV export\n\nMind security, fix any bug you see and rename nothing.\n"
+        self.assertEqual(routing.infer_task_class(body)[0], "CODE")
+
+    def test_a_legacy_spec_with_a_command_line_oracle(self) -> None:
+        path = write(Path(tempfile.mkdtemp()) / "s.md", "# Add x\n\n## Oracle\n- command: test -f x\n")
+        spec = load_spec(path)
+        self.assertEqual((spec.oracle.command, spec.class_declared), ("test -f x", False))
+        resolved, source = classify_auto.resolve_class(spec, path.read_text())
+        self.assertEqual((resolved.task_class, source), ("CODE", "inferred from 'add'"))
 
 
 if __name__ == "__main__":

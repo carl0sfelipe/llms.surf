@@ -25,14 +25,17 @@ Usage: dispatch-mode.sh [options] <mode_id> <spec_file> <task_name>
        dispatch-mode.sh --class CLASS          # classify-only smoke (no model)
 
 Options:
-  --class CLASS     MECANICO_TRANSFORM|T0|COPY|ARCH|SCAFFOLD
-                    (default MECANICO_TRANSFORM when mode is given)
+  --class CLASS     MECANICO_TRANSFORM|CODE|BUGFIX|T0|COPY|ARCH|SCAFFOLD
+                    (default MECANICO_TRANSFORM when mode is given; the auto mode
+                    reads the class from the spec when this is not passed)
   --workdir DIR     Run workdir (default: cwd). Sets ORACFIT_WORKDIR.
   --dry-run         Resolve root / print plan; no events
   --help            This help
 
 Modes (YAML under \$ORACFIT_ROOT/core/modes/):
   normal            Flash-class via \$DISPATCH_RUNNER, ≤3 attempts + oracle
+  auto              Classify picks the cheapest model and effort expected to pass,
+                    and climbs to a stronger one when the oracle fails
 
 Env:
   ORACFIT_ROOT / DISPATCH_ROOT   core root (AD-3)
@@ -187,6 +190,8 @@ if [ ! -f "$spec_file" ]; then
 fi
 spec_file="$(cd "$(dirname "$spec_file")" && pwd -P)/$(basename "$spec_file")"
 
+# Kept apart from the default below: only a class somebody chose may override the spec's own.
+class_explicit="$class_arg"
 if [ -z "$class_arg" ]; then
   class_arg="MECANICO_TRANSFORM"
 fi
@@ -361,6 +366,119 @@ PYREG
   fi
 
 fi
+# model_ref: auto — the classify phase picks the model AND the effort (docs/routing.md). A decision
+# that fails stops the run: there is no silent default model.
+telemetry_dir="${ORACFIT_TELEMETRY_DIR:-$ORACFIT_WORKDIR/.dispatch/telemetry}"
+classify_auto_args=(--auto --spec "$spec_file" --telemetry-dir "$telemetry_dir")
+[ -n "$class_explicit" ] && classify_auto_args+=(--class "$class_explicit")
+auto_mode=false
+auto_decision=""
+auto_class=""
+auto_ladder=()
+auto_fallbacks=()
+auto_ladder_next=0
+auto_fallback_next=0
+auto_exhausted=" "
+arm_effort=""
+if [ "$model_ref" = "auto" ]; then
+  auto_mode=true
+  if ! auto_decision="$("$SCRIPT_DIR/classify-dispatch.sh" "${classify_auto_args[@]}")"; then
+    echo "ERROR: classify could not pick a model for this spec: $auto_decision" >&2
+    exit 3
+  fi
+  while IFS=$'\x1f' read -r kind value effort; do
+    case "$kind" in
+      class) auto_class="$value" ;;
+      pick) model_ref="$value"; arm_effort="$effort" ;;
+      climb) auto_ladder+=("$value"$'\x1f'"$effort") ;;
+      spare) auto_fallbacks+=("$value"$'\x1f'"$effort") ;;
+    esac
+  done < <(printf '%s' "$auto_decision" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+rows = [("class", d["task_class"], ""), ("pick", d["selected_model"], d["effort"])]
+rows += [("climb", a["model"], a["effort"]) for a in d["escalation"]]
+rows += [("spare", a["model"], a["effort"]) for a in d["fallbacks"]]
+for row in rows:
+    print("\x1f".join(row))
+')
+  echo "classify: $(printf '%s' "$auto_decision" | python3 -c 'import json,sys; print(json.load(sys.stdin)["rationale"])')" >&2
+fi
+
+# The effort reaches the CLI through ORACFIT_EFFORT, only when its adapter declares EFFORT=1
+# (core/runner-contract.md). A runner without capabilities.env is a custom one: it may read it or not.
+export_arm_effort() {
+  local capabilities
+  capabilities="$(dirname "$DISPATCH_RUNNER")/capabilities.env"
+  $auto_mode || return 0
+  unset ORACFIT_EFFORT
+  [ -n "$arm_effort" ] || return 0
+  if [ ! -f "$capabilities" ] || grep -q '^EFFORT=1' "$capabilities"; then
+    export ORACFIT_EFFORT="$arm_effort"
+  fi
+}
+
+# After a failed attempt: a rate limit or an empty quota says nothing about the model, so take the next
+# spare one; a red oracle does, so climb. With nothing left, the same arm retries with the feedback.
+advance_arm() {
+  local reason="$1" next="" from="$model_ref:$arm_effort"
+  [ "$reason" != "quota" ] || auto_exhausted="$auto_exhausted$model_ref "
+  while [ -z "$next" ]; do
+    if [ "$reason" = "quota" ]; then
+      [ "$auto_fallback_next" -lt "${#auto_fallbacks[@]}" ] || break
+      next="${auto_fallbacks[$auto_fallback_next]}"
+      auto_fallback_next=$((auto_fallback_next + 1))
+    else
+      [ "$auto_ladder_next" -lt "${#auto_ladder[@]}" ] || break
+      next="${auto_ladder[$auto_ladder_next]}"
+      auto_ladder_next=$((auto_ladder_next + 1))
+    fi
+    case "$auto_exhausted" in *" ${next%%$'\x1f'*} "*) next="" ;; esac
+  done
+  [ -n "$next" ] || return 0
+  model_ref="${next%%$'\x1f'*}"
+  arm_effort="${next#*$'\x1f'}"
+  rate_limit_keys=("stage:${rate_limit_stage_index}" "model:${model_ref}")
+  oracfit_emit_event model_switched reason="$reason" from="$from" model_id="$model_ref" effort="$arm_effort" attempt="$attempt"
+  echo "classify: $reason on $from, next attempt on $model_ref${arm_effort:+ ($arm_effort)}" >&2
+}
+
+# One local record per judged attempt: this is what teaches the classify phase which arm really passes
+# this kind of task on this machine. Runner failures are not the model's result and are left out.
+record_attempt() {
+  local oracle_rc="$1" seconds="$2" served="$model_ref"
+  case "$served" in
+    tier:*) served="$(cut -f1 "${DISPATCH_EFETIVO_FILE:-/dev/null}" 2>/dev/null | head -1)" || served="" ;;
+  esac
+  [ -n "$served" ] || return 0
+  if [ -z "$auto_class" ]; then
+    auto_class="$(python3 "$SCRIPT_DIR/classify_auto.py" --class-only --spec "$spec_file" \
+      ${class_explicit:+--task-class "$class_explicit"} 2>/dev/null)" || auto_class=""
+  fi
+  [ -n "$auto_class" ] || return 0
+  python3 - "$SCRIPT_DIR" "$telemetry_dir" "$RUN_ID-$attempt" "$auto_class" "$served" \
+    "${ORACFIT_EFFORT:-$arm_effort}" "$oracle_rc" "$seconds" "${MODEL_REGISTRY:-$ROOT/model-registry.json}" \
+    <<'PY' >/dev/null 2>&1 || true
+import json
+import sys
+from datetime import datetime, timezone
+sys.path.insert(0, sys.argv[1])
+from lib_local_telemetry import RunRecord, record_run
+_, _, directory, run_id, task_class, model, effort, oracle_rc, seconds, registry = sys.argv
+# A tier run reports the CLI's name for the model; evidence is looked up by registry id.
+for entry in json.load(open(registry, encoding="utf-8")).get("models", []):
+    if model in (entry.get("cli_hints") or {}).values():
+        model = entry["id"]
+        break
+passed = oracle_rc == "0"
+record_run(RunRecord(
+    run_id=run_id, task_class=task_class, model=model, effort=effort, oracle_pass=passed,
+    latency_ms=int(float(seconds) * 1000), hardware_tier="dispatch",
+    failure_trace={} if passed else {"reason": f"oracle_exit_{oracle_rc}"},
+    ts=datetime.now(timezone.utc).isoformat()), directory)
+PY
+}
+
 # The keys the throttle is measured against: the stage this runtime dispatches
 # and, when there is one, the model it calls. The model key is what keeps two
 # calls to the same model apart even when they belong to different stages.
@@ -469,15 +587,19 @@ if [ "$allowed" != "true" ]; then
   exit 1
 fi
 
-# Smart Auto Mode (opt-in): route by empirical task-to-model fit. Advisory —
-# exports ORACFIT_AUTO_MODEL for the runner; a failed decision never blocks.
-if [ "${ORACFIT_CLASSIFY_AUTO:-0}" = "1" ]; then
-  auto_decision="$("$SCRIPT_DIR/classify-dispatch.sh" --auto --spec "$spec_file" --class "$detected_class" 2>/dev/null)" || true
-  auto_model="$(printf '%s' "$auto_decision" | python3 -c 'import json,sys
-try: print(json.load(sys.stdin).get("selected_model",""))
-except Exception: print("")')"
-  oracfit_emit_event classify_auto selected_model="$auto_model"
-  [ -n "$auto_model" ] && export ORACFIT_AUTO_MODEL="$auto_model"
+# The auto mode decided above, before the throttle keys. With ORACFIT_CLASSIFY_AUTO=1 any other mode
+# only records what the classify phase would have picked; the mode's own model still runs.
+if [ "$auto_mode" = false ] && [ "${ORACFIT_CLASSIFY_AUTO:-0}" = "1" ]; then
+  auto_decision="$("$SCRIPT_DIR/classify-dispatch.sh" "${classify_auto_args[@]}" 2>/dev/null)" || true
+fi
+if [ -n "$auto_decision" ]; then
+  auto_fields="$(printf '%s' "$auto_decision" | python3 -c 'import json,sys
+try: d=json.load(sys.stdin)
+except Exception: d={}
+print("\x1f".join(str(d.get(k,"")) for k in ("selected_model","effort","task_class","difficulty","clears_floor","rationale")))')"
+  IFS=$'\x1f' read -r auto_model auto_effort auto_task_class auto_difficulty auto_clears auto_why <<<"$auto_fields"
+  oracfit_emit_event classify_auto selected_model="$auto_model" effort="$auto_effort" task_class="$auto_task_class" \
+    difficulty="$auto_difficulty" clears_floor="$auto_clears" applied="$auto_mode" rationale="$auto_why"
 fi
 
 # preflight (AD-11) — before any model
@@ -715,6 +837,7 @@ with open(path, "a") as f:
     oracfit_emit_event session_resumed attempt="$attempt" session_id="$resume_session_id"
   fi
 
+  export_arm_effort
   t0=$(python3 -c 'import time; print(time.time())')
   set +e
   export ORACFIT_EVENTS_FILE="$(oracfit_events_path)"
@@ -779,10 +902,18 @@ with open(path, "a") as f:
     set -e
   fi
   oracfit_emit_event oracle_result exit="$oracle_exit" attempt="$attempt" command=from-spec
+  [ "$runner_rc" -ne 0 ] || record_attempt "$oracle_exit" "$stage_s"
 
   if [ "$oracle_exit" -eq 0 ]; then
     final_status=pass
     break
+  fi
+
+  if $auto_mode && [ "$attempt" -lt "$max_attempts" ]; then
+    case "$runner_rc" in
+      2|4) advance_arm quota ;;
+      *) advance_arm oracle_failed ;;
+    esac
   fi
 
   # Gauntlet: inject critic feedback for the next builder attempt (same session
@@ -1001,6 +1132,7 @@ oracfit_emit_metric_and_ledger \
   estimated_cost="$estimated_cost" \
   executor_in_tok="${executor_in_tok:-0}" \
   executor_out_tok="${executor_out_tok:-0}" \
+  effort="${ORACFIT_EFFORT:-$arm_effort}" \
   task="$task_name" \
   status="$final_status" \
   "${ORACFIT_FREE_FIELDS[@]}"

@@ -7,21 +7,23 @@ usage() {
   cat <<EOF
 Usage: $(basename "$0") --class CLASS
        $(basename "$0") --auto --spec FILE [--telemetry-dir DIR] [--systemone-endpoint URL]
-                          [--library-dir DIR]
+                          [--library-dir DIR] [--cli ADAPTER]
 
 Classify a dispatch task before preflight.
 
 Arguments:
-  --class CLASS  One of: MECANICO_TRANSFORM, T0, COPY, ARCH, SCAFFOLD
-  --auto         Smart Auto Mode: print a JSON routing decision from
-                 empirical task-to-model fit (bin/classify_auto.py).
+  --class CLASS  One of: MECANICO_TRANSFORM, CODE, BUGFIX, T0, COPY, ARCH, SCAFFOLD
+  --auto         Smart Auto Mode: print a JSON decision with the cheapest model
+                 and effort expected to pass the oracle (bin/classify_auto.py).
   --spec FILE    Spec for --auto (.json, .yaml, .yml or legacy .md).
+  --cli ADAPTER  Only models this adapter can run (claude-code, opencode, ...).
+                 Default: the adapter DISPATCH_RUNNER points at; "any" = no filter.
   --library-dir  Spec library root for the relay review gate
                  (default <repo>/.dispatch/library).
   --help         Print this help and exit.
 
 Exit status:
-  0  Allowed (MECANICO_TRANSFORM) — task suitable for dispatch.
+  0  Allowed (MECANICO_TRANSFORM, CODE, BUGFIX) — task suitable for dispatch.
   1  Rejected (any other class) — use the shell/orchestrator directly.
   2  Usage error.
   3  Refused by the relay review gate: the spec is under
@@ -81,7 +83,7 @@ while [ $# -gt 0 ]; do
     --auto)
       auto_mode=true
       ;;
-    --spec|--telemetry-dir|--systemone-endpoint|--registry|--library-dir)
+    --spec|--telemetry-dir|--systemone-endpoint|--registry|--library-dir|--cli|--policy)
       if [ $# -lt 2 ]; then
         echo "ERROR: $1 requires a value" >&2
         exit 2
@@ -111,8 +113,8 @@ if [ -z "$class_arg" ]; then
 fi
 
 case "$class_arg" in
-  MECANICO_TRANSFORM)
-    echo "allowed=true class=MECANICO_TRANSFORM"
+  MECANICO_TRANSFORM|CODE|BUGFIX)
+    echo "allowed=true class=$class_arg"
     exit 0
     ;;
   T0|COPY|ARCH|SCAFFOLD)

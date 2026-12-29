@@ -16,7 +16,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-TASK_CLASSES = ("MECANICO_TRANSFORM", "T0", "COPY", "ARCH", "SCAFFOLD", "PLANNING", "DECOMPOSITION")
+TASK_CLASSES = ("MECANICO_TRANSFORM", "T0", "COPY", "ARCH", "SCAFFOLD", "PLANNING", "DECOMPOSITION", "CODE", "BUGFIX")
+DIFFICULTIES = ("easy", "normal", "hard", "frontier")
 LIBRARY_SOURCES = ("community", "local", "relay")
 DEFAULT_TASK_CLASS = "MECANICO_TRANSFORM"
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
@@ -58,6 +59,8 @@ class SpecBlueprint:
     library_source: str = "local"
     legacy_markdown: bool = False
     source_path: str = ""
+    difficulty: str = ""  # empty = taken from the task class (core/routing-policy.json)
+    class_declared: bool = True  # False when a legacy .md names no class and the default was filled in
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -121,6 +124,9 @@ def validate_blueprint(data: dict[str, Any], source_path: str = "") -> SpecBluep
     source = data.get("library_source", "local")
     if source not in LIBRARY_SOURCES:
         raise SpecError(f"field 'library_source' must be one of {LIBRARY_SOURCES}")
+    difficulty = data.get("difficulty") or ""
+    if difficulty and difficulty not in DIFFICULTIES:
+        raise SpecError(f"field 'difficulty' must be one of {DIFFICULTIES}")
     contract = _section(data, "backend_contract")
     oracle = _section(data, "oracle")
     budget = _section(data, "hardware_budget")
@@ -146,6 +152,8 @@ def validate_blueprint(data: dict[str, Any], source_path: str = "") -> SpecBluep
         library_source=source,
         legacy_markdown=bool(data.get("legacy_markdown", False)),
         source_path=source_path,
+        difficulty=difficulty,
+        class_declared=bool(data.get("class_declared", True)),
     )
 
 
@@ -217,6 +225,8 @@ FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 ORACLE_HEADING = re.compile(r"^#+\s*(oracle|or[aá]culo)\b.*$", re.IGNORECASE | re.MULTILINE)
 CLASS_LINE = re.compile(r"^\s*(?:task_class|classe|class)\s*[:=]\s*([A-Z0-9_]+)", re.IGNORECASE | re.MULTILINE)
 # english-ok-end
+# The line bin/check-oracle.py and the gauntlet run; most real specs use it instead of a fenced block.
+ORACLE_LINE = re.compile(r"^[-*]\s*(?:comando|command):\s*(.+)$", re.IGNORECASE | re.MULTILINE)  # english-ok: spec heading
 FENCE = re.compile(r"```[a-z]*\n(.*?)```", re.DOTALL)
 
 
@@ -229,6 +239,9 @@ def _md_oracle(text: str) -> str:
     match = ORACLE_HEADING.search(text)
     if not match:
         return ""
+    line = ORACLE_LINE.search(text, match.end())
+    if line:
+        return line.group(1).strip()
     fence = FENCE.search(text, match.end())
     return fence.group(1).strip() if fence else ""
 
@@ -242,6 +255,7 @@ def wrap_markdown(path: Path) -> SpecBlueprint:
         class_match = CLASS_LINE.search(text)
         found = class_match.group(1).upper() if class_match else ""
         data["task_class"] = found if found in TASK_CLASSES else DEFAULT_TASK_CLASS
+        data["class_declared"] = found in TASK_CLASSES
     if "oracle" not in data:
         data["oracle"] = {"command": _md_oracle(text), "kind": "shell"}
     data["legacy_markdown"] = True

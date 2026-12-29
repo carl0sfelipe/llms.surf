@@ -1,10 +1,14 @@
 {
   "$comment": "USD per million tokens, read by bin/delegation-check.py (docs/delegation-check.md). Kept out of model-registry.json on purpose: CI checks that file's model count. null = unknown — the check refuses to decide on an unknown price instead of guessing.",
-  "source": "claude-api skill 'Current Models' pricing table (cached 2026-09-25); local GPU = no per-token cost",
-  "updated": "2026-10-02",
+  "source": "platform.claude.com pricing and api-docs.deepseek.com/quick_start/pricing (read 2026-12-29); local GPU = no per-token cost",
+  "updated": "2026-12-29",
   "models": {
     "claude-opus-5-5": {"in": 4.00, "out": 20.00, "cache_read": 0.20, "role": "orchestrator"},
-    "claude-sonnet-5": {"in": 2.00, "out": 10.00, "cache_read": 0.20, "note": "the claude CLI alias 'sonnet' resolves to the current Sonnet (5.5), same price"},
+    "claude-opus-5-6": {"in": 4.00, "out": 20.00, "cache_read": 0.20},
+    "claude-sonnet-5-6": {"in": 2.00, "out": 10.00, "cache_read": 0.10},
+    "claude-haiku-5-5": {"in": 0.10, "out": 0.50, "cache_read": null, "note": "prompts up to 100K tokens; 0.50/2.50 beyond"},
+    "deepseek-v4.1-flash": {"in": 0.15, "out": 0.60, "cache_read": 0.003, "note": "off-peak; peak (Mon-Fri 01-04 and 06-10 UTC) is double"},
+    "claude-sonnet-5": {"in": 2.00, "out": 10.00, "cache_read": 0.20, "note": "the claude CLI alias 'sonnet' resolves to the current Sonnet, same price"},
     "claude-haiku-4-5": {"in": 1.00, "out": 5.00, "cache_read": null},
     "qwen-3.8-27b": {"in": 0, "out": 0, "cache_read": 0, "note": "local GPU: electricity only"},
     "grok-4.6-xhigh-fast": {"in": null, "out": null, "cache_read": null, "note": "Cursor subscription; per-token price unknown — usage only on the cursor.com/dashboard page"}

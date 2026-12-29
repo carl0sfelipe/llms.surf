@@ -382,6 +382,15 @@ def validate(path):
             )
             sys.exit(2)
 
+        # model_ref: auto — the classify phase picks model and effort from the spec. Only the single-stage
+        # runtime (dispatch-mode.sh) climbs the ladder, so a multi-stage mode would hand "auto" to a runner.
+        if stage.get("model_ref") == "auto" and len(stages) > 1:
+            print(
+                f"FAIL {p}: model_ref 'auto' works only in a mode with one stage (role={role!r})",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+
         # input: prev_stage — the stage reads the work of the stages before it.
         # The first stage has none, so declaring it there is a dead promise:
         # refuse the file where the author is still editing.

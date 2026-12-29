@@ -10,8 +10,9 @@ Privacy invariant:
 
 Layout:
   <dir>/runs.jsonl   append-only, one JSON object per run, sorted keys
-  <dir>/index.json   deterministic aggregate per (task_class, model), rebuilt
-                     from runs.jsonl on every write
+  <dir>/index.json   deterministic aggregate per (task_class, model), plus one per
+                     (task_class, model, effort) for rows that carry an effort;
+                     rebuilt from runs.jsonl on every write
 """
 from __future__ import annotations
 
@@ -65,6 +66,7 @@ class RunRecord:
     lost_battle: bool = False
     failure_trace: dict[str, Any] = field(default_factory=dict)
     ts: str = ""
+    effort: str = ""
 
 
 # ---------------------------------------------------------------- redaction
@@ -119,15 +121,16 @@ def build_index(runs: list[dict[str, Any]]) -> dict[str, Aggregate]:
     buckets: dict[str, Aggregate] = {}
     latency_sum: dict[str, int] = {}
     for row in runs:
-        key = f"{row.get('task_class', '')}|{row.get('model', '')}"
-        agg = buckets.setdefault(key, Aggregate(
-            task_class=str(row.get("task_class", "")), model=str(row.get("model", "")),
-            runs=0, wins=0, losses=0, salvage_picks=0, mean_latency_ms=0.0))
-        agg["runs"] += 1
-        agg["wins"] += 1 if row.get("oracle_pass") else 0
-        agg["losses"] += 0 if row.get("oracle_pass") else 1
-        agg["salvage_picks"] += 1 if row.get("salvage_pick") else 0
-        latency_sum[key] = latency_sum.get(key, 0) + int(row.get("latency_ms", 0) or 0)
+        task_class, model, effort = (str(row.get(k, "") or "") for k in ("task_class", "model", "effort"))
+        keys = [f"{task_class}|{model}"] + ([f"{task_class}|{model}|{effort}"] if effort else [])
+        for key in keys:
+            agg = buckets.setdefault(key, Aggregate(
+                task_class=task_class, model=model, runs=0, wins=0, losses=0, salvage_picks=0, mean_latency_ms=0.0))
+            agg["runs"] += 1
+            agg["wins"] += 1 if row.get("oracle_pass") else 0
+            agg["losses"] += 0 if row.get("oracle_pass") else 1
+            agg["salvage_picks"] += 1 if row.get("salvage_pick") else 0
+            latency_sum[key] = latency_sum.get(key, 0) + int(row.get("latency_ms", 0) or 0)
     for key, agg in buckets.items():
         agg["mean_latency_ms"] = round(latency_sum[key] / agg["runs"], 3)
     return dict(sorted(buckets.items()))

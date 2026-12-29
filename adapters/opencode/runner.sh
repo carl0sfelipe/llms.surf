@@ -115,6 +115,9 @@ if [ "${DISPATCH_NO_VAULT:-0}" != "1" ] && [ "${RESOLVED#nvidia/}" != "$RESOLVED
     exit 1
   fi
 fi
+# Effort picked by the classify phase, or set by hand (core/runner-contract.md, EFFORT=1). opencode calls
+# it a variant and each model has its own list: `opencode models <provider> --verbose`.
+[ -n "${ORACFIT_EFFORT:-}" ] && ARGS+=(--variant "$ORACFIT_EFFORT")
 [ -n "$SESSION_ID" ] && ARGS+=(--session "$SESSION_ID")
 [ "$FORK" = "1" ] && ARGS+=(--fork)
 

@@ -85,6 +85,13 @@ if [ -n "$SESSION_ID" ]; then
   [ "$FORK" = "1" ] && ARGS+=(--fork-session)
 fi
 
+# Effort picked by the classify phase, or set by hand (core/runner-contract.md, EFFORT=1).
+case "${ORACFIT_EFFORT:-}" in
+  "") ;;
+  low|medium|high|xhigh|max) ARGS+=(--effort "$ORACFIT_EFFORT") ;;
+  *) echo "runner.sh (claude-code): unknown ORACFIT_EFFORT '$ORACFIT_EFFORT' (low, medium, high, xhigh, max)" >&2; exit 3 ;;
+esac
+
 [ "${DISPATCH_RUNNER_FORMAT_JSON:-0}" = "1" ] && ARGS+=(--output-format json)
 
 # SEGURANÇA (RF-01.1): --dangerously-skip-permissions só é usado se
