@@ -19,7 +19,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 def tree_counts():
     incidents = [p for p in (ROOT / "incidents").rglob("*.md")
                  if p.name != "README.md" and "uso" not in p.relative_to(ROOT / "incidents").parts[:-1]]
-    adapters = [p.name for p in (ROOT / "adapters").iterdir() if p.is_dir()]
+    # an adapter runs a model: adapters/systemd and adapters/codex have no runner.sh
+    adapters = [p.name for p in (ROOT / "adapters").iterdir() if p.name == "stub" or (p / "runner.sh").is_file()]
     return {
         "incidents": len(incidents),
         "models": len(json.loads((ROOT / "model-registry.json").read_text(encoding="utf-8"))["models"]),

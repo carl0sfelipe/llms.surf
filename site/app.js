@@ -40,7 +40,7 @@ const DATA = {
     incidents: 133,
     models: 36,
     modes: 23,
-    adapters: 10,
+    adapters: 9,
     adaptersStub: 1,
     suites: 109,
     version: "0.7.0"
@@ -98,7 +98,7 @@ const DATA = {
     ["privacy is location", "the mode lives in your workdir; sharing is the YAML you post, nothing else"]
   ],
 
-  chips: ["opencode", "Claude Code", "Cursor", "Hermes", "qwen-code", "llama.cpp", "zcode", "prime-agent"],
+  chips: ["opencode", "Claude Code", "Cursor", "Hermes", "qwen-code", "llama.cpp", "zcode", "prime-agent", "antigravity"],
   adapterChip: "+ stub (and your adapter — one YAML)"
 };
 

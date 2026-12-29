@@ -8,7 +8,7 @@ local dispatch with a mechanical oracle. Marketing surface: `site/`.
 - Core of the framework (classify → mode → runner → oracle → panel)
 - Observe-only panel
 - Mode YAMLs (schema v1), including `unlock_plan` / `vision_catalog`
-- Adapters: opencode, Claude Code, Cursor, Hermes, qwen-code, llama.cpp, zcode, prime-agent, stub
+- Adapters: opencode, Claude Code, Cursor, Hermes, qwen-code, llama.cpp, zcode, prime-agent, antigravity, stub
 - `bin/`, `check-saude`, test suites
 - Smart Auto classify with a spec blueprint schema and local-only telemetry (`docs/TELEMETRY.md`)
 - Spec library: community + local, encrypted private relay, mandatory review gate (`docs/spec-library.md`)

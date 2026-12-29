@@ -483,3 +483,5 @@ html.reveal-pending .reveal.in{opacity:1;transform:none}
 /* 0.7.0: the four steps of one job */
 .now-grid .mech-claim{color:var(--text);font-family:var(--sans,inherit)}
 .mech-foot-link{font-family:var(--mono);font-size:13px}
+@media (min-width:760px){.now-grid{grid-template-columns:repeat(2,1fr)}}
+#cloud .section-head p + p{margin-top:14px}

@@ -30,7 +30,9 @@ PY
 incidents_disk=$(find "$ROOT/incidents" -name '*.md' ! -name README.md ! -path '*/uso/*' | wc -l | tr -d ' ')
 models_disk=$(python3 -c "import json; print(len(json.load(open('$ROOT/model-registry.json'))['models']))")
 modes_disk=$(find "$ROOT/core/modes" -name '*.yaml' | wc -l | tr -d ' ')
-adapters_disk=$(find "$ROOT/adapters" -mindepth 1 -maxdepth 1 -type d ! -name stub | wc -l | tr -d ' ')
+# An adapter is a directory with a runner.sh — a model runner. adapters/systemd
+# only ships unit files (no model behind it) and does not count as an adapter.
+adapters_disk=$(find "$ROOT/adapters" -mindepth 1 -maxdepth 1 -type d ! -name stub -exec test -f '{}/runner.sh' \; -print | wc -l | tr -d ' ')
 stub_disk=$(find "$ROOT/adapters" -mindepth 1 -maxdepth 1 -type d -name stub | wc -l | tr -d ' ')
 suites_disk=$(find "$ROOT/tests" -maxdepth 1 -name 'test-*.sh' | wc -l | tr -d ' ')
 version_disk=$(tr -d ' \n' < "$ROOT/VERSION")

@@ -27,7 +27,7 @@
 <meta name="twitter:image" content="https://llms.surf/og.png">
 <script src="journey.js" data-key="llms.surf.journey"></script>
 <style>html,body{background:#0b0b0b!important;background-color:#0b0b0b!important;color:#e8e8e8!important;color-scheme:only dark;min-height:100%;min-height:100dvh;forced-color-adjust:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style>
-<link rel="stylesheet" href="styles.css?v=202612291700">
+<link rel="stylesheet" href="styles.css?v=202612291715">
 <script>(function(){function p(){var h=document.documentElement,b=document.body;h.style.setProperty("color-scheme","only dark");h.style.setProperty("background-color","#0b0b0b","important");h.style.setProperty("color","#e8e8e8","important");if(!b)return;b.style.setProperty("color-scheme","only dark");b.style.setProperty("background-color","#0b0b0b","important");b.style.setProperty("color","#e8e8e8","important");}if(document.body)p();else document.addEventListener("DOMContentLoaded",p);})();</script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.1.2/latin-400.css" media="print" onload="this.media='all'">
@@ -63,11 +63,9 @@
     </a>
     <nav class="nav-links for-human" aria-label="Human tour">
       <a href="#quickstart">paddle out</a>
-      <a href="#loop">oracle loop</a>
-      <a href="#now">what it does now</a>
+      <a href="#now">what it does</a>
       <a href="#wipeouts">wipeouts</a>
-      <a href="#custom-modes">custom modes</a>
-      <a href="#adapters">adapters</a>
+      <a href="#custom-modes">modes</a>
       <a href="#cloud">cloud beta</a>
       <a href="#tokens">tokens</a>
     </nav>
@@ -183,12 +181,12 @@
       <div class="section-head">
         <span class="kicker">// one job, start to end</span>
         <h2>You write the task. It picks, proves and shows.</h2>
-        <p>Four things happen to every task, all on your machine. Each one is a file in this repo you can read.</p>
+        <p>In auto mode, four things happen to every task, all on your machine. Each one is explained in this repo.</p>
       </div>
       <div class="mech-grid now-grid">
         <div class="mech">
           <div class="mech-head"><strong>It picks</strong><span class="mech-id">1</span></div>
-          <p class="mech-claim">The cheapest model, at the lowest effort, that should pass this task. Your own results count more than any public benchmark.</p>
+          <p class="mech-claim">The cheapest model, at the lowest effort, that should pass this task. After a few runs, your own results count more than any public benchmark.</p>
           <a class="mech-foot-link" href="https://github.com/carl0sfelipe/llms.surf/blob/main/docs/routing.md">docs/routing.md</a>
         </div>
         <div class="mech">
@@ -254,7 +252,7 @@
       <div class="section-head">
         <span class="kicker">// adapters — the lineup is in this repo</span>
         <h2>plugs into the CLI you already run</h2>
-        <p>The dispatcher sits between your agent CLI and the models. One adapter, one YAML. Eight adapters plus a stub ship in this cut.</p>
+        <p>The dispatcher sits between your agent CLI and the models. One adapter, one YAML. Nine adapters plus a stub ship in this cut.</p>
       </div>
       <div class="chips js-chips"></div>
     </div>
@@ -429,7 +427,7 @@
         <span><b data-stat="incidents">133</b> incidents</span>
         <span><b data-stat="models">36</b> models</span>
         <span><b data-stat="modes">23</b> modes</span>
-        <span><b data-stat="adapters">10</b> adapters + <b data-stat="adaptersStub">1</b> stub</span>
+        <span><b data-stat="adapters">9</b> adapters + <b data-stat="adaptersStub">1</b> stub</span>
         <span><b data-stat="suites">109</b> test suites</span>
         <span>v<b data-stat="version">0.7.0</b></span>
       </p>
