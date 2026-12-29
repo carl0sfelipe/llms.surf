@@ -210,7 +210,7 @@ def should_use(reset: Reset, quota: lib_quota.Quota | None, now: datetime) -> tu
         return False, "no 5-hour reading"
     if week is not None and 100 - week.percent < MIN_WEEK_LEFT_PCT:
         return False, "the week is nearly gone, so a 5-hour reset would give little"
-    if short.percent >= NEARLY_GONE_PCT or (expiring and short.percent >= WORTH_GIVING_BACK_PCT):
+    if short.percent >= NEARLY_GONE_PCT:
         return True, f"5-hour window {short.percent:.0f}% used"
     return False, f"5-hour window {short.percent:.0f}% used"
 

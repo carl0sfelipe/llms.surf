@@ -45,8 +45,7 @@ instead of spending a second one. The log is
 - **Weekly:** when the week is 95% used and the normal reset is more than 24
   hours away; or when the reset expires within 12 hours and the week is at least
   half used.
-- **5-hour:** when that window is 95% used, or half used with the reset about to
-  expire, and the week still has 10% or more.
+- **5-hour:** when that window is 95% used and the week still has 10% or more.
 - **No fresh reading:** never.
 
 ## Limits

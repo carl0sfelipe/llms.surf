@@ -101,6 +101,7 @@ class RuleTests(unittest.TestCase):
         self.assertTrue(self.decide("5h", 100, zai(40, short=99)))
         self.assertFalse(self.decide("5h", 100, zai(95, short=99)))
         self.assertFalse(self.decide("5h", 100, zai(40, short=30)))
+        self.assertFalse(self.decide("5h", 3, zai(40, short=60)))  # about to expire is no reason by itself
 
     def test_no_reading_never_spends(self) -> None:
         self.assertFalse(self.decide("weekly", 1, None))
