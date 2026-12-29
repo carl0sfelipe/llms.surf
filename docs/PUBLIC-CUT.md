@@ -14,6 +14,10 @@ local dispatch with a mechanical oracle. Marketing surface: `site/`.
 - Spec library: community + local, encrypted private relay, mandatory review gate (`docs/spec-library.md`)
 - Local context composer: BM25 RAG, per-model memory, reviewed vaccines (`docs/composer.md`)
 - Arena: blind oracle-judged battles and multi-track tournaments with HITL salvage (`docs/arena.md`)
+- Routing: the cheapest model and effort that should pass, with the plan's quota read first (`docs/routing.md`, `docs/quotas.md`)
+- One panel: boards, projects, queues and what waits for the owner (`docs/one-panel.md`)
+- Universal telemetry from any harness, local by default (`docs/TELEMETRY.md`)
+- The surf world, experimental (`docs/world.md`, `docs/bay.md`)
 - `site/` — public marketing pages (honest DATA, gated by `tests/test-site-honesty.sh`)
 - `incidents/` — the 133 postmortems that shipped in this cut (`uso/` is private and must not ship)
 
