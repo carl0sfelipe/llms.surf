@@ -1,0 +1,26 @@
+{
+  "id": "game-priority",
+  "task_class": "T0",
+  "library_source": "community",
+  "backend_contract": {
+    "interface": "Apply wave priority, halve the second score on interference and disqualify repeat offenders"
+  },
+  "oracle": {
+    "kind": "shell",
+    "command": "echo \"c5da7f25a15209c66702ed05e49255e9906ddefc6d1f245312be2f092986a4ba  test.gd\" | sha256sum -c - && bash oracle.sh"
+  },
+  "game": {
+    "sha256": "c5da7f25a15209c66702ed05e49255e9906ddefc6d1f245312be2f092986a4ba",
+    "attempts": [
+      {
+        "model": "deepseek-flash-api",
+        "seconds": 39,
+        "cost_usd": null,
+        "result": "passed"
+      }
+    ],
+    "used_by": [
+      "surf-campaign"
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "id": "game-forecast",
+  "task_class": "T0",
+  "library_source": "community",
+  "backend_contract": {
+    "interface": "Read height, interval, wind and advice from scheduled waves"
+  },
+  "oracle": {
+    "kind": "shell",
+    "command": "echo \"f84330da42517f55ae7b442ae7860ab835f281d22522cbfe028e103dcfa78c56  test.gd\" | sha256sum -c - && bash oracle.sh"
+  },
+  "game": {
+    "sha256": "f84330da42517f55ae7b442ae7860ab835f281d22522cbfe028e103dcfa78c56",
+    "attempts": [
+      {
+        "model": "deepseek-flash-api",
+        "seconds": 33,
+        "cost_usd": null,
+        "result": "passed"
+      }
+    ],
+    "used_by": [
+      "surf-campaign"
+    ]
+  }
+}

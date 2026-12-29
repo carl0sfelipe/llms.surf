@@ -1,0 +1,26 @@
+{
+  "id": "game-director",
+  "task_class": "T0",
+  "library_source": "community",
+  "backend_contract": {
+    "interface": "Sample timed camera cuts with fade and skip"
+  },
+  "oracle": {
+    "kind": "shell",
+    "command": "echo \"e83f1be9f009051aebbe8b65baa44f3f1418f6bd542a2b100cde34d068c09487  test.gd\" | sha256sum -c - && bash oracle.sh"
+  },
+  "game": {
+    "sha256": "e83f1be9f009051aebbe8b65baa44f3f1418f6bd542a2b100cde34d068c09487",
+    "attempts": [
+      {
+        "model": "deepseek-flash-api",
+        "seconds": 24,
+        "cost_usd": null,
+        "result": "passed"
+      }
+    ],
+    "used_by": [
+      "surf-campaign"
+    ]
+  }
+}

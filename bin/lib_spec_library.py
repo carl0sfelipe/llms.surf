@@ -181,6 +181,10 @@ def _entries(paths: list[Path], source: str) -> list[LibraryEntry]:
     return entries
 
 
+def game_entries() -> list[LibraryEntry]:
+    return _entries(_spec_files(COMMUNITY_DIR / "game"), COMMUNITY)
+
+
 def community_entries() -> list[LibraryEntry]:
     return _entries(_spec_files(COMMUNITY_DIR), COMMUNITY)
 
@@ -214,6 +218,8 @@ def _find(spec_id: str, entries: list[LibraryEntry]) -> LibraryEntry | None:
 # ---------------------------------------------------------------- public: library
 
 def list_specs(source: str | None = None, root: str | Path | None = None) -> list[LibraryEntry]:
+    if source == "game":
+        return game_entries()
     """Every spec the library knows: community, local and quarantined. Sorted by id, then source."""
     if source is not None and source not in SOURCES:
         raise LibraryError(f"unknown source '{source}'; expected one of {SOURCES}")
@@ -225,7 +231,7 @@ def list_specs(source: str | None = None, root: str | Path | None = None) -> lis
 
 def resolve(spec_id: str, root: str | Path | None = None) -> LibraryEntry:
     """The dispatchable spec with this id: local before community. Quarantine is never returned."""
-    entry = _find(spec_id, local_entries(root)) or _find(spec_id, community_entries())
+    entry = _find(spec_id, local_entries(root)) or _find(spec_id, community_entries() + game_entries())
     if entry is None:
         raise LibraryError(f"unknown spec: {spec_id}")
     return entry
@@ -393,7 +399,7 @@ def review(spec_id: str, root: str | Path | None = None, workdir: str | Path | N
            oracle_timeout_s: float = ORACLE_TIMEOUT_S) -> ReviewResult:
     """Diff against the local/community spec, oracle check, and a record of both. approve() reads the record."""
     entry, metadata = _load_quarantine_entry(spec_id, root)
-    baseline = _find(spec_id, local_entries(root)) or _find(spec_id, community_entries())
+    baseline = _find(spec_id, local_entries(root)) or _find(spec_id, community_entries() + game_entries())
     diff, baseline_source = spec_diff(entry, baseline)
     check = run_oracle_check(entry, Path(workdir or ".").resolve(), oracle_timeout_s)
     metadata["review"] = {
@@ -493,7 +499,7 @@ def build_parser() -> argparse.ArgumentParser:
                                      description="Spec libraries, the encrypted relay and the review gate.")
     sub = parser.add_subparsers(dest="cmd", required=True)
     list_p = sub.add_parser("list", help="community, local and quarantined specs")
-    list_p.add_argument("--source", choices=SOURCES, default=None)
+    list_p.add_argument("--source", choices=(*SOURCES, "game"), default=None)
     _add_library_dir(list_p)
     show_p = sub.add_parser("show", help="one spec as JSON (a quarantined spec is readable, never dispatchable)")
     show_p.add_argument("spec_id")
@@ -611,3 +617,26 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def port_failures(previous, migration, evidence, target):
+    """Compare a frozen inventory to a fresh target run supplied by the runner."""
+    failures = []
+    if not previous or not target:
+        return ["empty baseline or target"]
+    for key in previous:
+        row = migration.get(key, {})
+        status = row.get("status", "missing")
+        if status == "retired":
+            if not all(str(row.get(k) or "").strip() for k in ("owner_decision", "reference")):
+                failures.append(f"{key}: retirement requires owner decision and reference")
+            continue
+        if status not in ("kept", "replaced"):
+            failures.append(f"{key}: missing")
+            continue
+        proof = evidence.get(row.get("proof"), {})
+        if (not row.get("proof") or proof.get("target") != target or
+                key not in proof.get("covers", []) or proof.get("ran") is not True or
+                type(proof.get("exit")) is not int or proof["exit"] != 0):
+            failures.append(f"{key}: failed or absent target proof")
+    return failures

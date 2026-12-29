@@ -34,6 +34,7 @@
         "allow_remote": {"type": "boolean"}
       }
     },
+    "game": {"type":"object","required":["sha256","attempts","used_by"],"properties":{"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"attempts":{"type":"array"},"used_by":{"type":"array"}}},
     "library_source": {"enum": ["community", "local", "relay"]}
   }
 }

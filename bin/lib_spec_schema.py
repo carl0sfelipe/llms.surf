@@ -57,6 +57,7 @@ class SpecBlueprint:
     oracle: Oracle = field(default_factory=Oracle)
     hardware_budget: HardwareBudget = field(default_factory=HardwareBudget)
     library_source: str = "local"
+    game: dict[str, Any] = field(default_factory=dict)
     legacy_markdown: bool = False
     source_path: str = ""
     difficulty: str = ""  # empty = taken from the task class (core/routing-policy.json)
@@ -150,6 +151,7 @@ def validate_blueprint(data: dict[str, Any], source_path: str = "") -> SpecBluep
             allow_remote=allow_remote,
         ),
         library_source=source,
+        game=_section(data, "game"),
         legacy_markdown=bool(data.get("legacy_markdown", False)),
         source_path=source_path,
         difficulty=difficulty,

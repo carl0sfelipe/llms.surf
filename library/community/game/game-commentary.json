@@ -1,0 +1,26 @@
+{
+  "id": "game-commentary",
+  "task_class": "T0",
+  "library_source": "community",
+  "backend_contract": {
+    "interface": "Select eligible narration without immediate repetition"
+  },
+  "oracle": {
+    "kind": "shell",
+    "command": "echo \"5a5c82581341134cf80a943c9fc694756e7db10b378ab164bca49d38fcc71beb  test.gd\" | sha256sum -c - && bash oracle.sh"
+  },
+  "game": {
+    "sha256": "5a5c82581341134cf80a943c9fc694756e7db10b378ab164bca49d38fcc71beb",
+    "attempts": [
+      {
+        "model": "deepseek-flash-api",
+        "seconds": 30,
+        "cost_usd": null,
+        "result": "passed"
+      }
+    ],
+    "used_by": [
+      "surf-campaign"
+    ]
+  }
+}

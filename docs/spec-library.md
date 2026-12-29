@@ -187,3 +187,7 @@ bin/classify-dispatch.sh --auto --spec .dispatch/library/local/my-spec.yaml
   file mode is not checked (recommended 600, not enforced yet).
 - The review runs on the local machine against a workdir you choose; it says
   nothing about other checkouts.
+
+## Game ports
+
+Game blueprints store the test digest, historical attempts and consumers under game. Null cost means unmeasured. Stage the frozen test as test.gd and its runner as oracle.sh. Keep the prior inventory independent of the port. Run python3 bin/check-game-port.py baseline.json migration.json evidence.json BUILD after target tests. The baseline lists capability IDs. Each migration entry needs a kept or replaced status and a proof ID. Evidence keyed by proof ID records target build, covers, ran and exit. Only the trusted target runner supplies evidence. Retired entries require owner_decision and reference. Missing capabilities block release.

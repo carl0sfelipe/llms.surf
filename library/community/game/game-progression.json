@@ -1,0 +1,26 @@
+{
+  "id": "game-progression",
+  "task_class": "T0",
+  "library_source": "community",
+  "backend_contract": {
+    "interface": "Accumulate free surf goals and grant one entry by merit or purchase"
+  },
+  "oracle": {
+    "kind": "shell",
+    "command": "echo \"28509fd7c9041f59d27d8d57976975f2c1abfddc324a3ef974250449b163227d  test.gd\" | sha256sum -c - && bash oracle.sh"
+  },
+  "game": {
+    "sha256": "28509fd7c9041f59d27d8d57976975f2c1abfddc324a3ef974250449b163227d",
+    "attempts": [
+      {
+        "model": "deepseek-flash-api",
+        "seconds": 56,
+        "cost_usd": null,
+        "result": "passed"
+      }
+    ],
+    "used_by": [
+      "surf-campaign"
+    ]
+  }
+}
