@@ -88,11 +88,12 @@ check "no eligible model stops the run" "3" "$RC"
 check "and nothing was called" "" "$RAN"
 
 echo "== runners hand the effort to their CLI"
-printf '#!/bin/bash\nprintf "%%s\\n" "$@" >"%s/args.txt"\n' "$TMP" >"$TMP/fake-cli"; chmod +x "$TMP/fake-cli"
+printf '#!/bin/bash\nprintf "%%s\\n" "$@" "advisor-off=${CLAUDE_CODE_DISABLE_ADVISOR_TOOL:-}" >"%s/args.txt"\n' "$TMP" >"$TMP/fake-cli"; chmod +x "$TMP/fake-cli"
 echo hi >"$TMP/s.md"
 ( cd "$TMP" && ORACFIT_WORKDIR="$TMP" ORACFIT_EFFORT=low CLAUDE_BIN="$TMP/fake-cli" \
     bash "$ROOT/adapters/claude-code/runner.sh" claude-sonnet-5-6 "$TMP/s.md" ) >/dev/null 2>&1
 check "claude-code: --effort low" "low" "$(grep -A1 -x -- '--effort' "$TMP/args.txt" | tail -1)"
+check "claude-code: no second model joins the run" "advisor-off=1" "$(tail -1 "$TMP/args.txt")"
 ( cd "$TMP" && ORACFIT_EFFORT=huge CLAUDE_BIN="$TMP/fake-cli" \
     bash "$ROOT/adapters/claude-code/runner.sh" claude-sonnet-5-6 "$TMP/s.md" ) >/dev/null 2>&1
 check "claude-code: unknown effort is a usage error" 3 "$?"
