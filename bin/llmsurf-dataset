@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""llmsurf-dataset — export the private telemetry dataset as one package per domain.
+
+  llmsurf-dataset export --org X --desde 2026-12-01 [--out DIR] [--com-payloads]
+
+Writes <out>/<domain>/sessions.jsonl (one line per session, subagents grouped under the
+main session), <out>/<domain>/errors.jsonl and <out>/manifest.json.
+Domain = the first domain_tag of the session; without a tag, the project.
+Read-only over ~/.local/share/llmsurf/telemetry.
+"""
+import argparse
+import glob
+import json
+import os
+import shutil
+import sys
+from collections import defaultdict
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "core", "telemetry"))
+import llmsurf_telemetry as T  # noqa: E402
+
+
+def load(org, desde, project=None):
+    base = os.path.join(T.data_home(), "telemetry", T._slug(org))
+    for f in sorted(glob.glob(os.path.join(base, "*", "*.jsonl"))):
+        if project and os.path.basename(os.path.dirname(f)) != T._slug(project):
+            continue
+        if os.path.basename(f)[:10] < desde:
+            continue
+        with open(f, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if ev.get("ts", "")[:10] >= desde:
+                    yield ev
+
+
+def build_sessions(events):
+    by = defaultdict(list)
+    for ev in events:
+        if ev.get("session_id") == "quota" or ev.get("source") == "otel_metric":
+            continue
+        by[ev["session_id"]].append(ev)
+    root_of = {}
+    for sid, evs in by.items():
+        for e in evs:
+            if e.get("parent_session_id"):
+                root_of[sid] = e["parent_session_id"]
+    def root(s):
+        seen = set()
+        while s in root_of and s not in seen:
+            seen.add(s)
+            s = root_of[s]
+        return s
+    groups = defaultdict(list)
+    for sid, evs in by.items():
+        groups[root(sid)].extend(evs)
+    out = []
+    for rid, evs in groups.items():
+        evs.sort(key=lambda e: e["ts"])
+        kinds = [e["kind"] for e in evs]
+        fails = [e for e in evs if e["kind"] == "error" or (e["kind"] == "tool_result" and e.get("ok") is False)]
+        retries = [e for e in evs if e["kind"] == "retry"]
+        # a retry: a tool that failed and was called again later
+        resolved = []
+        for f in fails:
+            if f["kind"] == "tool_result" and any(
+                    e["kind"] == "tool_result" and e.get("ok") is True and e.get("tool") == f.get("tool") and e["ts"] > f["ts"]
+                    for e in evs):
+                resolved.append(f)
+        unresolved = [f for f in fails if f not in resolved]
+        costs = [e["cost_usd"] for e in evs if e.get("cost_usd") is not None]
+        tags = []
+        for e in evs:
+            for t in e.get("domain_tags") or []:
+                if t not in tags:
+                    tags.append(t)
+        first = evs[0]
+        models = sorted({e["model"] for e in evs if e.get("model")})
+        def s(k):
+            v = [e[k] for e in evs if e.get(k) is not None]
+            return sum(v) if v else None
+        out.append({
+            "session_id": rid, "org": first["org"], "project": first["project"], "harness": first["harness"],
+            "domain": tags[0] if tags else first["project"], "domain_tags": tags,
+            "spec_ref": next((e["spec_ref"] for e in evs if e.get("spec_ref")), None),
+            "model_id": models[0] if models else None, "models": models,
+            "ts": evs[0]["ts"], "ts_end": evs[-1]["ts"],
+            "ended": "session_end" in kinds,
+            "n_events": len(evs), "n_prompts": kinds.count("prompt"), "n_tool_calls": kinds.count("tool_call"),
+            "n_subagents": kinds.count("subagent_end"), "n_errors": len(fails), "n_retries": len(retries),
+            "n_unresolved_errors": len(unresolved),
+            "tokens_in": s("tokens_in"), "tokens_out": s("tokens_out"), "tokens_cache": s("tokens_cache"),
+            "cost_usd": sum(costs) if costs else None,
+            "label": 1 if not unresolved else 0, "label_source": "heuristic:no-unresolved-tool-errors",
+            "status": "pass" if not unresolved else "fail", "oracle_exit": None,
+            "errors": [{"ts": f["ts"], "kind": f["kind"], "tool": f.get("tool"), "payload_ref": f.get("payload_ref"),
+                        "resolved": f in resolved} for f in fails],
+            "payload_refs": sorted({e["payload_ref"] for e in evs if e.get("payload_ref")}),
+        })
+    return out
+
+
+def export(org, desde, out, project=None, com_payloads=False):
+    sessions = build_sessions(load(org, desde, project))
+    by_dom = defaultdict(list)
+    for s in sessions:
+        by_dom[s["domain"]].append(s)
+    os.makedirs(out, exist_ok=True)
+    manifest = {"schema": "llmsurf.dataset.v1", "org": org, "desde": desde, "domains": {}}
+    for dom, ss in sorted(by_dom.items()):
+        d = os.path.join(out, T._slug(dom))
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "sessions.jsonl"), "w", encoding="utf-8") as f:
+            for s in sorted(ss, key=lambda x: x["ts"]):
+                f.write(json.dumps(s, ensure_ascii=False, sort_keys=True) + "\n")
+        with open(os.path.join(d, "errors.jsonl"), "w", encoding="utf-8") as f:
+            for s in ss:
+                for e in s["errors"]:
+                    f.write(json.dumps({"session_id": s["session_id"], "domain": dom, **e}, ensure_ascii=False, sort_keys=True) + "\n")
+        if com_payloads:
+            pd = os.path.join(d, "payloads")
+            os.makedirs(pd, exist_ok=True)
+            for s in ss:
+                src = os.path.join(T.telemetry_dir(s["org"], s["project"]), "payloads")
+                for h in s["payload_refs"]:
+                    p = os.path.join(src, h + ".json")
+                    if os.path.exists(p):
+                        shutil.copy(p, pd)
+        manifest["domains"][dom] = {"sessions": len(ss), "pass": sum(s["label"] for s in ss)}
+    with open(os.path.join(out, "manifest.json"), "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2, sort_keys=True)
+    return manifest
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    e = sub.add_parser("export")
+    e.add_argument("--org", required=True)
+    e.add_argument("--desde", default="1970-01-01")
+    e.add_argument("--project")
+    e.add_argument("--out")
+    e.add_argument("--com-payloads", action="store_true")
+    a = ap.parse_args()
+    out = a.out or os.path.join(T.data_home(), "export", T._slug(a.org))
+    m = export(a.org, a.desde, out, a.project, a.com_payloads)
+    print(json.dumps(m, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

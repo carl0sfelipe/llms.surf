@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""llmsurf-collector — local telemetry collector (stdlib).
+
+Inputs: HTTP on 127.0.0.1 (POST /v1/events, /v1/logs and /v1/metrics OTLP/HTTP JSON),
+a JSONL file or stdin (--file F | --file -) and the local spool (resend).
+Output: ~/.local/share/llmsurf/telemetry/<org>/<project>/<date>.jsonl
+Optional remote sending: LLMSURF_TELEMETRY_URL (fail-open). ORACFIT_TELEMETRY=0 turns everything off.
+"""
+import argparse
+import gzip
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "core", "telemetry"))
+import llmsurf_telemetry as T  # noqa: E402
+
+MAX_BODY = 16 * 1024 * 1024
+STATS = {"events": 0, "rejected": 0}
+
+
+def remote_forward(ev):
+    url = os.environ.get("LLMSURF_TELEMETRY_URL")
+    if not url:
+        return
+    try:
+        ev = {k: v for k, v in ev.items() if k != "_payload"}
+        req = urllib.request.Request(url, json.dumps(ev).encode(), {"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=2).read()
+    except Exception:
+        pass  # fail-open
+
+
+def sink(ev):
+    T.write_event(ev)
+    STATS["events"] += 1
+    remote_forward(ev)
+
+
+def ingest(events):
+    n = 0
+    for ev in events:
+        try:
+            sink(T.accept(ev))
+            n += 1
+        except Exception as e:
+            STATS["rejected"] += 1
+            sys.stderr.write("rejeitado: %s\n" % str(e)[:120])
+    return n
+
+
+def ingest_lines(stream):
+    evs = []
+    for line in stream:
+        line = line.strip()
+        if line:
+            try:
+                evs.append(json.loads(line))
+            except ValueError:
+                STATS["rejected"] += 1
+    return ingest(evs)
+
+
+class H(BaseHTTPRequestHandler):
+    server_version = "llmsurf-collector/1"
+
+    def log_message(self, *a):
+        pass
+
+    def _reply(self, code, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        if self.path in ("/healthz", "/"):
+            return self._reply(200, {"ok": True, **STATS})
+        self._reply(404, {"error": "not found"})
+
+    def do_POST(self):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                return self._reply(413, {"error": "too large"})
+            raw = self.rfile.read(n)
+            if self.headers.get("Content-Encoding") == "gzip":
+                raw = gzip.decompress(raw)
+            path = self.path.split("?")[0]
+            if path == "/v1/traces":
+                return self._reply(200, {})
+            if path in ("/v1/logs", "/v1/metrics", "/v1/events") and "protobuf" in (self.headers.get("Content-Type") or ""):
+                return self._reply(415, {"error": "use http/json (OTEL_EXPORTER_OTLP_PROTOCOL=http/json)"})
+            if T.disabled():
+                return self._reply(200, {})
+            if path == "/v1/events":
+                text = raw.decode("utf-8")
+                try:
+                    doc = json.loads(text)
+                    evs = doc if isinstance(doc, list) else [doc]
+                except ValueError:
+                    evs = [json.loads(l) for l in text.splitlines() if l.strip()]
+                ingest(evs)
+                return self._reply(200, {"accepted": len(evs)})
+            doc = json.loads(raw.decode("utf-8"))
+            if path == "/v1/logs":
+                ingest(T.otlp_logs_to_events(doc))
+                return self._reply(200, {})
+            if path == "/v1/metrics":
+                ingest(T.otlp_metrics_to_events(doc))
+                return self._reply(200, {})
+            self._reply(404, {"error": "not found"})
+        except Exception as e:
+            self._reply(400, {"error": str(e)[:120]})
+
+
+def usagebar_once():
+    try:
+        out = subprocess.run(["ai-usagebar", "usage", "--json"], capture_output=True, text=True, timeout=30).stdout
+        return ingest(T.usagebar_events(json.loads(out), org=T.default_org()))
+    except Exception:
+        return 0
+
+
+def background(drain_every, usage_every):
+    last_usage = 0.0
+    while True:
+        time.sleep(drain_every)
+        try:
+            T.drain_spool(sink)
+        except Exception:
+            pass
+        if usage_every and time.time() - last_usage >= usage_every:
+            last_usage = time.time()
+            usagebar_once()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("LLMSURF_COLLECTOR_PORT", "4318")))
+    ap.add_argument("--file", help="import JSONL from a file (or - for stdin) and exit")
+    ap.add_argument("--drain", action="store_true", help="process the spool again and exit")
+    ap.add_argument("--usagebar", action="store_true", help="store one quota usage event (ai-usagebar) and exit")
+    ap.add_argument("--usagebar-interval", type=int, default=0, help="seconds between quota usage events (0 = off)")
+    a = ap.parse_args()
+    if T.disabled():
+        print("telemetry is off (ORACFIT_TELEMETRY=0)", file=sys.stderr)
+        return 0
+    if a.file:
+        n = ingest_lines(sys.stdin if a.file == "-" else open(a.file, encoding="utf-8"))
+        print("%d events stored" % n)
+        return 0
+    if a.drain:
+        print("%d spool events stored" % T.drain_spool(sink))
+        return 0
+    if a.usagebar:
+        print("%d usage events stored" % usagebar_once())
+        return 0
+    if a.host not in ("127.0.0.1", "localhost", "::1"):
+        print("only loopback is accepted", file=sys.stderr)
+        return 2
+    n = T.drain_spool(sink)
+    srv = ThreadingHTTPServer((a.host, a.port), H)
+    threading.Thread(target=background, args=(30, a.usagebar_interval), daemon=True).start()
+    print("llmsurf-collector on http://%s:%d (spool drained: %d)" % (a.host, a.port, n), file=sys.stderr, flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

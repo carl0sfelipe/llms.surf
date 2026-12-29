@@ -1,0 +1,11 @@
+{
+  "name": "llmsurf-local",
+  "owner": {"name": "llms.surf"},
+  "plugins": [
+    {
+      "name": "llmsurf-telemetry",
+      "source": "./plugin",
+      "description": "Telemetria universal do llms.surf: eventos llmsurf.event.v1 para o coletor local"
+    }
+  ]
+}

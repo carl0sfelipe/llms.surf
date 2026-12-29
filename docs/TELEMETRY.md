@@ -112,9 +112,51 @@ enviados via POST para a URL fornecida. Falhas de rede são ignoradas
 (fail-open). Nenhuma URL remota é hardcoded. Durante desenvolvimento do
 harness, apenas o arquivo local é escrito por padrão.
 
----
+## Universal telemetry (llmsurf.event.v1)
 
-Oracfit — Carlos Felipe
+Any harness can emit `llmsurf.event.v1` events (JSON Lines, schema in
+`core/telemetry/schema.json`) to a local collector. Everything stays in
+`~/.local/share/llmsurf/`: `telemetry/<org>/<project>/<YYYY-MM-DD>.jsonl`, heavy content in
+`payloads/<sha256>.json`, the spool in `spool/`, the Codex cursor in `cursors/`.
+
+| Variable | Effect |
+|---|---|
+| `LLMSURF_CAPTURE` | `metadados` (default, metadata only, no text), `tracos` (errors and stack traces, redacted), `completo` (prompts and outputs, redacted) |
+| `LLMSURF_ORG` / `LLMSURF_PROJECT` | organization (default `local`) and project (default: git root of the cwd) |
+| `LLMSURF_DOMAIN_TAGS`, `LLMSURF_SPEC_REF` | domain tags (csv) and the spec of the work, added to the events |
+| `LLMSURF_COLLECTOR_URL` | default `http://127.0.0.1:4318` |
+| `LLMSURF_TELEMETRY_URL` | optional remote sending (fail-open); without it nothing leaves the machine |
+| `LLMSURF_HOME` | replaces `~/.local/share/llmsurf` |
+| `ORACFIT_TELEMETRY=0` | turns everything off (hooks, emitter, collector, importer) |
+
+Redaction runs before anything is stored, at every level: known key and token patterns, high
+entropy strings, e-mails, `SENSITIVE_NAME=value` pairs, values of sensitive environment variables;
+`$HOME` becomes `~`. An unknown (or 0) `cost_usd` is always `null`.
+
+```
+bin/llmsurf-collector                 # HTTP on 127.0.0.1:4318 (POST /v1/events, /v1/logs, /v1/metrics OTLP http/json)
+bin/llmsurf-collector --file f.jsonl  # import JSONL (or - for stdin)
+bin/llmsurf-collector --drain         # process the spool again
+bin/llmsurf-collector --usagebar      # one quota usage event (ai-usagebar usage --json)
+```
+
+With no collector running, the adapters write to the spool and the collector drains it when it
+starts and every 30 s. There is no systemd service: start the collector by hand.
+
+Install, one line per harness (`$REPO` is this repository):
+
+- **Claude Code**: `claude plugin marketplace add $REPO/adapters/claude-code/telemetry && claude plugin install llmsurf-telemetry@llmsurf-local --scope user`. For real tokens and cost, merge `adapters/claude-code/telemetry/settings-otel.json` into `settings.json`.
+- **OpenCode**: `cp $REPO/adapters/opencode/telemetry/{llmsurf-telemetry.ts,emit.py,llmsurf_telemetry.py,schema.json} ~/.config/opencode/plugin/`
+- **Codex**: `python3 $REPO/adapters/codex/telemetry/import_sessions.py` (incremental, with a cursor)
+- **Any script**: `bin/llmsurf-emit tool_result --session S --harness outro --tool make --ok true --duration-ms 840`
+- **llms.surf dispatch**: emits one `session_end` per dispatch in `bin/emit-usage-feedback.sh`, besides `usage.jsonl`.
+
+The adapters carry a copy of the library. After editing it, run
+`bash adapters/claude-code/telemetry/sync-lib.sh`; `tests/telemetry` fails when the copies drift.
+
+`bin/llmsurf-dataset export --org acme --desde 2026-12-01 [--project P] [--out DIR] [--com-payloads]`
+writes `<out>/<domain>/{sessions,errors}.jsonl` and `manifest.json`. There is no oracle here:
+`oracle_exit` is `null` and `label` is a heuristic (1 when no tool error was left unsolved).
 
 ## Local empirical store (Smart Auto Mode, Milestone 1)
 
