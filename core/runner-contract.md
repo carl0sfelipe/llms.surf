@@ -64,6 +64,10 @@ Scripts em `bin/` que dependem de uma capacidade opcional (fork, session-reuse, 
 
 The classify phase may set `ORACFIT_EFFORT` to `low`, `medium`, `high`, `xhigh` or `max`. A runner that declares `EFFORT=1` in `capabilities.env` passes it to its CLI (`--effort` in Claude Code, `--variant` in opencode) and refuses an unknown value with `exit 3`. Without the capability, the classifier only offers the CLI's default effort. An empty variable means the CLI's own default.
 
+## One model per run
+
+The runner runs the model it was given and no other, so the cost and the result belong to that model. The Claude Code runner turns off a configured advisor (`CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`); `ORACFIT_ALLOW_ADVISOR=1` keeps it.
+
 ## Fim de stream (evento `result`)
 
 Um runner cujo CLI entregue um stream JSON pode fechá-lo com um evento `result`: um objeto com `type` igual a `result`, um `session_id` (string) e um objeto `usage` com `inputTokens`, `outputTokens`, `cacheReadTokens` e `cacheWriteTokens`. O finalizador (`bin/ledger-finalize.sh`) lê esses fatos do log da run quando o CLI não tem banco de sessões. Quando o banco existe e devolve uma sessão para a run, ele continua sendo a fonte primária.

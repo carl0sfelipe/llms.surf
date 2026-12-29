@@ -92,6 +92,11 @@ case "${ORACFIT_EFFORT:-}" in
   *) echo "runner.sh (claude-code): unknown ORACFIT_EFFORT '$ORACFIT_EFFORT' (low, medium, high, xhigh, max)" >&2; exit 3 ;;
 esac
 
+# The arm is one model. A user-level `advisorModel` would let a stronger one join every dispatch:
+# measured 2026-12-29, a Fable advisor was 76% of the cost of a Sonnet run, and its help would be
+# credited to Sonnet in the telemetry.
+[ "${ORACFIT_ALLOW_ADVISOR:-0}" = "1" ] || export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
+
 [ "${DISPATCH_RUNNER_FORMAT_JSON:-0}" = "1" ] && ARGS+=(--output-format json)
 
 # SEGURANÇA (RF-01.1): --dangerously-skip-permissions só é usado se
