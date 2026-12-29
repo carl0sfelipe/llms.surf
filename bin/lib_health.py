@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """lib_health.py — cached, non-blocking infrastructure health checks for the panel.
 
-Checks three groups without ever stalling the HTTP request for long:
-  - machines: local host (beelink), omarchy (tailscale health endpoint, optional public fallback),
-    and the rented 4090 watchdog report (~/noel-4090/RELATORIO.md if present).
-  - sites: the public services listed in servicos.toml (mosaico, type, serviciosahora, vagai,
-    dev.repository.best, radar, superday, painel).
+Checks what the owner configured, without ever stalling the HTTP request for long:
+  - machines: this one, a second machine (ORACFIT_OMARCHY_HEALTH_URL, with an optional public
+    ORACFIT_OMARCHY_FALLBACK_URL) and a rented GPU's report file (ORACFIT_GPU_REPORT).
+  - sites: ORACFIT_HEALTH_SITES_JSON, a list of {"id", "label", "url"}.
+Nothing outside this machine is probed until one of these variables is set.
 
 All probes run in parallel with a short timeout and results are cached in memory for CACHE_TTL
 seconds so mobile refreshes stay fast and never hammer upstream hosts.
@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import threading
 import time
 import urllib.error
@@ -27,28 +28,7 @@ CACHE_TTL = float(os.environ.get("ORACFIT_HEALTH_CACHE_TTL", "30"))
 REFRESH_COOLDOWN = 5.0
 TIMEOUT_S = float(os.environ.get("ORACFIT_HEALTH_TIMEOUT", "2.5"))
 REPORT_MAX_CHARS = 4000
-LOCAL_MACHINE = os.environ.get("ORACFIT_LOCAL_MACHINE", "beelink")
-
-DEFAULT_SITES = (
-    {"id": "mosaico", "label": "mosaico", "url": "https://mosaico.llms.surf"},
-    {"id": "type", "label": "type", "url": "https://type.llms.surf"},
-    {"id": "serviciosahora", "label": "serviciosahora", "url": "https://serviciosahora.online"},
-    {"id": "vagai", "label": "vagai", "url": "https://vagai.tunnel.skin"},
-    {"id": "repository-best", "label": "dev.repository.best", "url": "https://dev.repository.best"},
-    {"id": "radar", "label": "radar", "url": "https://radar.tunnel.skin"},
-    {"id": "superday", "label": "superday", "url": "https://superday.tunnel.skin"},
-    {"id": "painel", "label": "painel", "url": "https://painel.tunnel.skin"},
-)
-
-DEFAULT_OMARCHY_URL = os.environ.get(
-    "ORACFIT_OMARCHY_HEALTH_URL", "http://omarchy.tail4026d6.ts.net:4399/saude"
-)
-DEFAULT_OMARCHY_FALLBACK_URL = os.environ.get(
-    "ORACFIT_OMARCHY_FALLBACK_URL", "https://term.tunnel.skin/"
-)
-DEFAULT_GPU_REPORT = os.environ.get(
-    "ORACFIT_GPU_REPORT", str(Path.home() / "noel-4090" / "RELATORIO.md")
-)
+LOCAL_MACHINE = os.environ.get("ORACFIT_LOCAL_MACHINE") or socket.gethostname().split(".")[0]
 
 _lock = threading.Lock()
 _cache: dict | None = None
@@ -95,7 +75,7 @@ def configured_sites() -> list[dict]:
                     return out
         except ValueError:
             pass
-    return [dict(s) for s in DEFAULT_SITES]
+    return []
 
 
 def probe_http(url: str, timeout: float = TIMEOUT_S) -> dict:
@@ -169,9 +149,11 @@ def _check_local_machine(oracfit_root: Path | None = None) -> dict:
     }
 
 
-def _check_omarchy() -> dict:
-    primary = os.environ.get("ORACFIT_OMARCHY_HEALTH_URL", DEFAULT_OMARCHY_URL)
-    fallback = os.environ.get("ORACFIT_OMARCHY_FALLBACK_URL", DEFAULT_OMARCHY_FALLBACK_URL)
+def _check_omarchy() -> dict | None:
+    primary = os.environ.get("ORACFIT_OMARCHY_HEALTH_URL", "")
+    fallback = os.environ.get("ORACFIT_OMARCHY_FALLBACK_URL", "")
+    if not primary:
+        return None
     res = probe_http(primary, timeout=TIMEOUT_S)
     via = "tailscale"
     if not res["online"] and fallback and fallback != primary:
@@ -196,10 +178,9 @@ def _check_omarchy() -> dict:
 
 def read_gpu_report(report_path: str | Path | None = None) -> dict:
     """Read the rented 4090 watchdog report if it exists. Never modifies or executes anything."""
-    path = Path(report_path) if report_path is not None else Path(
-        os.environ.get("ORACFIT_GPU_REPORT", DEFAULT_GPU_REPORT)
-    )
-    if not path.is_file():
+    raw = report_path if report_path is not None else os.environ.get("ORACFIT_GPU_REPORT", "")
+    path = Path(raw)
+    if not raw or not path.is_file():
         return {
             "id": "4090",
             "label": "4090 (rented)",
@@ -207,7 +188,7 @@ def read_gpu_report(report_path: str | Path | None = None) -> dict:
             "present": False,
             "online": None,
             "status": "absent",
-            "path": str(path),
+            "path": str(raw),
             "updated_at": "",
             "summary": "No watchdog report yet",
             "report": "",

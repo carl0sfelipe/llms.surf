@@ -228,7 +228,7 @@ check "dispatches uses pt-BR labels"    'D=$(curl -s "${AUTH[@]}" "$BASE/dispatc
 check "a queue that went silent is said on the page" 'curl -s "${AUTH[@]}" "$BASE/dispatches.html" | grep -q "parou de dar sinal"'
 check "counts come before the task list" 'H=$(curl -s "${AUTH[@]}" "$BASE/home.html"); grep -q "mc-counts-line" <<<"$H" && curl -s "${AUTH[@]}" "$BASE/dispatches.html" | tr -d "\n" | grep -q "id=\"chips\".*id=\"runs\""'
 # english-ok-end
-CHROMIUM="${CHROMIUM:-/usr/bin/chromium}"; PLAYWRIGHT="${PLAYWRIGHT:-/home/beelink/.hermes/hermes-agent/node_modules/playwright}"
+CHROMIUM="${CHROMIUM:-/usr/bin/chromium}"; PLAYWRIGHT="${PLAYWRIGHT:-playwright-core}"
 if [ -x "$CHROMIUM" ] && [ -d "$PLAYWRIGHT" ]; then
   # Separate server with no store/events files so missing sources are exercised end-to-end.
   UI_LOGS="$TMP/ui-empty-logs"; mkdir -p "$UI_LOGS"

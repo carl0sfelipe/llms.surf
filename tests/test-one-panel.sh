@@ -118,7 +118,7 @@ C=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application
 C=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' -d '{"op":"archive","keys":["../../etc"]}' "$B/api/gui/archive")
 [ "$C" = 400 ] && { PASS=$((PASS+1)); echo "  PASS: an unknown kind of key is refused"; } || { FAIL=$((FAIL+1)); echo "  FAIL: bad key answered $C"; }
 
-CHROMIUM="${CHROMIUM:-/usr/bin/chromium}"; PLAYWRIGHT="${PLAYWRIGHT:-/home/beelink/.hermes/hermes-agent/node_modules/playwright}"
+CHROMIUM="${CHROMIUM:-/usr/bin/chromium}"; PLAYWRIGHT="${PLAYWRIGHT:-playwright-core}"
 if [ -x "$CHROMIUM" ] && [ -d "$PLAYWRIGHT" ]; then
 echo "── two pages open at the same time, on a phone ──"
 CHROMIUM="$CHROMIUM" PLAYWRIGHT="$PLAYWRIGHT" B="$B" node -e '
