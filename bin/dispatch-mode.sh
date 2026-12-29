@@ -352,11 +352,9 @@ if [ -n "${DISPATCH_MODEL_REF:-}" ]; then
   # MODEL_REGISTRY: mesmo override do runner e do run-with-fallback (fixtures de teste).
   registry_file="${MODEL_REGISTRY:-${ROOT}/model-registry.json}"
   if [ -f "$registry_file" ] && [ -n "$model_ref" ]; then
-    # Incidente 2026-10-04 (sessão surfboot): DISPATCH_MODEL_REF com o
-    # nome do CLI (valor de cli_hints) caía no "ausente … adicione a
-    # entrada" — a entrada já existia. Recusa nomeando o id canônico;
-    # NÃO resolve sozinho (ledger gravaria o hint; mudança silenciosa
-    # é classe E5).
+    # Incident 2026-10-04: DISPATCH_MODEL_REF holding a CLI name (a cli_hints value) was refused as
+    # "missing, add the entry" although the entry was there. Refuse and name the canonical id; never
+    # resolve it silently, because the ledger would record the hint.
     if ! python3 - "$model_ref" "$registry_file" <<'PYREG'
 import difflib
 import json
@@ -373,20 +371,20 @@ for m in models:
         if hint == ref:
             mid = m.get("id")
             print(
-                "FAIL: '%s' é o nome do modelo no CLI %s; o id do registry é '%s'. Use DISPATCH_MODEL_REF=%s."
+                "FAIL: '%s' is the model's name in the %s CLI; its registry id is '%s'. Use DISPATCH_MODEL_REF=%s."
                 % (ref, cli, mid, mid),
                 file=sys.stderr,
             )
             sys.exit(1)
 ids = [m.get("id") for m in models if m.get("id")]
 close = difflib.get_close_matches(ref, ids, n=3)
-print("FAIL: modelo '%s' ausente do %s." % (ref, registry_file), file=sys.stderr)
+print("FAIL: model '%s' is not in %s." % (ref, registry_file), file=sys.stderr)
 print(
-    '  Ação: adicione a entrada {id, provider, tier, cli_hints: {opencode: "provider/model"}} e rode de novo. O gauntlet nem inicia.',
+    '  Action: add the entry {id, provider, tier, cli_hints: {opencode: "provider/model"}} and run again. The gauntlet does not start.',
     file=sys.stderr,
 )
 if close:
-    print("  Você quis dizer: %s." % ", ".join(close), file=sys.stderr)
+    print("  Did you mean: %s." % ", ".join(close), file=sys.stderr)
 sys.exit(1)
 PYREG
     then
