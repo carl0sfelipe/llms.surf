@@ -14,8 +14,8 @@ chrome) is the owner's template. **Numbers are not.**
   the generated `site/blog/index.html` or `site/blog/<slug>/index.html`.
   `site/.nojekyll` keeps GitHub Pages from running Jekyll on the `.md`.
 - License: AGPL-3.0 (core) + MIT (kernel, adapters). See NOTICE.
-- Do **not** put a hosted-inference SKU, empty tps/$/M table, or "Swell is
-  not live" product page on the site. That product does not exist yet.
+- llms.surf cloud may appear only as what it is: a separate product, in beta, with temporary test keys
+  (owner's decision, 2026-12-29). No SKU, price, speed or empty tps/$/M table on the site.
 
 ## Journeys — human vs agent
 
@@ -37,7 +37,7 @@ If the signal is not deterministic, do not guess.
 ## Load-bearing decisions
 
 - Invented numbers are a critical bug (same rule as bestmodel.run).
-- Public pages sell the dispatcher that ships in this repo. Not a catalog
-  of products we will maybe host later.
+- Public pages sell the dispatcher that ships in this repo. The cloud gets one
+  section, apart from it, and the dispatcher never favors it.
 - Oracle-loop animation is a **demo of shape**, not a recorded session.
 - Hero estimator uses **assumed** public-API ballpark rates, labeled as such.

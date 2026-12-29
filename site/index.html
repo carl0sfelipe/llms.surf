@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LLMs.surf — agent-first local dispatcher</title>
-<meta name="description" content="Local dispatcher with a mechanical oracle. Agent-first: fetch llms.txt, or open ?as=agent. Humans get the visual tour at ?as=human.">
+<title>LLMs.surf — picks the cheapest model that passes, and proves it</title>
+<meta name="description" content="A local dispatcher that picks the cheapest model and effort for each task, proves the work with a real command and shows it in one panel. Agents: llms.txt.">
 <meta name="color-scheme" content="only dark">
 <meta name="supported-color-schemes" content="dark">
 <meta name="theme-color" content="#0b0b0b">
@@ -27,7 +27,7 @@
 <meta name="twitter:image" content="https://llms.surf/og.png">
 <script src="journey.js" data-key="llms.surf.journey"></script>
 <style>html,body{background:#0b0b0b!important;background-color:#0b0b0b!important;color:#e8e8e8!important;color-scheme:only dark;min-height:100%;min-height:100dvh;forced-color-adjust:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style>
-<link rel="stylesheet" href="styles.css?v=202609101645">
+<link rel="stylesheet" href="styles.css?v=202612291700">
 <script>(function(){function p(){var h=document.documentElement,b=document.body;h.style.setProperty("color-scheme","only dark");h.style.setProperty("background-color","#0b0b0b","important");h.style.setProperty("color","#e8e8e8","important");if(!b)return;b.style.setProperty("color-scheme","only dark");b.style.setProperty("background-color","#0b0b0b","important");b.style.setProperty("color","#e8e8e8","important");}if(document.body)p();else document.addEventListener("DOMContentLoaded",p);})();</script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.1.2/latin-400.css" media="print" onload="this.media='all'">
@@ -64,9 +64,11 @@
     <nav class="nav-links for-human" aria-label="Human tour">
       <a href="#quickstart">paddle out</a>
       <a href="#loop">oracle loop</a>
+      <a href="#now">what it does now</a>
       <a href="#wipeouts">wipeouts</a>
       <a href="#custom-modes">custom modes</a>
       <a href="#adapters">adapters</a>
+      <a href="#cloud">cloud beta</a>
       <a href="#tokens">tokens</a>
     </nav>
     <nav class="nav-links for-agent" aria-label="Agent surface">
@@ -117,12 +119,12 @@
     <svg id="bathy" class="bathy" aria-hidden="true"></svg>
     <div class="wrap hero-grid">
       <div class="hero-copy">
-        <p class="eyebrow">$ llms-surf --version &nbsp;·&nbsp; local dispatch orchestrator &nbsp;·&nbsp; formerly Oracfit &nbsp;·&nbsp; v<span data-stat="version">0.6.0</span></p>
+        <p class="eyebrow">$ llms-surf --version &nbsp;·&nbsp; local dispatch orchestrator &nbsp;·&nbsp; formerly Oracfit &nbsp;·&nbsp; v<span data-stat="version">0.7.0</span></p>
         <p class="tagline">// paddle out first. 2 minutes. no API key.</p>
         <h1>Your frontier plan thinks.<br><span class="g">Free models sweat.</span></h1>
         <p class="h2sub">Nothing ships on a model's word — not even the judge's.</p>
         <p class="lede">Clone, point the stub runner, start. That's the whole install. Frontier keys are only added when a task earns them. Then a mechanical oracle proves the work on disk.</p>
-        <p class="hero-qs-foot hero-release"><a href="https://github.com/carl0sfelipe/llms.surf/releases/tag/v0.6.0">v0.6.0 is out</a>: blind arena tournaments judged by an oracle, a spec library with an encrypted relay and a review gate, and a local context composer &mdash; nothing leaves your machine.</p>
+        <p class="hero-qs-foot hero-release"><a href="https://github.com/carl0sfelipe/llms.surf/releases/tag/v0.7.0">New in 0.7.0</a>: it picks the model, the effort and a plan with quota left, then <a href="#now">shows the whole job in one panel</a>.</p>
         <div class="hero-cta">
           <a href="#loop" class="btn btn-ghost">already cloned? watch the loop</a>
         </div>
@@ -171,6 +173,61 @@
     <div class="wrap">
       <p class="statement-kicker">$ cat /etc/llms-surf/mission</p>
       <p class="statement-text">This isn't another orchestrator. It's the operating system for honest AI work.</p>
+    </div>
+  </section>
+
+  <div class="swell-div" aria-hidden="true"></div>
+
+  <section class="section reveal" id="now">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">// one job, start to end</span>
+        <h2>You write the task. It picks, proves and shows.</h2>
+        <p>Four things happen to every task, all on your machine. Each one is a file in this repo you can read.</p>
+      </div>
+      <div class="mech-grid now-grid">
+        <div class="mech">
+          <div class="mech-head"><strong>It picks</strong><span class="mech-id">1</span></div>
+          <p class="mech-claim">The cheapest model, at the lowest effort, that should pass this task. Your own results count more than any public benchmark.</p>
+          <a class="mech-foot-link" href="https://github.com/carl0sfelipe/llms.surf/blob/main/docs/routing.md">docs/routing.md</a>
+        </div>
+        <div class="mech">
+          <div class="mech-head"><strong>It checks the quota</strong><span class="mech-id">2</span></div>
+          <p class="mech-claim">It reads what is left of the plans you already pay for and goes around the empty ones.</p>
+          <a class="mech-foot-link" href="https://github.com/carl0sfelipe/llms.surf/blob/main/docs/quotas.md">docs/quotas.md</a>
+        </div>
+        <div class="mech">
+          <div class="mech-head"><strong>It proves</strong><span class="mech-id">3</span></div>
+          <p class="mech-claim">A real command decides. Red sends the failure back to the model, or to a stronger one. Green ships.</p>
+          <a class="mech-foot-link" href="#loop">the oracle loop</a>
+        </div>
+        <div class="mech">
+          <div class="mech-head"><strong>It shows</strong><span class="mech-id">4</span></div>
+          <p class="mech-claim">One panel, on your phone too: what is running, what passed, what it cost, and what waits for you.</p>
+          <a class="mech-foot-link" href="https://github.com/carl0sfelipe/llms.surf/blob/main/docs/one-panel.md">docs/one-panel.md</a>
+        </div>
+      </div>
+      <p class="caption">A cost nobody measured is written as unknown, never as zero.</p>
+    </div>
+  </section>
+
+  <section class="section nob reveal" id="world">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">// experimental</span>
+        <h2>Your runs, as a surf town you can walk</h2>
+        <p>Every building is a run from your logs. A taller one worked longer than most, gold light means an oracle passed, a coral scaffold means it failed. The lessons are crystals, the projects are districts, and there are waves to surf while a model sweats.</p>
+      </div>
+      <div class="term" aria-label="Open the surf town on your own logs">
+        <div class="term-bar">
+          <span class="dot r"></span><span class="dot a"></span><span class="dot g"></span>
+          <span class="term-title">your machine only</span>
+        </div>
+        <pre class="term-body qs">bin/llms-surf-world --root ~/work --streamer
+# live session: http://127.0.0.1:9940/
+# the town:     http://127.0.0.1:9940/bay.html</pre>
+      </div>
+      <p class="caption">Nothing in it is made up for show: <a href="https://github.com/carl0sfelipe/llms.surf/blob/main/docs/bay.md">what each thing means</a>. It is a toy with real data, and it will change.</p>
     </div>
   </section>
 
@@ -266,6 +323,21 @@
     </div>
   </section>
 
+  <section class="section reveal" id="cloud">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">// beta &middot; a separate product</span>
+        <h2>llms.surf cloud: for when you have no GPU to sweat on</h2>
+        <p>Everything above runs on your machine, is open source and needs no account with us. The cloud is another thing: open models that we host, behind an OpenAI-compatible API. It is in beta and it can go down.</p>
+        <p>To try it, ask for a temporary key over WhatsApp. The key lasts a few hours from the first call. We keep the token count of each key, not the text of the requests.</p>
+      </div>
+      <div class="cta-pair">
+        <a class="btn btn-ghost" href="blog/qwen4-35b-a3b-no-cloud/">how to ask for a test key (in Portuguese) &rarr;</a>
+      </div>
+      <p class="caption">There is no price list here. The dispatcher works with any provider, and it never picks ours for you.</p>
+    </div>
+  </section>
+
   <section class="section nob reveal" id="tokens">
     <div class="wrap">
       <div class="section-head">
@@ -300,7 +372,7 @@
       <div class="cta-pair">
         <a class="btn btn-ghost" href="https://github.com/carl0sfelipe/llms.surf/issues/new?template=tokens-waitlist.md">Take your spot in the lineup (one GitHub issue) &rarr;</a>
       </div>
-      <p class="caption">The tokens do not exist yet &mdash; llms-surf cloud is not live, so nothing is credited today and there is no date. What is fixed now is the pledge and the arithmetic. Tier is computed from points alone; the machine does not claim to verify what it cannot see. Points, weights and pool size are the owner&rsquo;s dial in <code>data/lineup-points.json</code>, and the queue is <code>data/lineup.json</code> &mdash; both public, both auditable in git history. One issue to get in. One click to get out.</p>
+      <p class="caption">The tokens do not exist yet &mdash; the cloud is in beta and gives only temporary test keys, so nothing is credited today and there is no date. What is fixed now is the pledge and the arithmetic. Tier is computed from points alone; the machine does not claim to verify what it cannot see. Points, weights and pool size are the owner&rsquo;s dial in <code>data/lineup-points.json</code>, and the queue is <code>data/lineup.json</code> &mdash; both public, both auditable in git history. One issue to get in. One click to get out.</p>
     </div>
   </section>
 
@@ -322,8 +394,8 @@
   <div class="wrap agent-wrap">
     <p class="agent-kicker">// agent surface · twin of <a href="llms.txt">llms.txt</a> · <span class="js-journey-how"></span></p>
     <h1>llms.surf</h1>
-    <p class="agent-lede">Local dispatcher. Mechanical oracle. Formerly Oracfit. Public cut <span data-stat="version">0.6.0</span>. Open source (AGPL-3.0 + MIT). Nothing ships on a model's word — not even the judge's.</p>
-    <p class="agent-note"><a href="https://github.com/carl0sfelipe/llms.surf/releases/tag/v0.6.0">v0.6.0 is out</a>: blind arena tournaments judged by an oracle, a spec library with an encrypted relay and a review gate, and a local context composer &mdash; nothing leaves your machine.</p>
+    <p class="agent-lede">Local dispatcher. Mechanical oracle. Formerly Oracfit. Public cut <span data-stat="version">0.7.0</span>. Open source (AGPL-3.0 + MIT). Nothing ships on a model's word — not even the judge's.</p>
+    <p class="agent-note">New in 0.7.0: the classify phase picks the model, the effort and a plan with quota left (docs/routing.md, docs/quotas.md); one panel for boards, projects, queues and what waits for the owner (docs/one-panel.md); universal telemetry, local by default (docs/TELEMETRY.md); the surf world, experimental (docs/bay.md).</p>
 
     <section id="agent-install">
       <h2>// install — no API key</h2>
@@ -347,7 +419,7 @@
         <li>Watchdog kills real silence. Timeout kills the process tree.</li>
         <li>Critic-guard: first write from a “read-only” critic kills the dispatch, exit 5, incident filed.</li>
         <li>Victory is exit 0. “I tried 8 times” is not victory.</li>
-        <li>There is no hosted inference product here. Do not invent $/M or tok/s.</li>
+        <li>This repo hosts no inference. llms.surf cloud is a separate product in beta, with temporary test keys and no price list. Do not invent $/M or tok/s.</li>
       </ul>
     </section>
 
@@ -359,7 +431,7 @@
         <span><b data-stat="modes">23</b> modes</span>
         <span><b data-stat="adapters">10</b> adapters + <b data-stat="adaptersStub">1</b> stub</span>
         <span><b data-stat="suites">109</b> test suites</span>
-        <span>v<b data-stat="version">0.6.0</b></span>
+        <span>v<b data-stat="version">0.7.0</b></span>
       </p>
       <p class="agent-note">Gated by tests/test-site-honesty.sh. A decorative count is a bug.</p>
     </section>
@@ -389,6 +461,8 @@
         <li><a href="https://github.com/carl0sfelipe/llms.surf/blob/main/fluxos/dispatch/SKILL.md">fluxos/dispatch/SKILL.md</a> — how to dispatch</li>
         <li><a href="https://github.com/carl0sfelipe/llms.surf/blob/main/docs/modes-catalog.md">docs/modes-catalog.md</a> — the mode YAML grammar</li>
         <li><a href="https://github.com/carl0sfelipe/llms.surf/tree/main/examples">examples/</a> — four modes to copy</li>
+        <li><a href="https://github.com/carl0sfelipe/llms.surf/blob/main/docs/routing.md">docs/routing.md</a> — which model, at which effort</li>
+        <li><a href="https://github.com/carl0sfelipe/llms.surf/blob/main/docs/one-panel.md">docs/one-panel.md</a> — what each page of the panel reads</li>
         <li><a href="incidents.html">incidents/</a> — the ledger</li>
         <li><a href="blog/">blog/</a> — writing</li>
         <li><a href="readme.html">readme.html</a> — human README, same facts</li>

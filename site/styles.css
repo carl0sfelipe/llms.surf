@@ -479,3 +479,7 @@ html.reveal-pending .reveal.in{opacity:1;transform:none}
 .post-details>summary::before{content:"▸ ";display:inline-block;transition:transform .15s}
 .post-details[open]>summary::before{transform:rotate(90deg)}
 .post-details[open]{padding-bottom:.6rem}
+
+/* 0.7.0: the four steps of one job */
+.now-grid .mech-claim{color:var(--text);font-family:var(--sans,inherit)}
+.mech-foot-link{font-family:var(--mono);font-size:13px}

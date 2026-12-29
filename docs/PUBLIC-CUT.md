@@ -1,4 +1,4 @@
-# Public Cut — llms.surf v0.6.0
+# Public Cut — llms.surf v0.7.0
 
 This repository is the public product **llms.surf** (formerly Oracfit) —
 local dispatch with a mechanical oracle. Marketing surface: `site/`.

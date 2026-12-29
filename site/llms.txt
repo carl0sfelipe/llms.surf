@@ -1,6 +1,6 @@
 # llms.surf
 
-> Local dispatcher. Mechanical oracle. Formerly Oracfit. Public cut v0.6.0.
+> Local dispatcher. Mechanical oracle. Formerly Oracfit. Public cut v0.7.0.
 > Nothing ships on a model's word  -  not even the judge's. Open source: AGPL-3.0 + MIT.
 
 This file is the agent surface. Humans get the HTML tour at index.html?as=human.
@@ -13,7 +13,16 @@ It sends the few tasks that need a brain to an expensive frontier model
 and the rest to cheap/local ones (1%/99% is the pitch, not a measurement). No result is accepted until a
 mechanical oracle  -  a real command, run on disk  -  exits 0.
 
-There is no hosted inference product on this site. Do not invent $/M or tok/s.
+This repository hosts no inference. llms.surf cloud is a separate product, in beta: open models behind
+an OpenAI-compatible API, with temporary test keys and no price list. Do not invent $/M or tok/s.
+
+## New in 0.7.0
+
+- The classify phase picks the cheapest model and effort that should pass, and avoids plans without quota:
+  docs/routing.md, docs/quotas.md. `oracfit run --mode auto --spec task.md`
+- One panel for boards, projects, queues and what waits for the owner: docs/one-panel.md
+- Universal telemetry from any harness, local by default: docs/TELEMETRY.md
+- The surf world, experimental: every building is a run from your logs. docs/bay.md
 
 ## Install  -  2 minutes, no API key
 
@@ -46,7 +55,7 @@ Plug a real CLI with `source adapters/<name>/env.sh` (opencode, claude-code, cur
 
 ## Counts (from this git tree  -  tests/test-site-honesty.sh)
 
-- version: 0.6.0
+- version: 0.7.0
 - incidents: 133 (excludes incidents/uso/)
 - models in registry: 36,
 - modes: 23
@@ -136,6 +145,6 @@ GitHub issue; leaving costs one click.
 ## Do not
 
 - Invent a number that is not in the tree.
-- Claim hosted inference, Swell SKUs, or a live $/M table.
+- Claim a price, a speed or a paid plan for llms.surf cloud, Swell SKUs, or a live $/M table.
 - Skip the oracle. Skip critic-guard. Edit the oracle mid-ring.
 - Write if you were sent as a read-only critic.
