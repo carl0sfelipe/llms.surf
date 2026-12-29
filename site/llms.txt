@@ -47,18 +47,18 @@ Plug a real CLI with `source adapters/<name>/env.sh` (opencode, claude-code, cur
 ## Counts (from this git tree  -  tests/test-site-honesty.sh)
 
 - version: 0.6.0
-- incidents: 137 (excludes incidents/uso/)
+- incidents: 138 (excludes incidents/uso/)
 - models in registry: 35,
-- modes: 22
+- modes: 23
 - adapters: 9 + 1 stub
-- test suites: 101
+- test suites: 103
 
 ## Surf aliases (the UI names — tree ids stay canonical)
 
 - paddle  -  the normal mode: cheap model sweats, oracle decides
 - tow  -  unlock_plan: the expensive stage tows you to the wave you could not paddle into
 - surfcheck  -  ui_visual_qa: visual judgment on rendered surfaces
-- `oracfit alias` prints the map; the 19 other modes stay in git and in the CLI (`oracfit modes`).
+- `oracfit alias` prints the map; the 20 other modes stay in git and in the CLI (`oracfit modes`).
 
 ## Modes are YAML you can share
 
@@ -127,7 +127,7 @@ GitHub issue; leaving costs one click.
 - docs/modes-catalog.md  -  the mode YAML grammar, in full
 - examples/  -  four modes to copy: one cheap stage, unlock + run, mechanical, elevate
 - adapters/<name>/  -  runner contract per CLI
-- incidents/  -  the ledger; 137 postmortems in this cut
+- incidents/  -  the ledger; 138 postmortems in this cut
 - LICENSE  -  AGPL-3.0 (core) + MIT (kernel, adapters). See NOTICE.
 - site/index.html?as=agent  -  HTML twin of this file
 - site/blog/  -  writing (source: site/blog/posts/*.md)
