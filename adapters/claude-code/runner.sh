@@ -131,7 +131,9 @@ fi
 OUT_F=$(mktemp)
 trap 'rm -f "$OUT_F"' EXIT
 set -m
-"$CLAUDE_BIN" "${ARGS[@]}" "$(cat "$SPEC_FILE")" ${ARGS_POS[@]+"${ARGS_POS[@]}"} </dev/null > "$OUT_F" 2>&1 &
+# The spec goes in through stdin: one that starts with frontmatter ("---") was read as an option and
+# the run died in one second.
+"$CLAUDE_BIN" "${ARGS[@]}" ${ARGS_POS[@]+"${ARGS_POS[@]}"} <"$SPEC_FILE" > "$OUT_F" 2>&1 &
 CLI_PID=$!
 set +m
 # A signal that reaches this runner alone (Ctrl-C no longer reaches the CLI) must not leave it working.

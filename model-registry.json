@@ -68,6 +68,27 @@
       "id_checked_at": "2026-08-30T18:29:39Z"
     },
     {
+      "id": "glm-5.3-flash",
+      "provider": "opencode-go",
+      "tier": "token-plan",
+      "accuracy": null,
+      "latency_ms": null,
+      "context_window": null,
+      "rate_limit": "Token plan semanal (reset ~7 dias)",
+      "best_for": [],
+      "source": "smoke opencode run 2026-12-02 (respondeu OK)",
+      "verified_at": null,
+      "cli_hints": {
+        "opencode": "opencode-go/glm-5.3-flash"
+      },
+      "fallback": [
+        "deepseek-v4-flash-openrouter",
+        "nvidia/nemotron-3-super-120b-a12b:free"
+      ],
+      "id_status": "VERIFICADO",
+      "id_checked_at": "2026-12-02T22:00:00Z"
+    },
+    {
       "id": "qwen3.7-max",
       "provider": "qwen-token-plan",
       "tier": "token-plan",

@@ -94,7 +94,7 @@ print("modelo %s ausente do model-registry.json" % mid, file=sys.stderr); sys.ex
 # "message=created id=ses_..." que expõe o session id real do opencode —
 # sem isso não dá pra retomar sessão com cache preservado (custo real: cache
 # hit é a maior parte do custo de token medido em 2026-08-01, ver lessons/).
-ARGS=(run --auto --print-logs --log-level INFO --model "$RESOLVED")
+ARGS=(run --auto --print-logs --log-level info --model "$RESOLVED")
 
 # ── Provider NVIDIA só autentica dentro do agent-vault ───────────────────────
 # A chave no ~/.opencode/opencode.json é a STRING literal `$NVIDIA_API_KEY` — o

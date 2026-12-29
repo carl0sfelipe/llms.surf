@@ -183,15 +183,26 @@ kill_run_tree() {
     sleep 10
     ELAPSED=$((ELAPSED + 10))
     SIZE=$(wc -c < "$LOG_FILE" 2>/dev/null || echo 0)
-    if [ "$SIZE" -gt "$LAST_SIZE" ]; then
+    # Real activity: the log grew, OR the runner's process group used CPU (>=5 ticks in 10 s) or
+    # read >=64 KiB (rchar: the provider's stream). Runners such as opencode write a part only when it
+    # is finished, so one large file leaves the log still for minutes. A stuck client stays near 0.
+    CPU=0; RCH=0
+    for p in $(pgrep -g "$PID" 2>/dev/null); do
+      t=$(awk '{print $14+$15}' "/proc/$p/stat" 2>/dev/null || echo 0)
+      CPU=$((CPU + ${t:-0}))
+      r=$(awk '/^rchar/{print $2}' "/proc/$p/io" 2>/dev/null || echo 0)
+      RCH=$((${RCH:-0} + ${r:-0}))
+    done
+    if [ "$SIZE" -gt "$LAST_SIZE" ] || [ $((CPU - ${LAST_CPU:-0})) -ge 5 ] || [ $((RCH - ${LAST_RCH:-0})) -ge 65536 ]; then
       SILENT=0
       LAST_SIZE=$SIZE
     else
       SILENT=$((SILENT + 10))
     fi
+    LAST_CPU=$CPU; LAST_RCH=$RCH
     if [ "$SILENT" -ge "$SILENT_LIMIT" ]; then
       echo "" >> "$LOG_FILE"
-      echo "⏱️  WATCHDOG: ${SILENT}s sem output — dispatch considerado TRAVADO, matando PID $PID." >> "$LOG_FILE"
+      echo "⏱️  WATCHDOG: ${SILENT}s sem output — dispatch considerado TRAVADO (log parado e runner sem CPU), matando PID $PID." >> "$LOG_FILE"
       echo "   Causa provável: outro agente ativo no mesmo repo (ver lessons/2026-07-24-dispatch-travado.md)." >> "$LOG_FILE"
       echo "   Cheque antes de redespachar: bin/pre-dispatch-check.sh <provider_id>" >> "$LOG_FILE"
       if [ -n "${DISPATCH_ARTEFATO:-}" ] && [ -f "$DISPATCH_ARTEFATO" ]; then
