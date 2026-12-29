@@ -246,6 +246,16 @@ append_usage_line() {
 }
 append_usage_line
 
+# Universal telemetry (llmsurf.event.v1): also emit the v1 schema, fail-open, without
+# changing the usage.jsonl above. ORACFIT_TELEMETRY=0 turns it off (the emitter obeys).
+if [ -x "$REPO_ROOT/bin/llmsurf-emit" ]; then
+  case "$RESULT" in ok|pass) _V1_OK=true ;; *) _V1_OK=false ;; esac
+  LLMSURF_PROJECT="${LLMSURF_PROJECT:-$(basename "${WORKDIR:-$REPO_ROOT}")}" \
+    timeout 3 python3 "$REPO_ROOT/bin/llmsurf-emit" session_end --harness llmsurf --agent principal \
+      --session "dispatch:${TASK}:${TS}" --tool "dispatch:${SOURCE}" --ok "$_V1_OK" \
+      ${EXIT_CODE:+--exit-code "$EXIT_CODE"} ${SPEC:+--spec-ref "$SPEC"} >/dev/null 2>&1 || true
+fi
+
 # Slug curto do task
 SLUG=$(printf '%s' "$TASK" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//; s/-{2,}/-/g' | cut -c1-40)
 ID="${DATE_LOCAL}-${SLUG}-${TIME_LOCAL}"

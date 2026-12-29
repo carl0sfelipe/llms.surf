@@ -1,0 +1,5 @@
+{
+  "name": "llmsurf-telemetry",
+  "version": "0.1.0",
+  "description": "Emite eventos llmsurf.event.v1 (sessao, prompt, ferramentas, subagentes) para o coletor local do llms.surf. Metadados por padrao; fail-open."
+}
