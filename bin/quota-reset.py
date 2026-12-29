@@ -11,7 +11,8 @@ and `auto` does nothing until ORACFIT_RESET_AUTO=1.
 
 The rule (docs/quotas.md): spend a weekly reset when the week is nearly gone and the normal reset
 is still more than a day away, or when the reset itself is about to expire and there is something
-to give back. A 5-hour reset only when the 5-hour window is full and the week still has room.
+to give back. A 5-hour reset when the 5-hour window is full, or minutes before the reset expires if
+the window was used at all; both only while the week still has room.
 
 Providers: `zai` (GLM Coding Plan, ZAI_API_KEY) and `codex` (the Codex CLI's own login). Both use
 undocumented endpoints that their official apps call. Credentials go only to their own vendor and
@@ -43,6 +44,7 @@ NEARLY_GONE_PCT = 95
 WORTH_GIVING_BACK_PCT = 50
 FAR_FROM_RESET = timedelta(hours=24)
 EXPIRES_SOON = timedelta(hours=12)
+LAST_CALL = timedelta(minutes=10)
 MIN_WEEK_LEFT_PCT = 10
 
 
@@ -212,6 +214,8 @@ def should_use(reset: Reset, quota: lib_quota.Quota | None, now: datetime) -> tu
         return False, "the week is nearly gone, so a 5-hour reset would give little"
     if short.percent >= NEARLY_GONE_PCT:
         return True, f"5-hour window {short.percent:.0f}% used"
+    if reset.expires_at is not None and reset.expires_at - now <= LAST_CALL and short.percent > 0:
+        return True, f"the reset expires in minutes and gives back {short.percent:.0f}% of the 5-hour window"
     return False, f"5-hour window {short.percent:.0f}% used"
 
 
