@@ -175,6 +175,21 @@ kill_run_tree() {
   # shellcheck disable=SC2086
   kill -9 $all 2>/dev/null || true
 }
+# The processes whose work counts as activity. When the runner gave the model a process group of its
+# own, only the model counts: the runner's waiting loop uses CPU too and would hide a stuck model.
+model_pids() {
+  ps -eo pid=,ppid=,pgid= | awk -v root="$1" '
+    { parent[$1] = $2; group[$1] = $3 }
+    END {
+      for (p in parent) {
+        q = p; steps = 0
+        while (q != root && (q in parent) && q > 1 && steps++ < 64) q = parent[q]
+        if (q != root) continue
+        if (group[p] == group[root]) own = own p " "; else apart = apart p " "
+      }
+      print (apart != "" ? apart : own)
+    }'
+}
 (
   ELAPSED=0
   LAST_SIZE=0
@@ -183,11 +198,11 @@ kill_run_tree() {
     sleep 10
     ELAPSED=$((ELAPSED + 10))
     SIZE=$(wc -c < "$LOG_FILE" 2>/dev/null || echo 0)
-    # Real activity: the log grew, OR the runner's process group used CPU (>=5 ticks in 10 s) or
+    # Real activity: the log grew, OR the model's processes used CPU (>=5 ticks in 10 s) or
     # read >=64 KiB (rchar: the provider's stream). Runners such as opencode write a part only when it
     # is finished, so one large file leaves the log still for minutes. A stuck client stays near 0.
     CPU=0; RCH=0
-    for p in $(pgrep -g "$PID" 2>/dev/null); do
+    for p in $(model_pids "$PID" 2>/dev/null); do
       t=$(awk '{print $14+$15}' "/proc/$p/stat" 2>/dev/null || echo 0)
       CPU=$((CPU + ${t:-0}))
       r=$(awk '/^rchar/{print $2}' "/proc/$p/io" 2>/dev/null || echo 0)
