@@ -7,3 +7,5 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python3 "$ROOT/tests/test_arena_orchestrator.py"
+# Atomic salvage: answers split into atoms, recombined across donors, judged by the same oracle.
+python3 "$ROOT/tests/test_atomic_salvage.py"
