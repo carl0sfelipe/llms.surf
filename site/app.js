@@ -38,11 +38,11 @@ const DATA = {
 
   stats: {
     incidents: 133,
-    models: 35,
+    models: 36,
     modes: 23,
-    adapters: 9,
+    adapters: 10,
     adaptersStub: 1,
-    suites: 107,
+    suites: 109,
     version: "0.6.0"
   },
 

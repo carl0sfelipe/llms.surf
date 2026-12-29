@@ -48,10 +48,10 @@ Plug a real CLI with `source adapters/<name>/env.sh` (opencode, claude-code, cur
 
 - version: 0.6.0
 - incidents: 133 (excludes incidents/uso/)
-- models in registry: 35,
+- models in registry: 36,
 - modes: 23
-- adapters: 9 + 1 stub
-- test suites: 107
+- adapters: 10 + 1 stub
+- test suites: 109
 
 ## Surf aliases (the UI names — tree ids stay canonical)
 
