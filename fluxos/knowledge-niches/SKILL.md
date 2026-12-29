@@ -109,12 +109,12 @@ exists does not prove it was read correctly — that is what the sample is for.
 ## HALT
 
 Before stopping: write the state (agents running, counts, open PRs, pending owner decisions) to
-`$KN_HOME/STATE.md`, stop loops with `bin/niches.sh stop`, and leave no claim without a `done` or
+`$KN_HOME/STATE.md`, stop loops with `niches.sh stop`, and leave no claim without a `done` or
 `blocked` marker.
 
 ## Status of this flow
 
-The reference implementation ran on 2026-10-19 under a Portuguese workspace (`nichos/`, `bin/nichos.sh`).
+The reference implementation ran on 2026-10-19 under a Portuguese workspace (`nichos/`, `nichos.sh`).
 The role templates here are the English, gate-validated versions. Porting the scripts
 (`niches.sh`, `panel.py`, `lint-posts.sh`, `seed-niches.py`, `export-posts.py`) into `fluxos/knowledge-niches/bin/`
 is the next story; until then the mode's commands expect them under `$KN_HOME/bin/`.

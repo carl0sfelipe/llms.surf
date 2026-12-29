@@ -17,7 +17,10 @@ pub const HISTORY: usize = 5000;
 pub const SCAN_EVERY: Duration = Duration::from_secs(2);
 
 pub fn now_us() -> u128 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_micros()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_micros())
+        .unwrap_or(0)
 }
 
 #[derive(Debug)]
@@ -48,7 +51,12 @@ impl State {
         if self.sources.iter().any(|s| s.path == path) {
             return false;
         }
-        self.sources.push(Source { path: path.to_path_buf(), offset: 0, line: 0, pending: String::new() });
+        self.sources.push(Source {
+            path: path.to_path_buf(),
+            offset: 0,
+            line: 0,
+            pending: String::new(),
+        });
         true
     }
 
@@ -82,7 +90,8 @@ impl State {
         }
         // A slow browser must never stall the bus: try_send and drop the
         // subscriber if its buffer is full or it hung up.
-        self.subscribers.retain(|tx| tx.try_send(ev.clone()).is_ok());
+        self.subscribers
+            .retain(|tx| tx.try_send(ev.clone()).is_ok());
     }
 
     /// Read whatever was appended to every source since the last poll.
@@ -97,31 +106,61 @@ impl State {
     }
 
     fn ingest(&mut self, source: usize, line_no: u64, raw_line: &str) -> usize {
-        let Ok(raw) = serde_json::from_str::<Value>(raw_line) else { return 0 };
-        let run_id = raw.get("run_id").and_then(Value::as_str).unwrap_or("").to_string();
+        let Ok(raw) = serde_json::from_str::<Value>(raw_line) else {
+            return 0;
+        };
+        let run_id = raw
+            .get("run_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         let path = self.sources[source].path.clone();
         if !run_id.is_empty() {
             self.run_files.insert(run_id.clone(), path.clone());
         }
         let drafts = self.translator.translate(&raw);
-        let ts = raw.get("ts").and_then(Value::as_str).unwrap_or("").to_string();
-        let fresh = crate::semantic::parse_ts(&ts).map(|t| t >= self.publish_after).unwrap_or(true);
+        let ts = raw
+            .get("ts")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let fresh = crate::semantic::parse_ts(&ts)
+            .map(|t| t >= self.publish_after)
+            .unwrap_or(true);
         if !fresh {
             return 0;
         }
-        let raw_type = raw.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+        let raw_type = raw
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         let mut drafts = drafts;
         // Real wind: when the run is over and the runner left token counts,
         // tok/s replaces the tool-call proxy for this run.
         if raw_type == "run_finished" {
             if let Some(t) = crate::xray::opencode_tokens(&path, &run_id) {
                 let tok_s = t["tok_s"].as_f64().unwrap_or(0.0);
-                let bucket = match tok_s as u64 { 0..=19 => "calm", 20..=59 => "breeze", 60..=149 => "offshore", _ => "gale" };
+                let bucket = match tok_s as u64 {
+                    0..=19 => "calm",
+                    20..=59 => "breeze",
+                    60..=149 => "offshore",
+                    _ => "gale",
+                };
                 let mut attrs = serde_json::Map::new();
                 attrs.insert("bucket".into(), Value::String(bucket.into()));
                 attrs.insert("tok_s".into(), t["tok_s"].clone());
-                attrs.insert("source".into(), Value::String("opencode session_v2 (output+reasoning tokens / wall time)".into()));
-                drafts.push(Draft { kind: Kind::Wind, label: format!("wind: {bucket} ({tok_s:.1} tok/s measured)"), attrs });
+                attrs.insert(
+                    "source".into(),
+                    Value::String(
+                        "opencode session_v2 (output+reasoning tokens / wall time)".into(),
+                    ),
+                );
+                drafts.push(Draft {
+                    kind: Kind::Wind,
+                    label: format!("wind: {bucket} ({tok_s:.1} tok/s measured)"),
+                    attrs,
+                });
             }
         }
         let n = drafts.len();
@@ -145,7 +184,11 @@ impl State {
     }
 
     pub fn since(&self, seq: u64) -> Vec<WorldEvent> {
-        self.history.iter().filter(|e| e.seq > seq).cloned().collect()
+        self.history
+            .iter()
+            .filter(|e| e.seq > seq)
+            .cloned()
+            .collect()
     }
 
     pub fn source_count(&self) -> usize {
@@ -160,7 +203,9 @@ impl State {
 /// Lines appended since the last read. A truncated file restarts from zero; a
 /// partial last line waits for its newline.
 fn read_new_lines(src: &mut Source) -> Vec<(u64, String)> {
-    let Ok(meta) = std::fs::metadata(&src.path) else { return Vec::new() };
+    let Ok(meta) = std::fs::metadata(&src.path) else {
+        return Vec::new();
+    };
     if meta.len() < src.offset {
         src.offset = 0;
         src.line = 0;
@@ -169,7 +214,9 @@ fn read_new_lines(src: &mut Source) -> Vec<(u64, String)> {
     if meta.len() == src.offset {
         return Vec::new();
     }
-    let Ok(mut f) = File::open(&src.path) else { return Vec::new() };
+    let Ok(mut f) = File::open(&src.path) else {
+        return Vec::new();
+    };
     if f.seek(SeekFrom::Start(src.offset)).is_err() {
         return Vec::new();
     }
@@ -204,11 +251,18 @@ pub fn discover(root: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     if depth == 0 {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(root) else { return };
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
     for e in entries.flatten() {
         let name = e.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with('.') || matches!(name.as_ref(), "node_modules" | "target" | "venv" | ".venv" | "__pycache__") {
+        if name.starts_with('.')
+            || matches!(
+                name.as_ref(),
+                "node_modules" | "target" | "venv" | ".venv" | "__pycache__"
+            )
+        {
             continue;
         }
         if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
@@ -218,7 +272,14 @@ pub fn discover(root: &Path, depth: usize, found: &mut Vec<PathBuf>) {
 }
 
 /// Background tail loop. `tick` is the poll interval (latency budget is 25 ms).
-pub fn spawn_tail(state: Shared, roots: Vec<PathBuf>, depth: usize, tick: Duration, energy_path: Option<String>, energy_tx: Option<Sender<()>>) {
+pub fn spawn_tail(
+    state: Shared,
+    roots: Vec<PathBuf>,
+    depth: usize,
+    tick: Duration,
+    energy_path: Option<String>,
+    energy_tx: Option<Sender<()>>,
+) {
     std::thread::spawn(move || {
         let mut last_scan = std::time::Instant::now() - Duration::from_secs(3600);
         let mut last_energy = String::new();
@@ -239,9 +300,20 @@ pub fn spawn_tail(state: Shared, roots: Vec<PathBuf>, depth: usize, tick: Durati
                     if sig != last_energy {
                         last_energy = sig.clone();
                         let mut attrs = serde_json::Map::new();
-                        attrs.insert("signal".into(), Value::String(sig.trim_matches('"').to_string()));
+                        attrs.insert(
+                            "signal".into(),
+                            Value::String(sig.trim_matches('"').to_string()),
+                        );
                         attrs.insert("advice".into(), Value::String(e.advice.clone()));
-                        st.publish("", Draft { kind: Kind::Energy, label: format!("energy {}", sig.trim_matches('"')), attrs }, "energy");
+                        st.publish(
+                            "",
+                            Draft {
+                                kind: Kind::Energy,
+                                label: format!("energy {}", sig.trim_matches('"')),
+                                attrs,
+                            },
+                            "energy",
+                        );
                         if let Some(tx) = &energy_tx {
                             let _ = tx.send(());
                         }

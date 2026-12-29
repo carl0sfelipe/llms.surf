@@ -906,8 +906,14 @@ with open(path, "a") as f:
 
   # Exit 4 = the plan or the balance ran out: calling again only repeats the refusal, and the oracle
   # would blame the model for work it never did.
+  # Auto mode picked the model itself, so it may move to a spare one with quota left.
   if [ "$runner_rc" -eq 4 ]; then
     oracfit_emit_event runner_quota_exhausted attempt="$attempt"
+    if $auto_mode && [ "$attempt" -lt "$max_attempts" ]; then
+      spent_model="$model_ref"
+      advance_arm quota
+      [ "$model_ref" = "$spent_model" ] || continue
+    fi
     echo "runner exited 4 (quota exhausted) — attempts stopped; dispatch again on another plan or after the reset" >&2
     break
   fi
@@ -938,7 +944,7 @@ with open(path, "a") as f:
 
   if $auto_mode && [ "$attempt" -lt "$max_attempts" ]; then
     case "$runner_rc" in
-      2|4) advance_arm quota ;;
+      2) advance_arm quota ;;
       *) advance_arm oracle_failed ;;
     esac
   fi

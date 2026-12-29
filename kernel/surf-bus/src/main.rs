@@ -60,11 +60,32 @@ fn main() {
         state.add_source(f);
     }
     let state = Arc::new(Mutex::new(state));
-    bus::spawn_tail(state.clone(), roots.clone(), depth, Duration::from_millis(tick_ms), Some(energy.clone()), None);
+    bus::spawn_tail(
+        state.clone(),
+        roots.clone(),
+        depth,
+        Duration::from_millis(tick_ms),
+        Some(energy.clone()),
+        None,
+    );
     let listener = std::net::TcpListener::bind(&addr).unwrap_or_else(|e| {
         eprintln!("surf-bus: cannot bind {addr}: {e}");
         std::process::exit(1)
     });
-    eprintln!("surf-bus: world at http://{addr}/  (roots={roots:?}, files={}, streamer={streamer})", files.len());
-    http::serve(listener, state, Config { web_dir: web, qa_dir, energy_path: energy, streamer, git, atlas });
+    eprintln!(
+        "surf-bus: world at http://{addr}/  (roots={roots:?}, files={}, streamer={streamer})",
+        files.len()
+    );
+    http::serve(
+        listener,
+        state,
+        Config {
+            web_dir: web,
+            qa_dir,
+            energy_path: energy,
+            streamer,
+            git,
+            atlas,
+        },
+    );
 }

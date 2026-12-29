@@ -62,14 +62,46 @@ fn git_env(workdir: &Path, args: &[&str], index: Option<&Path>) -> String {
 /// without touching the real index: a scratch index outside the workdir
 /// (`read-tree HEAD` + `add -A`), then `diff --cached` against it.
 pub fn worktree_diff(workdir: &Path) -> (String, String) {
-    let index = std::env::temp_dir().join(format!("surf-bus-xray-{}-{}.index", std::process::id(), crate::bus::now_us()));
+    let index = std::env::temp_dir().join(format!(
+        "surf-bus-xray-{}-{}.index",
+        std::process::id(),
+        crate::bus::now_us()
+    ));
     let ok = !git_env(workdir, &["rev-parse", "--verify", "HEAD"], Some(&index)).is_empty()
-        && Command::new("git").env("GIT_INDEX_FILE", &index).arg("-C").arg(workdir).args(["read-tree", "HEAD"]).status().map(|s| s.success()).unwrap_or(false)
-        && Command::new("git").env("GIT_INDEX_FILE", &index).arg("-C").arg(workdir).args(["add", "-A"]).status().map(|s| s.success()).unwrap_or(false);
+        && Command::new("git")
+            .env("GIT_INDEX_FILE", &index)
+            .arg("-C")
+            .arg(workdir)
+            .args(["read-tree", "HEAD"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+        && Command::new("git")
+            .env("GIT_INDEX_FILE", &index)
+            .arg("-C")
+            .arg(workdir)
+            .args(["add", "-A"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
     let out = if ok {
-        (git_env(workdir, &["diff", "--cached", "--stat", "HEAD", "--", ".", NO_DISPATCH], Some(&index)), git_env(workdir, &["diff", "--cached", "HEAD", "--", ".", NO_DISPATCH], Some(&index)))
+        (
+            git_env(
+                workdir,
+                &["diff", "--cached", "--stat", "HEAD", "--", ".", NO_DISPATCH],
+                Some(&index),
+            ),
+            git_env(
+                workdir,
+                &["diff", "--cached", "HEAD", "--", ".", NO_DISPATCH],
+                Some(&index),
+            ),
+        )
     } else {
-        (git(workdir, &["diff", "--stat", "HEAD"]), git(workdir, &["diff", "HEAD"]))
+        (
+            git(workdir, &["diff", "--stat", "HEAD"]),
+            git(workdir, &["diff", "HEAD"]),
+        )
     };
     let _ = std::fs::remove_file(&index);
     out
@@ -85,12 +117,19 @@ pub fn opencode_tokens(events_file: &Path, run_id: &str) -> Option<Value> {
     if sid.is_empty() || !sid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
-    let db = std::env::var("OPENCODE_DB")
-        .unwrap_or_else(|_| format!("{}/.local/share/opencode/opencode.db", std::env::var("HOME").unwrap_or_default()));
+    let db = std::env::var("OPENCODE_DB").unwrap_or_else(|_| {
+        format!(
+            "{}/.local/share/opencode/opencode.db",
+            std::env::var("HOME").unwrap_or_default()
+        )
+    });
     let sql = format!(
         "select tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, cost, time_created, time_updated from session_v2 where id='{sid}'"
     );
-    let out = Command::new("sqlite3").args(["-readonly", "-json", &db, &sql]).output().ok()?;
+    let out = Command::new("sqlite3")
+        .args(["-readonly", "-json", &db, &sql])
+        .output()
+        .ok()?;
     let rows: Vec<Value> = serde_json::from_slice(&out.stdout).ok()?;
     let r = rows.into_iter().next()?;
     let n = |k: &str| r.get(k).and_then(Value::as_f64).unwrap_or(0.0);
@@ -117,11 +156,27 @@ pub fn read_run(events_file: &Path, run_id: &str) -> Vec<Value> {
 }
 
 pub fn summarize(events: &[Value]) -> String {
-    let task = events.iter().map(|e| text(e, "task")).find(|t| !t.is_empty()).unwrap_or_else(|| "a task".into());
-    let tools = events.iter().filter(|e| text(e, "type") == "tool_call").count();
-    let failed = events.iter().filter(|e| text(e, "type") == "oracle_result" && text(e, "exit") != "0").count();
-    let attempts = events.iter().filter(|e| text(e, "type") == "attempt_started").count();
-    let end = events.iter().rev().find(|e| text(e, "type") == "run_finished");
+    let task = events
+        .iter()
+        .map(|e| text(e, "task"))
+        .find(|t| !t.is_empty())
+        .unwrap_or_else(|| "a task".into());
+    let tools = events
+        .iter()
+        .filter(|e| text(e, "type") == "tool_call")
+        .count();
+    let failed = events
+        .iter()
+        .filter(|e| text(e, "type") == "oracle_result" && text(e, "exit") != "0")
+        .count();
+    let attempts = events
+        .iter()
+        .filter(|e| text(e, "type") == "attempt_started")
+        .count();
+    let end = events
+        .iter()
+        .rev()
+        .find(|e| text(e, "type") == "run_finished");
     let state = match end {
         Some(e) if text(e, "status") == "pass" => "finished and the oracle approved it".to_string(),
         Some(e) => format!("finished with status {}", text(e, "status")),
@@ -132,17 +187,32 @@ pub fn summarize(events: &[Value]) -> String {
 
 pub fn build(events_file: &Path, run_id: &str, with_git: bool) -> XRay {
     let events = read_run(events_file, run_id);
-    let tool_calls: Vec<&Value> = events.iter().filter(|e| text(e, "type") == "tool_call").collect();
+    let tool_calls: Vec<&Value> = events
+        .iter()
+        .filter(|e| text(e, "type") == "tool_call")
+        .collect();
     let gap = match tool_calls.as_slice() {
-        [.., a, b] => crate::semantic::parse_ts(&text(b, "ts")).zip(crate::semantic::parse_ts(&text(a, "ts"))).map(|(x, y)| x - y),
+        [.., a, b] => crate::semantic::parse_ts(&text(b, "ts"))
+            .zip(crate::semantic::parse_ts(&text(a, "ts")))
+            .map(|(x, y)| x - y),
         _ => None,
     };
     let metric = events.iter().rev().find(|e| text(e, "type") == "metric");
-    let model = events.iter().rev().map(|e| text(e, "model_id")).find(|m| !m.is_empty()).unwrap_or_default();
+    let model = events
+        .iter()
+        .rev()
+        .map(|e| text(e, "model_id"))
+        .find(|m| !m.is_empty())
+        .unwrap_or_default();
     let cost = match metric {
         Some(m) => {
-            let tokens: serde_json::Map<String, Value> =
-                m.as_object().into_iter().flatten().filter(|(k, _)| k.contains("token")).map(|(k, v)| (k.clone(), v.clone())).collect();
+            let tokens: serde_json::Map<String, Value> = m
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(k, _)| k.contains("token"))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
             json!({
                 "estimated_cost": text(m, "estimated_cost"),
                 "work_s": text(m, "flash_work_s"),
@@ -169,7 +239,10 @@ pub fn build(events_file: &Path, run_id: &str, with_git: bool) -> XRay {
         _ => (String::new(), String::new(), "git disabled".to_string()),
     };
     if diff.len() > DIFF_LIMIT {
-        let cut = (0..=DIFF_LIMIT).rev().find(|i| diff.is_char_boundary(*i)).unwrap_or(0);
+        let cut = (0..=DIFF_LIMIT)
+            .rev()
+            .find(|i| diff.is_char_boundary(*i))
+            .unwrap_or(0);
         diff.truncate(cut);
         diff.push_str("\n[diff truncated]");
     }
@@ -177,12 +250,23 @@ pub fn build(events_file: &Path, run_id: &str, with_git: bool) -> XRay {
     XRay {
         run_id: run_id.to_string(),
         summary: summarize(&events),
-        task: events.iter().map(|e| text(e, "task")).find(|t| !t.is_empty()).unwrap_or_default(),
+        task: events
+            .iter()
+            .map(|e| text(e, "task"))
+            .find(|t| !t.is_empty())
+            .unwrap_or_default(),
         model,
         status,
-        last_tool_call: tool_calls.last().map(|v| (*v).clone()).unwrap_or(Value::Null),
+        last_tool_call: tool_calls
+            .last()
+            .map(|v| (*v).clone())
+            .unwrap_or(Value::Null),
         seconds_since_previous_tool_call: gap,
-        oracle: events.iter().filter(|e| text(e, "type").starts_with("oracle")).cloned().collect(),
+        oracle: events
+            .iter()
+            .filter(|e| text(e, "type").starts_with("oracle"))
+            .cloned()
+            .collect(),
         cost,
         diff_stat,
         diff,

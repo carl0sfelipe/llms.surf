@@ -75,7 +75,11 @@ fn draft(kind: Kind, label: impl Into<String>, attrs: &[(&str, &str)]) -> Draft 
             map.insert((*k).to_string(), Value::String((*v).to_string()));
         }
     }
-    Draft { kind, label: label.into(), attrs: map }
+    Draft {
+        kind,
+        label: label.into(),
+        attrs: map,
+    }
 }
 
 /// Surf maneuver name for a tool. Reads are setup, edits carve, shell flies.
@@ -151,33 +155,64 @@ impl Translator {
                 let task = s(raw, "task");
                 out.push(draft(
                     Kind::Wave,
-                    format!("wave forming: {}", if task.is_empty() { "task" } else { task }),
-                    &[("task", task), ("mode", s(raw, "mode")), ("stage", s(raw, "stage"))],
+                    format!(
+                        "wave forming: {}",
+                        if task.is_empty() { "task" } else { task }
+                    ),
+                    &[
+                        ("task", task),
+                        ("mode", s(raw, "mode")),
+                        ("stage", s(raw, "stage")),
+                    ],
                 ));
                 let model = s(raw, "model_id");
                 if !model.is_empty() {
-                    out.push(draft(Kind::Swell, format!("swell: {model}"), &[("model", model)]));
+                    out.push(draft(
+                        Kind::Swell,
+                        format!("swell: {model}"),
+                        &[("model", model)],
+                    ));
                 }
             }
             "stage_changed" => {
-                out.push(draft(Kind::TubeIn, format!("tube: stage {}", s(raw, "stage")), &[("stage", s(raw, "stage"))]));
+                out.push(draft(
+                    Kind::TubeIn,
+                    format!("tube: stage {}", s(raw, "stage")),
+                    &[("stage", s(raw, "stage"))],
+                ));
             }
             "attempt_started" => {
                 let attempt = s(raw, "attempt");
                 if attempt.parse::<u32>().map(|n| n > 1).unwrap_or(false) {
-                    out.push(draft(Kind::Rescue, format!("rescue: attempt {attempt}"), &[("attempt", attempt)]));
+                    out.push(draft(
+                        Kind::Rescue,
+                        format!("rescue: attempt {attempt}"),
+                        &[("attempt", attempt)],
+                    ));
                 }
-                out.push(draft(Kind::TubeIn, format!("paddling in: attempt {attempt}"), &[("attempt", attempt)]));
+                out.push(draft(
+                    Kind::TubeIn,
+                    format!("paddling in: attempt {attempt}"),
+                    &[("attempt", attempt)],
+                ));
             }
             "attempt_finished" => {
                 out.push(draft(
                     Kind::TubeOut,
                     format!("out of the tube after {}s", s(raw, "duration_s")),
-                    &[("attempt", s(raw, "attempt")), ("runner_exit", s(raw, "runner_exit")), ("duration_s", s(raw, "duration_s"))],
+                    &[
+                        ("attempt", s(raw, "attempt")),
+                        ("runner_exit", s(raw, "runner_exit")),
+                        ("duration_s", s(raw, "duration_s")),
+                    ],
                 ));
             }
             "attempt_interrupted" => {
-                out.push(draft(Kind::Wipeout, "wipeout: attempt interrupted", &[("attempt", s(raw, "attempt"))]));
+                out.push(draft(
+                    Kind::Wipeout,
+                    "wipeout: attempt interrupted",
+                    &[("attempt", s(raw, "attempt"))],
+                ));
             }
             "session_resumed" | "gauntlet_loop_back" => {
                 out.push(draft(Kind::Rescue, format!("rescue: {ty}"), &[]));
@@ -186,7 +221,11 @@ impl Translator {
             "oracle_result" | "oracle_final_recheck" => {
                 let exit = s(raw, "exit");
                 if exit != "0" {
-                    out.push(draft(Kind::Wipeout, format!("wipeout: oracle exit {exit}"), &[("oracle_exit", exit), ("attempt", s(raw, "attempt"))]));
+                    out.push(draft(
+                        Kind::Wipeout,
+                        format!("wipeout: oracle exit {exit}"),
+                        &[("oracle_exit", exit), ("attempt", s(raw, "attempt"))],
+                    ));
                 }
             }
             "preflight_result" => {
@@ -199,12 +238,20 @@ impl Translator {
                 }
             }
             "owner_question" | "protected_paths_alert" => {
-                out.push(draft(Kind::DeepSurfAlert, format!("deep surf: {ty}"), &[("reason", ty)]));
+                out.push(draft(
+                    Kind::DeepSurfAlert,
+                    format!("deep surf: {ty}"),
+                    &[("reason", ty)],
+                ));
             }
             "behavior_scan" => {
                 let flags = s(raw, "flags");
                 if !flags.is_empty() && flags != "none" {
-                    out.push(draft(Kind::DeepSurfAlert, format!("deep surf: behavior {flags}"), &[("flags", flags)]));
+                    out.push(draft(
+                        Kind::DeepSurfAlert,
+                        format!("deep surf: behavior {flags}"),
+                        &[("flags", flags)],
+                    ));
                 }
             }
             "metric" => {
@@ -213,19 +260,34 @@ impl Translator {
                     out.push(draft(
                         Kind::Swell,
                         format!("swell report: {model}"),
-                        &[("model", model), ("estimated_cost", s(raw, "estimated_cost")), ("work_s", s(raw, "flash_work_s"))],
+                        &[
+                            ("model", model),
+                            ("estimated_cost", s(raw, "estimated_cost")),
+                            ("work_s", s(raw, "flash_work_s")),
+                        ],
                     ));
                 }
             }
             "run_finished" => {
                 let status = s(raw, "status");
                 if status == "pass" {
-                    out.push(draft(Kind::Arrival, "arrival: oracle approved", &[("status", status), ("attempt", s(raw, "attempt"))]));
+                    out.push(draft(
+                        Kind::Arrival,
+                        "arrival: oracle approved",
+                        &[("status", status), ("attempt", s(raw, "attempt"))],
+                    ));
                 } else {
                     out.push(draft(
                         Kind::Wipeout,
-                        format!("final wipeout: {}", if status.is_empty() { "unknown" } else { status }),
-                        &[("status", status), ("final", "true"), ("oracle_exit", s(raw, "oracle_exit"))],
+                        format!(
+                            "final wipeout: {}",
+                            if status.is_empty() { "unknown" } else { status }
+                        ),
+                        &[
+                            ("status", status),
+                            ("final", "true"),
+                            ("oracle_exit", s(raw, "oracle_exit")),
+                        ],
                     ));
                 }
             }
@@ -236,7 +298,10 @@ impl Translator {
 
     fn tool_call(st: &mut RunState, raw: &Value, out: &mut Vec<Draft>) {
         let tool = s(raw, "tool");
-        let sig = format!("{tool}|{}", raw.get("input").map(Value::to_string).unwrap_or_default());
+        let sig = format!(
+            "{tool}|{}",
+            raw.get("input").map(Value::to_string).unwrap_or_default()
+        );
         if st.last_tool_sig.as_deref() == Some(sig.as_str()) {
             st.repeat += 1;
         } else {
@@ -244,7 +309,11 @@ impl Translator {
             st.repeat = 1;
         }
         let detail: String = s(raw, "detail").chars().take(120).collect();
-        out.push(draft(Kind::Maneuver, maneuver_for(tool), &[("tool", tool), ("detail", &detail)]));
+        out.push(draft(
+            Kind::Maneuver,
+            maneuver_for(tool),
+            &[("tool", tool), ("detail", &detail)],
+        ));
         if st.repeat == LOOP_THRESHOLD {
             out.push(draft(
                 Kind::DeepSurfAlert,
@@ -264,7 +333,11 @@ impl Translator {
                 out.push(draft(
                     Kind::Wind,
                     format!("wind: {bucket} ({per_min} tool calls/min)"),
-                    &[("bucket", bucket), ("tool_calls_per_min", &per_min), ("proxy", "tool calls/min; tok/s is not emitted by runners")],
+                    &[
+                        ("bucket", bucket),
+                        ("tool_calls_per_min", &per_min),
+                        ("proxy", "tool calls/min; tok/s is not emitted by runners"),
+                    ],
                 ));
             }
         }

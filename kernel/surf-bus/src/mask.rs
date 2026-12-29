@@ -2,9 +2,31 @@
 //! Home paths become `~`, and anything shaped like a credential is replaced.
 
 const SECRET_PREFIXES: &[&str] = &[
-    "sk-", "sk_", "ghp_", "gho_", "ghs_", "github_pat_", "xoxb-", "xoxp-", "AKIA", "AIza", "glpat-", "hf_", "pk_live_", "rk_live_",
+    "sk-",
+    "sk_",
+    "ghp_",
+    "gho_",
+    "ghs_",
+    "github_pat_",
+    "xoxb-",
+    "xoxp-",
+    "AKIA",
+    "AIza",
+    "glpat-",
+    "hf_",
+    "pk_live_",
+    "rk_live_",
 ];
-const SECRET_KEYS: &[&str] = &["token", "secret", "password", "passwd", "api_key", "apikey", "authorization", "bearer"];
+const SECRET_KEYS: &[&str] = &[
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "api_key",
+    "apikey",
+    "authorization",
+    "bearer",
+];
 
 fn is_secret_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '+')
@@ -20,8 +42,13 @@ fn mask_words(text: &str) -> String {
             return;
         }
         let lower = word.to_ascii_lowercase();
-        let prefixed = SECRET_PREFIXES.iter().any(|p| word.starts_with(p) && word.len() >= p.len() + 12);
-        let long_opaque = word.len() >= 40 && word.chars().any(|c| c.is_ascii_digit()) && word.chars().any(|c| c.is_ascii_alphabetic()) && !word.contains('/');
+        let prefixed = SECRET_PREFIXES
+            .iter()
+            .any(|p| word.starts_with(p) && word.len() >= p.len() + 12);
+        let long_opaque = word.len() >= 40
+            && word.chars().any(|c| c.is_ascii_digit())
+            && word.chars().any(|c| c.is_ascii_alphabetic())
+            && !word.contains('/');
         let after_key = *prev_key && word.len() >= 12;
         if prefixed || long_opaque || after_key {
             out.push_str("[masked]");
@@ -47,7 +74,11 @@ fn mask_words(text: &str) -> String {
 }
 
 pub fn mask(text: &str, home: &str) -> String {
-    let homed = if home.len() > 1 { text.replace(home, "~") } else { text.to_string() };
+    let homed = if home.len() > 1 {
+        text.replace(home, "~")
+    } else {
+        text.to_string()
+    };
     mask_words(&homed)
 }
 

@@ -48,7 +48,14 @@ pub fn provider_signal(entry: &Value) -> (Signal, String) {
         Some(r) if r < YELLOW_BELOW => (Signal::Yellow, format!("{r:.0}% left")),
         Some(r) if status == "blocked" => (Signal::Yellow, format!("{r:.0}% left but blocked")),
         Some(r) => (Signal::Green, format!("{r:.0}% left")),
-        None => (Signal::Unknown, if status.is_empty() { "no reading".into() } else { status.to_string() }),
+        None => (
+            Signal::Unknown,
+            if status.is_empty() {
+                "no reading".into()
+            } else {
+                status.to_string()
+            },
+        ),
     }
 }
 
@@ -74,15 +81,27 @@ pub fn evaluate(snapshot: &Value, source: &str) -> Energy {
             }
         })
         .collect();
-    let greens = providers.iter().filter(|p| p.signal == Signal::Green).count();
-    let known = providers.iter().filter(|p| p.signal != Signal::Unknown).count();
+    let greens = providers
+        .iter()
+        .filter(|p| p.signal == Signal::Green)
+        .count();
+    let known = providers
+        .iter()
+        .filter(|p| p.signal != Signal::Unknown)
+        .count();
     let signal = match (known, greens) {
         (0, _) => Signal::Unknown,
         (_, g) if g >= 2 => Signal::Green,
         (_, 1) => Signal::Yellow,
         _ => Signal::Red,
     };
-    Energy { signal, advice: advice(signal).into(), providers, source: source.into(), blocking: false }
+    Energy {
+        signal,
+        advice: advice(signal).into(),
+        providers,
+        source: source.into(),
+        blocking: false,
+    }
 }
 
 pub fn advice(signal: Signal) -> &'static str {
@@ -95,7 +114,10 @@ pub fn advice(signal: Signal) -> &'static str {
 }
 
 pub fn read(path: &str) -> Energy {
-    match std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+    match std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    {
         Some(v) => evaluate(&v, path),
         None => evaluate(&Value::Null, path),
     }

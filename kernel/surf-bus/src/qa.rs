@@ -51,7 +51,13 @@ pub fn iso_now() -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:06}+00:00", rem / 3600, rem % 3600 / 60, rem % 60, us % 1_000_000)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:06}+00:00",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60,
+        us % 1_000_000
+    )
 }
 
 pub fn validate(t: &TagIn) -> Result<(), String> {
@@ -81,7 +87,10 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
             _ => return None,
         } as u32)
     };
-    let bytes: Vec<u8> = s.bytes().filter(|c| *c != b'=' && !c.is_ascii_whitespace()).collect();
+    let bytes: Vec<u8> = s
+        .bytes()
+        .filter(|c| *c != b'=' && !c.is_ascii_whitespace())
+        .collect();
     let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
     for chunk in bytes.chunks(4) {
         let mut n = 0u32;
@@ -121,8 +130,17 @@ pub fn save(dir: &Path, t: TagIn) -> Result<TagOut, String> {
         screenshot_file,
         tokens_spent: 0,
     };
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("qa-tags.jsonl")).map_err(|e| e.to_string())?;
-    writeln!(f, "{}", serde_json::to_string(&out).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("qa-tags.jsonl"))
+        .map_err(|e| e.to_string())?;
+    writeln!(
+        f,
+        "{}",
+        serde_json::to_string(&out).map_err(|e| e.to_string())?
+    )
+    .map_err(|e| e.to_string())?;
     Ok(out)
 }
 

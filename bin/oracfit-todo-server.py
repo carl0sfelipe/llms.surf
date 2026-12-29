@@ -78,7 +78,7 @@ def _ring_token(text: str) -> str:
 
 # A state the backlog negates ("not done") carries no hint of either status.
 _NEGATED_RE = re.compile(
-    r"\b(?:n[aã]o|not|never)\s+(?:\w+\s+){0,2}(?:feito|fechad|done|conclu|entregue|closed"  # english-ok: negation and status words a backlog Estado cell is written in
+    r"\b(?:n(?:a|ã)o|not|never)\s+(?:\w+\s+){0,2}(?:feito|fechad|done|conclu|entregue|closed"  # english-ok: negation and status words a backlog Estado cell is written in
     r"|abert|andamento|doing|wip|progress|open)")
 
 
