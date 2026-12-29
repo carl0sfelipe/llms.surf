@@ -27,6 +27,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import string
 import subprocess
 import sys
@@ -268,12 +269,15 @@ def overlay_hidden(hidden_dir: Path | None, dest: Path) -> None:
 
 
 def run_oracle(command: str, cwd: Path, timeout_s: float) -> tuple[bool, str]:
+    proc = subprocess.Popen(["bash", "-c", command], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, start_new_session=True)
     try:
-        proc = subprocess.run(["bash", "-c", command], cwd=cwd, capture_output=True, text=True,
-                              timeout=timeout_s, check=False)
+        out, err = proc.communicate(timeout=timeout_s)
     except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)  # what the oracle started must not outlive it
+        proc.communicate()
         return False, "oracle_timeout"
-    tail = "\n".join((proc.stdout + proc.stderr).splitlines()[-20:])
+    tail = "\n".join((out + err).splitlines()[-20:])
     return proc.returncode == 0, tail
 
 

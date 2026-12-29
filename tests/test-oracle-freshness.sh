@@ -40,6 +40,16 @@ file_mtime() {
 touch_epoch() {  # touch_epoch <arquivo> <epoch>
   touch -d "@$2" "$1" 2>/dev/null || touch -t "$(date -r "$2" +%Y%m%d%H%M.%S 2>/dev/null)" "$1"
 }
+# portable sha256 (coreutils on Linux · perl shasum on macOS) — same hash on
+# both; without it Linux left BEFORE/AFTER empty and the poison integrity
+# check compared empty-to-empty (blind sensor)
+file_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    shasum -a 256 "$1" | awk '{print $1}'
+  fi
+}
 bad()  { echo "FAIL: $1"; FAIL=$((FAIL+1)); }
 
 # Veneno real — somente LEITURA, nunca modificar. Hash esperado travado no teste.
@@ -127,7 +137,7 @@ unset ORACFIT_RUN_ID ORACFIT_RUN_STARTED_AT
 if [ ! -f "$POISON" ]; then
   bad "veneno real não encontrado em $POISON — fixture do DoD sumiu"
 else
-  BEFORE_SHA=$(shasum -a 256 "$POISON" | awk '{print $1}')
+  BEFORE_SHA=$(file_sha256 "$POISON")
   BEFORE_MTIME=$(file_mtime "$POISON")
   [ -n "$BEFORE_MTIME" ] || bad "file_mtime vazio no Linux/BSD — sensor de integridade cego"
 
@@ -139,7 +149,7 @@ else
   fi
   unset ORACFIT_RUN_ID ORACFIT_RUN_STARTED_AT
 
-  AFTER_SHA=$(shasum -a 256 "$POISON" | awk '{print $1}')
+  AFTER_SHA=$(file_sha256 "$POISON")
   AFTER_MTIME=$(file_mtime "$POISON")
   if [ "$BEFORE_SHA" != "$AFTER_SHA" ]; then
     bad "veneno teve sha alterado: $BEFORE_SHA → $AFTER_SHA (PROIBIDO tocar o veneno)"

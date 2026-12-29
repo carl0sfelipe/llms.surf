@@ -89,6 +89,9 @@ def parse_step(raw: str) -> dict | str:
             step["href"] = href
         elif part.startswith("copy="):
             step["copy"] = part[5:]
+        else:
+            # never drop it silently: the text of the step would be cut here
+            return "step has a part that is neither href= nor copy="
     return step
 
 
@@ -205,7 +208,9 @@ def _iter_events(path: Path):
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return
-    for line in text.splitlines():
+    # only \n ends an event: U+2028, U+2029 and U+0085 are legal inside a JSON string,
+    # and str.splitlines() would cut the line there and lose the event
+    for line in text.split("\n"):
         line = line.strip()
         if not line:
             continue
@@ -217,8 +222,10 @@ def _iter_events(path: Path):
             yield ev
 
 
-def replay(path: Path) -> dict[str, dict]:
+def replay(path: Path, include_snoozed: bool = False) -> dict[str, dict]:
     """Ações abertas, mais antiga primeiro. add com id repetido substitui."""
+    # include_snoozed=True also returns the actions a snooze is hiding: they are
+    # still open, and `done` has to reach them.
     items: dict[str, dict] = {}
     for ev in _iter_events(path):
         typ = ev.get("type")
@@ -264,7 +271,7 @@ def replay(path: Path) -> dict[str, dict]:
         until = rec.get("until")
         if until:
             dt = parse_ts(str(until))
-            if dt is not None and dt > now:
+            if dt is not None and dt > now and not include_snoozed:
                 continue
         open_items[aid] = rec
     return open_items
@@ -368,13 +375,14 @@ def add_action(
     if prioridade not in PRIORIDADES:
         print("prioridade inválida", file=sys.stderr)
         return 2
+    # stored absolute: the panel checks the file from its own folder, not the agent's
     art = ""
     if artifact and str(artifact).strip():
-        art = str(Path(str(artifact).strip()).expanduser())
+        art = str(Path(str(artifact).strip()).expanduser().resolve())
     ctx: list[str] = []
     for c in context or []:
         if c and str(c).strip():
-            ctx.append(str(Path(str(c).strip()).expanduser()))
+            ctx.append(str(Path(str(c).strip()).expanduser().resolve()))
     ev: dict = {
         "type": "add",
         "id": aid,
@@ -400,7 +408,8 @@ def add_action(
 
 
 def close_action(path: Path, aid: str) -> int:
-    if aid not in replay(path):
+    # a snoozed action is hidden from the lists, but it is still open and can be closed
+    if aid not in replay(path, include_snoozed=True):
         print("ação inexistente ou já fechada", file=sys.stderr)
         return 2
     append_event(path, {"type": "done", "id": aid, "ts": now_iso()})

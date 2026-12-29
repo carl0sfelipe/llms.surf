@@ -65,6 +65,54 @@ GUI (2026-08-13) — endpoints READ-ONLY, exceto /api/ring-score:
   /api/gui/incidents   -> incidents/ + saida do incident.sh audit
   /api/gui/registry    -> model-registry.json + core/usage-limits.json
   /api/gui/corte       -> payload do corte-review.py (revisão do corte público)
+  /api/gui/delegations -> the one list of dispatches every page reads (bin/lib_dispatches.py): queue,
+                          connector, runs, ledgers and agent sessions, each once, with its board card
+  /api/gui/delegations/<id> -> one of them with its timeline: thoughts, calls, plan, files, answer;
+                          ?rev= answers {unchanged:true} while nothing changed
+  /api/gui/pace        -> "too fast here": hold, save, wait or spend, per plan (bin/lib_pace_alerts.py)
+  /api/gui/open        -> everything that waits for the owner, from every source, and what was let go
+  /api/gui/archive (POST) -> {op: archive|restore, keys} + X-CSRF-Token: "let it go", valid on every page
+                          (bin/lib_archive.py); nothing is deleted
+  /api/gui/boards, /api/gui/board?id= (GET) -> the Kanban boards kept on this machine (bin/lib_board.py); id=all joins them
+  /api/gui/board/marks (GET) -> per board, what was changed here since the last import, for whoever keeps the original
+  /api/gui/projects (GET, POST) -> the owner's projects: what moves and waits in each, what belongs to none (bin/lib_projects.py)
+  /api/gui/board (POST) -> {board, op: create|update|delete|link|unlink, id, set, dispatch} + X-CSRF-Token
+  /api/gui/board/dispatch (POST) -> hand a card to a queue executor (needs ORACFIT_AGY_ACTIONS=1)
+  /api/agent/session (POST) -> a session, or the quotas ({machine, quotas}: bin/lib_quota_relay.py), reported by bin/session-report.py on another machine; Bearer only
+  /api/gui/cockpit     -> one read-only aggregate: quotas, balances, no-meter plans, activity, GPU,
+                          objectives and wastes, with freshness/error per source (bin/lib_cockpit.py)
+  /api/gui/fronts      -> one card per plan of objetivos.yml: running queue tasks (last live event),
+                          latest answers and media, how many items wait for the owner (bin/lib_fronts.py)
+  /api/gui/media       -> every media file of <queue>/respostas*/midia/ and ORACFIT_MEDIA_DIRS, with
+                          its task (number at the start of the name) and review state (bin/lib_media.py)
+  /api/gui/media/file  -> a media file, only from those folders (real path checked; a link that
+                          leaves them is refused), single `Range` supported (206), type by extension
+  /api/gui/media/review (POST) -> {path, decision: approve|reject, note} appends one line to
+                          <logs-dir>/media-reviews.jsonl; the state of a file is the last decision
+                          for its sha256, so a new or changed file is pending again
+
+SOUNDS (2026-12 — the "Gravar sons" screen, bin/lib_sounds.py) — sounds the AI voice says badly, recorded  # english-ok: screen name
+  by the owner on the phone. ORACFIT_SOUNDS_DIR; voices never leave the machine:
+  /api/gui/sounds       (GET)  {ok, configured, pending, sounds:[{id, say, hint, used_in, example_url,
+                               ready_url, recorded_at}]}
+  /api/gui/sounds/file  (GET/HEAD) ?id=&which=example|ready, by id only
+  /api/gui/sounds?id=   (POST) the raw audio body + X-CSRF-Token; the take is kept as it came and a
+                               cleaned copy is rebuilt
+
+VOTES (2026-12 — the "Votar" screen, bin/lib_votes.py) — the owner scores the videos, the voices and
+  the images, one round at a time, blind (no path, no origin before the vote; the origin comes after):
+  /api/gui/votes       (GET)  {ok, configured, pending, rounds:[{id, question, kind, voted,
+                               last_vote, options:[{id, label, media_url, kind}]}], skipped};
+                               reads ORACFIT_VOTES_DIR (rodadas.json), skipped counts invalid rounds
+  /api/gui/votes/file  (GET/HEAD) the media of one option, by round+option id only (never a browser
+                               path), only inside ORACFIT_VOTES_DIR/media or the gallery folders,
+                               same `Range` handling as the gallery (shared _send_media_file)
+  /api/gui/votes       (POST) {round, choice, scores:{option: 0..10}, comment<=1000} with
+                               X-CSRF-Token appends one line to votos.jsonl (file lock, mode 600,
+                               same file and format the quiz.christmas site writes) and regenerates
+                               votos-export.jsonl; ORACFIT_VOTES_HOOK, when set, runs afterwards in
+                               the background (parsed with shlex, no shell, 60s cap; a hook failure
+                               is logged and never drops the vote)
 
 ARENA (Milestone 4, docs/arena.md) — tournaments from bin/arena_orchestrator.py:
   /api/gui/arena            (GET)  list; local viewers only
@@ -80,14 +128,18 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
+import hmac
 import importlib.util
 import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from functools import partial
@@ -107,6 +159,87 @@ ADAPTER_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 MIN_TOKEN_LEN = 16
 AUTH_COOKIE = "oracfit_auth"
 AUTH_COOKIE_MAX_AGE = 30 * 24 * 3600
+# A session cookie older than this many seconds is renewed on the next request, so a panel used
+# at least once a month never asks for the password again.
+AUTH_COOKIE_RENEW_AFTER = 24 * 3600
+
+
+def _session_key(token: str) -> bytes:
+    """Derived from the panel token: sessions survive a restart, and changing the token ends them."""
+    return hashlib.sha256(b"llms-surf-session:" + token.encode("utf-8")).digest()
+
+
+lib_session_key = _session_key
+
+
+def make_session(token: str, now: float | None = None) -> str:
+    """Signed session value: v1.<expiry>.<hmac>. The token itself never goes into the cookie."""
+    exp = int(now if now is not None else time.time()) + AUTH_COOKIE_MAX_AGE
+    mac = hmac.new(_session_key(token), f"v1.{exp}".encode(), hashlib.sha256).hexdigest()
+    return f"v1.{exp}.{mac}"
+
+
+def check_session(token: str, value: str, now: float | None = None) -> int | None:
+    """Expiry of a valid, unexpired session value, else None."""
+    parts = value.split(".")
+    if len(parts) != 3 or parts[0] != "v1" or not parts[1].isdigit():
+        return None
+    exp = int(parts[1])
+    if exp < (now if now is not None else time.time()):
+        return None
+    want = hmac.new(_session_key(token), f"v1.{exp}".encode(), hashlib.sha256).hexdigest()
+    return exp if secrets.compare_digest(parts[2], want) else None
+
+NEXT_PATH_RE = re.compile(r"^/(?![/\\])[A-Za-z0-9._~/-]*(\?[A-Za-z0-9._~=&%+-]*)?$")
+
+
+def safe_next(raw) -> str:
+    """Where to go after login: a local path of this panel, or /home.html. Never another host:
+    no scheme, no '//', no backslash, no '..', not the login page itself (open redirect guard)."""
+    if not isinstance(raw, str) or len(raw) > 512 or not NEXT_PATH_RE.match(raw):
+        return "/home.html"
+    path = raw.split("?", 1)[0]
+    if ".." in path or path.rstrip("/") in ("/login", ""):
+        return "/home.html"
+    return raw
+
+
+def active_delegations(root: Path, logs_dir: Path, agy_queue: Path | None, active_runs: list[dict]) -> list[dict]:
+    """Running and queued delegations for the home page (agents on every machine), minus the ones
+    whose dispatch run is already listed among the live runs. Never raises: home must load."""
+    try:
+        items = lib_dispatches.build(root, logs_dir, agy_queue)["items"]
+    except Exception:  # noqa: BLE001
+        return []
+    live = {str(r.get("run_id", "")) for r in active_runs}
+    out = []
+    for it in items:
+        if it.get("state") not in ("running", "queued"):
+            continue
+        if it.get("run_id") and it["run_id"] in live:
+            continue
+        out.append({k: it.get(k) for k in ("id", "title", "agent", "machine", "model", "state",
+                                           "updated_at", "live_tail", "card")})
+    return out
+
+
+def waiting_payload(logs_dir: Path, agy_queue: Path | None) -> dict:
+    """What waits for the owner, for the home page. Never raises: when the check fails it says so
+    instead of counting zero (a wrong 'nothing waits' is worse than a visible failure)."""
+    try:
+        return lib_fronts.waiting(logs_dir, agy_queue)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
+
+
+def login_location(path: str, query: str = "") -> str:
+    """/login?next=<the page that was asked for>, only when that page is a safe local path."""
+    target = path + (f"?{query}" if query else "")
+    nxt = safe_next(target)
+    if nxt == "/home.html" and target != "/home.html":
+        return "/login"
+    return "/login?next=" + quote(nxt, safe="")
+
 
 LOGIN_PAGE = """<!DOCTYPE html>
 <html lang="pt-BR">
@@ -128,22 +261,22 @@ button{padding:12px;border-radius:8px;border:0;background:#FFB800;color:#0B1120;
 </style>
 </head>
 <body>
-<form id="f">
+<form id="f" method="post" action="/login">
   <h1>ORACFIT</h1>
   <p>Esta GUI está protegida por token.</p>
-  <input type="password" id="t" autocomplete="current-password" autofocus>
+  <label for="u" style="font-size:12px;color:#8BA3C7">user</label>
+  <input type="text" id="u" name="username" value="painel" autocomplete="username" readonly>
+  <label for="t" style="font-size:12px;color:#8BA3C7">password</label>
+  <input type="password" id="t" name="password" autocomplete="current-password" required autofocus>
+  <input type="hidden" id="n" name="next" value="">
   <div id="err"></div>
   <button type="submit">entrar</button>
 </form>
 <script>
-document.getElementById("f").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const res = await fetch("/login", {method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({token: document.getElementById("t").value})});
-  if (res.ok) { location.href = "home.html"; return; }
-  document.getElementById("err").textContent = "token errado";
-});
+// A real form POST (no fetch): that is what makes phone browsers offer to save the password.
+const params = new URLSearchParams(location.search);
+document.getElementById("n").value = params.get("next") || "";
+if (params.get("error")) document.getElementById("err").textContent = "wrong password";
 </script>
 </body>
 </html>
@@ -197,6 +330,43 @@ def _load_acao_lib():
 
 
 acao_lib = _load_acao_lib()
+
+# Delegations to-do list + the llms.surf MCP connector (bin/lib_delegations.py, bin/lib_mcp.py).
+if str(BIN_DIR) not in sys.path:
+    sys.path.insert(0, str(BIN_DIR))
+import lib_agy_actions  # noqa: E402
+import lib_archive  # noqa: E402
+import lib_board  # noqa: E402
+import lib_cockpit  # noqa: E402
+import lib_delegations  # noqa: E402
+import lib_dispatches  # noqa: E402
+import lib_fronts  # noqa: E402
+import lib_media  # noqa: E402
+import lib_objectives  # noqa: E402
+import lib_memory  # noqa: E402
+import lib_pace_alerts  # noqa: E402
+import lib_pacing_sources  # noqa: E402
+import lib_secrets  # noqa: E402
+import lib_sessions  # noqa: E402
+import lib_health  # noqa: E402
+import lib_mcp  # noqa: E402
+import lib_sounds  # noqa: E402
+import lib_projects  # noqa: E402
+import lib_quota_relay  # noqa: E402
+import lib_votes  # noqa: E402
+
+MCP_PATH = "/mcp"
+MCP_BODY_MAX = 256 * 1024
+MODEL_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,120}$")
+
+
+def default_agy_queue() -> Path | None:
+    """ORACFIT_AGY_QUEUE, else ~/agy-ponte when it exists, else None (declared as absent)."""
+    env = os.environ.get("ORACFIT_AGY_QUEUE")
+    if env:
+        return Path(env).expanduser()
+    home_queue = Path.home() / "agy-ponte"
+    return home_queue if (home_queue / "tarefas").is_dir() else None  # english-ok: queue dir name
 _USAGE_CACHE: tuple[float, dict] | None = None
 _USAGE_CACHE_TTL = 15.0
 _AUDIT_CACHE: tuple[float, dict] | None = None
@@ -221,6 +391,56 @@ def read_jsonl(path: Path) -> list[dict]:
         if isinstance(e, dict):
             out.append(e)
     return out
+
+
+def waste_report(usage_dir: Path, days: int) -> dict:
+    """Failures from usage.jsonl grouped by executor and cause, for the cockpit waste block.
+
+    Only delegate/queue failure rows inside the `days` window count. `repeat` is set when the same
+    (executor, cause) failed at least three times — the threshold at which a repeat earns a rule.
+    """
+    from datetime import datetime
+
+    path = Path(usage_dir) / "usage.jsonl"
+    rows = read_jsonl(path)
+    window_days = max(1, int(days))
+    cutoff = time.time() - window_days * 86400
+    groups: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        if row.get("result") != "failure":
+            continue
+        if row.get("source") not in ("delegate", "queue"):
+            continue
+        ts = row.get("ts")
+        if isinstance(ts, str) and ts:
+            try:
+                stamp = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                if stamp.timestamp() < cutoff:
+                    continue
+            except ValueError:
+                pass
+        extra = row.get("extra")
+        extra = extra if isinstance(extra, dict) else {}
+        executor = str(extra.get("engine") or "unknown")
+        cause = str(extra.get("cause") or "other")
+        seconds = extra.get("seconds")
+        if not isinstance(seconds, (int, float)):
+            seconds = 0
+        group = groups.setdefault((executor, cause), {
+            "executor": executor, "cause": cause,
+            "failures": 0, "minutes_lost": 0.0, "fix": "",
+        })
+        group["failures"] += 1
+        group["minutes_lost"] = round(group["minutes_lost"] + float(seconds) / 60.0, 1)
+        if not group["fix"]:
+            fix = extra.get("fix")
+            if isinstance(fix, str) and fix:
+                group["fix"] = fix
+    items = list(groups.values())
+    for group in items:
+        group["repeat"] = group["failures"] >= 3
+    items.sort(key=lambda g: (-g["failures"], g["executor"], g["cause"]))
+    return {"ok": True, "days": window_days, "waste": items}
 
 
 def checkpoint_sections(path: Path, hide_patterns: list[str]) -> dict[str, str]:
@@ -577,14 +797,15 @@ def normalize_dispatch(source: str, e: dict) -> dict | None:
                 ("oracle", e.get("oracle_status")),
                 ("runner", e.get("runner_exit")),
             ]),
+            "id": lib_dispatches.ledger_id("ledger", e),
             "log_file": e.get("log_file"),
         }
     if source == "escalate":
         return {
-            "source": source, "task": e.get("task_name"),
+            "source": source, "task": e.get("task_name"), "id": lib_dispatches.ledger_id(source, e),
             "model": e.get("model") or e.get("tier") or "",
             "ts": e.get("ts"), "duration_s": e.get("duration_s"),
-            "ok": e.get("result") == "success",
+            "ok": e.get("result") in ("success", "already-passing"),
             "detail": _join_fields([
                 ("tier", e.get("tier")),
                 ("attempt", e.get("attempt")),
@@ -598,7 +819,7 @@ def normalize_dispatch(source: str, e: dict) -> dict | None:
         else:
             detail = ""
         return {
-            "source": source, "task": e.get("run_id"),
+            "source": source, "task": e.get("run_id"), "id": lib_dispatches.ledger_id(source, e),
             "model": f"{len(items)} itens" if items else "",
             "ts": e.get("ts"), "duration_s": e.get("total_s"),
             "ok": bool(total is not None and okn == total),
@@ -770,6 +991,7 @@ def failure_runs(root: Path, logs_dir: Path) -> list[dict]:
     """Falhas sem pass mais recente na mesma task e sem linha em decisions.jsonl."""
     runs = dispatch_sources(root, logs_dir)["runs"]
     decided = _decided_keys(logs_dir)
+    gone = lib_archive.Archive(logs_dir)
     out: list[dict] = []
     for row in runs:
         if row.get("ok"):
@@ -778,17 +1000,19 @@ def failure_runs(root: Path, logs_dir: Path) -> list[dict]:
         if not task:
             continue
         ts = row.get("ts") or ""
-        later_pass = any(
+        # A failure without a time cannot be older than anything: keep it in view.
+        later_pass = bool(ts) and any(
             r.get("ok") and r.get("task") == task and (r.get("ts") or "") > ts
             for r in runs
         )
         if later_pass:
             continue
         key = _run_key(row)
-        if key in decided:
+        if key in decided or gone.has(f"dispatch:{row['id']}"):
             continue
         out.append({
             "run_key": key,
+            "id": row["id"],
             "task": task,
             "when": ts,
             "why_failed": _why_failed(row),
@@ -850,7 +1074,8 @@ def build_gui_steps(
     failures = failure_runs(root, logs_dir)
     specs = pending_specs(workdir, runs, logs_dir)
     acoes_path = owner_actions if owner_actions is not None else acao_lib.resolve_path()
-    abertas = acao_lib.open_list(acoes_path)
+    gone = lib_archive.Archive(logs_dir)
+    abertas = [a for a in acao_lib.open_list(acoes_path) if not gone.has(f"action:{a['id']}")]  # english-ok: name already in use here
 
     modelos = {
         "id": "modelos",
@@ -1087,6 +1312,21 @@ def incident_audit(root: Path) -> dict:
     return payload
 
 
+def auto_incidents(inc_dir: Path) -> list[dict]:
+    """What `incident.sh record` wrote: one entry per cause, latest first, with its last lines."""
+    out = []
+    for path in (inc_dir / "uso").glob("auto-*.md"):
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        meta = dict(ln.split(": ", 1) for ln in lines[:12] if ": " in ln)
+        out.append({"id": path.stem, "title": meta.get("titulo", path.stem),  # english-ok: front matter key
+                    "count": int(meta.get("count", "0")) if meta.get("count", "0").isdigit() else 0,
+                    "last": meta.get("last", ""), "recent": [ln[2:] for ln in lines if ln.startswith("- ")][-5:][::-1]})
+    return sorted(out, key=lambda i: i["last"], reverse=True)
+
+
 def summarize_central_tail(root: Path, n: int = 12) -> list[dict]:
     out = []
     for e in read_jsonl(root / "ledger" / "ledger.jsonl")[-n:]:
@@ -1164,25 +1404,48 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
     auth_token: str | None = None
     dispatch_enabled: bool = False
     owner_actions: Path | None = None
+    agy_queue: Path | None = None
+    # Owner actions on queue tasks (discard / retry / message) write to the queue's git repo:
+    # off unless ORACFIT_AGY_ACTIONS=1 in the service environment.
+    actions_enabled: bool = os.environ.get("ORACFIT_AGY_ACTIONS") == "1"
+    _csrf_secret: bytes = secrets.token_bytes(32)
 
     # ── auth: cookie ou Bearer, comparação tempo-constante ───────────────────
 
     def _authorized(self) -> bool:
         if self.auth_token is None:
             return True
-        supplied = None
         header = self.headers.get("Authorization", "")
         if header.startswith("Bearer "):
             supplied = header[7:].strip()
-        else:
-            for part in self.headers.get("Cookie", "").split(";"):
-                key, _, val = part.strip().partition("=")
-                if key == AUTH_COOKIE:
-                    supplied = val
-                    break
-        if not supplied:
+            return bool(supplied) and secrets.compare_digest(supplied, self.auth_token)
+        cookie = None
+        for part in self.headers.get("Cookie", "").split(";"):
+            key, _, val = part.strip().partition("=")
+            if key == AUTH_COOKIE:
+                cookie = val
+                break
+        if not cookie:
             return False
-        return secrets.compare_digest(supplied, self.auth_token)
+        exp = check_session(self.auth_token, cookie)
+        if exp is not None:
+            # used again: push the expiry forward (sliding 30 days)
+            if exp - time.time() < AUTH_COOKIE_MAX_AGE - AUTH_COOKIE_RENEW_AFTER:
+                self._renew_session = True
+            return True
+        if secrets.compare_digest(cookie, self.auth_token):
+            self._renew_session = True  # old cookie that carried the raw token: swap for a session
+            return True
+        return False
+
+    def _session_cookie(self, value: str, max_age: int) -> str:
+        # SameSite=Lax: coming back from another app or a link keeps the session (Strict dropped it,
+        # so the phone asked for the password every time); cross-site POSTs still carry no cookie.
+        cookie = f"{AUTH_COOKIE}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+        # behind cloudflared the browser only keeps Secure cookies over https
+        if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https":
+            cookie += "; Secure"
+        return cookie
 
     def _deny_json(self) -> None:
         self._json_response(401, {
@@ -1214,19 +1477,41 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(LOGIN_PAGE)
 
+    def _handle_login_form(self) -> None:
+        """Real form POST from the login page, so phone browsers offer to save the password."""
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length <= 0 or length > JSON_BODY_MAX:
+            self.send_error(400, "bad content-length")
+            return
+        fields = parse_qs(self.rfile.read(length).decode("utf-8", "replace"), keep_blank_values=True)
+        token = (fields.get("password") or [""])[0]
+        nxt = safe_next((fields.get("next") or [""])[0])
+        self.send_response(303)
+        if token and self.auth_token and secrets.compare_digest(token, self.auth_token):
+            self.send_header("Set-Cookie", self._session_cookie(make_session(self.auth_token),
+                                                                AUTH_COOKIE_MAX_AGE))
+            self.send_header("Location", nxt)
+        else:
+            self.send_header("Location", "/login?error=1" +
+                             (f"&next={quote(nxt, safe='')}" if nxt != "/home.html" else ""))
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _handle_logout(self) -> None:
+        self.send_response(303)
+        self.send_header("Set-Cookie", self._session_cookie("", 0))
+        self.send_header("Location", "/login")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def _handle_login(self, body: dict) -> None:
         token = str(body.get("token", ""))
         if not token or not self.auth_token \
                 or not secrets.compare_digest(token, self.auth_token):
             self._deny_json()
             return
-        cookie = (f"{AUTH_COOKIE}={self.auth_token}; Path=/; HttpOnly; "
-                  f"SameSite=Strict; Max-Age={AUTH_COOKIE_MAX_AGE}")
-        # atrás do cloudflared o navegador só guarda Secure em https — sem
-        # isso o login nunca "pega" no túnel
-        if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https":
-            cookie += "; Secure"
-        out = json.dumps({"ok": True}).encode("utf-8")
+        cookie = self._session_cookie(make_session(self.auth_token), AUTH_COOKIE_MAX_AGE)
+        out = json.dumps({"ok": True, "next": safe_next(body.get("next"))}).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Set-Cookie", cookie)
@@ -1378,7 +1663,13 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
 
     def _handle_rings(self) -> None:
         if self.ring_target is None:
-            self._json_response(404, {"ok": False, "error": "GUI subiu sem --ring-target (rode: oracfit hitl <target-dir>)"})
+            # No project linked to this panel is a normal state, not an error
+            # (the HITL page explains it and teaches how to link one).
+            self._json_response(200, {
+                "ok": True,
+                "configured": False,
+                "reason": "panel started without --ring-target: no project is linked to this GUI",
+            })
             return
         try:
             data = extract_target_rings(self.ring_target)
@@ -1390,6 +1681,15 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         data["ok"] = True
         self._json_response(200, data)
+
+    def _handle_gui_cockpit(self) -> None:
+        """One aggregated read for the owner's cockpit; a reader bug must not blank the panel."""
+        try:
+            payload = lib_cockpit.snapshot(self.logs_dir, self.agy_queue)
+        except Exception as exc:  # noqa: BLE001 — a reader bug must not take the whole page down
+            self._json_response(500, {"ok": False, "error": f"cockpit failed: {exc}"})
+            return
+        self._json_response(200, payload)
 
     def _handle_gui_home(self) -> None:
         root = self.oracfit_root
@@ -1415,15 +1715,18 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
                 to_score = extract_target_rings(self.ring_target)["to_score"]
             except Exception:
                 to_score = None
+        active_runs = active_runs_from_events(self.logs_dir)
         self._json_response(200, {
             "ok": True,
-            "active_runs": active_runs_from_events(self.logs_dir),
+            "active_runs": active_runs,
+            "active_delegations": active_delegations(root, self.logs_dir, self.agy_queue, active_runs),
             "open_rings": open_rings,
             "to_score": to_score,
             "ring_target": str(self.ring_target) if self.ring_target else None,
             "central_tail": summarize_central_tail(root),
             "disk": {"free_gb": free_gb, "level": disk_level},
             "audit": incident_audit(root),
+            "waiting": waiting_payload(self.logs_dir, self.agy_queue),
         })
 
     def _owner_actions_path(self) -> Path:
@@ -1432,7 +1735,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         return acao_lib.resolve_path()
 
     def _steps_payload(self) -> dict:
-        return build_gui_steps(
+        steps = build_gui_steps(
             self.oracfit_root,
             self.logs_dir,
             self.ring_target,
@@ -1440,6 +1743,9 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self._gui_workdir(),
             self._owner_actions_path(),
         )
+        # so this page never says "all done" while another one lists what waits
+        steps["waiting"] = waiting_payload(self.logs_dir, self.agy_queue).get("total", 0)
+        return steps
 
     def _handle_gui_steps(self) -> None:
         self._json_response(200, self._steps_payload())
@@ -1453,8 +1759,8 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if choice not in DECIDE_CHOICES:
             self._json_response(400, {"ok": False, "error": "escolha inválida"})
             return
-        keys = {f["run_key"] for f in failure_runs(self.oracfit_root, self.logs_dir)}
-        if run_key not in keys:
+        failures = {f["run_key"]: f for f in failure_runs(self.oracfit_root, self.logs_dir)}
+        if run_key not in failures:
             self._json_response(400, {"ok": False,
                                       "error": "essa falha não existe ou já foi decidida"})
             return
@@ -1464,6 +1770,10 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         with dest.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": ts, "run_key": run_key, "choice": choice},
                                ensure_ascii=False) + "\n")
+        if choice == "descartar":  # english-ok: the choice id; letting it go here lets it go on every page
+            lib_archive.write(self.logs_dir, "archive", [f"dispatch:{failures[run_key]['id']}"],
+                              {f"dispatch:{failures[run_key]['id']}": failures[run_key]["task"]})
+            lib_dispatches.forget()
         next_id = self._steps_payload()["current"]
         self._json_response(200, {"ok": True, "next": next_id})
 
@@ -1583,8 +1893,23 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
                 items.append({"name": f.stem, "title": title, "path": str(f),
                               "mtime": f.stat().st_mtime})
         items.sort(key=lambda i: i["mtime"], reverse=True)
-        self._json_response(200, {"ok": True, "incidents": items[:40],
+        self._json_response(200, {"ok": True, "incidents": items[:40], "auto": auto_incidents(inc_dir),
                                   "total": len(items), "audit": incident_audit(self.oracfit_root)})
+
+    def _handle_gui_waste(self, qs: dict) -> None:
+        """GET /api/gui/waste?days=N — wasted dispatches from usage.jsonl, by executor and cause."""
+        days = 7
+        raw = (qs.get("days") or ["7"])[0]
+        try:
+            days = max(1, int(raw))
+        except (TypeError, ValueError):
+            days = 7
+        usage_dir = Path(os.environ.get("ORACFIT_USAGE_DIR", self.oracfit_root / ".dispatch" / "usage"))
+        try:
+            payload = waste_report(usage_dir, days)
+        except Exception as exc:  # noqa: BLE001
+            payload = {"ok": False, "error": str(exc)}
+        self._json_response(200, payload)
 
     def _handle_gui_freellmapi(self) -> None:
         """Read-only FreeLLMAPI gateway status. Provider keys live only in the gateway;
@@ -1794,6 +2119,12 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self._json_response(400, {"ok": False, "error": f"spec {spec!r} não é um .md existente dentro de {workdir}"})
             return
 
+        status, payload = self._launch_dispatch(workdir, adapter, mode, resolved, task)
+        self._json_response(status, payload)
+
+    def _launch_dispatch(self, workdir: Path, adapter: str, mode: str, spec: Path, task: str,
+                         model_ref: str = "") -> tuple[int, dict]:
+        """Start one real dispatch (validated by the caller); used by the GUI form and by MCP."""
         # mesmo mecanismo do terminal: daemon start (double-fork+setsid,
         # imune à morte da GUI/sessão) + launcher que sourceia o adapter
         ts = time.strftime("%Y%m%d-%H%M%S")
@@ -1801,32 +2132,436 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         cmd = [
             "bash", str(self.oracfit_root / "bin" / "oracfit-daemon.sh"), "start", str(log),
             "bash", str(self.oracfit_root / "bin" / "oracfit-dispatch-gui.sh"),
-            adapter, mode, str(resolved), task,
+            adapter, mode, str(spec), task,
         ]
+        env = {**os.environ, "ORACFIT_WORKDIR": str(workdir)}
+        if model_ref:
+            env["DISPATCH_MODEL_REF"] = model_ref
         try:
             proc = subprocess.run(
-                cmd, cwd=str(workdir), timeout=60, capture_output=True, text=True,
-                env={**os.environ, "ORACFIT_WORKDIR": str(workdir)},
+                cmd, cwd=str(workdir), timeout=60, capture_output=True, text=True, env=env,
             )
         except subprocess.TimeoutExpired:
-            self._json_response(500, {"ok": False, "error": "daemon start estourou 60s"})
-            return
+            return 500, {"ok": False, "error": "daemon start estourou 60s"}
         if proc.returncode != 0:
             detail = " · ".join((proc.stderr.strip() or proc.stdout.strip()).splitlines()[-3:])
-            self._json_response(500, {"ok": False, "exit": proc.returncode,
-                                      "error": detail or f"daemon start saiu {proc.returncode} sem mensagem"})
-            return
-        self._json_response(200, {
+            return 500, {"ok": False, "exit": proc.returncode,
+                         "error": detail or f"daemon start exited {proc.returncode} without a message"}
+        return 200, {
             "ok": True, "task": task, "mode": mode, "adapter": adapter,
-            "spec": str(resolved), "log": str(log), "pid_file": f"{log}.pid",
+            "spec": str(spec), "log": str(log), "pid_file": f"{log}.pid",
             "watch": "index.html",
             "hint": "acompanhe em Run ao vivo; o run entra no events.jsonl em segundos",
-        })
+        }
+
+    # ── owner actions on queue tasks + live feed ─────────────────────────────
+    def _csrf_token(self) -> str:
+        key = lib_session_key(self.auth_token) if self.auth_token else self._csrf_secret
+        return hmac.new(key, b"llms-surf-csrf", hashlib.sha256).hexdigest()[:40]
+
+    def _same_origin(self) -> bool:
+        """A browser always sends Origin on a cross-site POST; when present it must be this host."""
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").lower()
+        return urlparse(origin).netloc.lower() == host
+
+    def _handle_delegation_action(self) -> None:
+        if not self.actions_enabled:
+            self._json_response(403, {"ok": False, "error": "actions are off on this panel "
+                                      "(set ORACFIT_AGY_ACTIONS=1 in the service and restart it)"})
+            return
+        supplied = self.headers.get("X-CSRF-Token", "")
+        if not supplied or not secrets.compare_digest(supplied, self._csrf_token()) or not self._same_origin():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if self.agy_queue is None:
+            self._json_response(404, {"ok": False, "error": "no Antigravity queue configured"})
+            return
+        action = str(body.get("action", ""))
+        did = str(body.get("id", ""))
+        if action == "discard" and body.get("confirm") is not True:
+            self._json_response(400, {"ok": False, "error": "discard needs confirm: true"})
+            return
+        try:
+            if action == "start":
+                out = lib_agy_actions.start(self.agy_queue, did)
+            else:
+                out = lib_agy_actions.run(self.agy_queue, did, action, str(body.get("text", "")))
+        except lib_agy_actions.ActionError as exc:
+            lib_agy_actions.record(self.logs_dir, {"action": action, "id": did, "ok": False,
+                                                   "error": str(exc)})
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        except subprocess.TimeoutExpired:
+            self._json_response(504, {"ok": False, "error": "git took too long; try again"})
+            return
+        lib_agy_actions.record(self.logs_dir, {**out, "text_chars": len(str(body.get("text", "")))})
+        lib_dispatches.forget()
+        self._json_response(200, out)
+
+    # ── the one list of dispatches, the boards, sessions of other machines ───
+    def _take_boards(self) -> None:
+        for problem in lib_board.take_inbox(self.logs_dir, self.agy_queue / "boards" if self.agy_queue else None):
+            print(f"[board inbox] {problem}", flush=True)
+
+    def _dispatches(self) -> dict:
+        self._take_boards()
+        return lib_dispatches.build(self.oracfit_root, self.logs_dir, self.agy_queue)
+
+    def _projects(self) -> dict[str, dict]:
+        self._take_boards()
+        return lib_projects.registry(self.logs_dir, lib_board.titles(self.logs_dir))
+
+    def _handle_projects(self) -> None:
+        projects, items = self._projects(), self._dispatches()["items"]
+        boards = {name: lib_board.payload(self.logs_dir, name, items) for name in lib_board.names(self.logs_dir)}
+        memory = lib_memory.read()
+        self._json_response(200, {"ok": True, **lib_projects.overview(projects, items, boards, self._open_things()["things"], lib_memory.projects()),
+                                  "memory": {k: memory[k] for k in ("on", "at", "error")}})
+
+    def _handle_project_write(self) -> None:
+        body = self._csrf_body()
+        if body is None:
+            return
+        changes = body.get("set")
+        try:
+            project = lib_projects.write(self.logs_dir, str(body.get("id", "")), changes if isinstance(changes, dict) else {})
+        except lib_projects.ProjectError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        lib_dispatches.forget()
+        self._json_response(200, {"ok": True, "project": project})
+
+    def _handle_board_marks(self) -> None:
+        """What was changed here and the file each board came from does not have yet (session-report --marks-to)."""
+        self._json_response(200, {"ok": True, "boards": [lib_board.marks(self.logs_dir, name) for name in lib_board.names(self.logs_dir)]})
+
+    def _handle_board_read(self, qs: dict[str, list[str]]) -> None:
+        board = (qs.get("id") or [""])[0]
+        try:
+            items, alerts = self._dispatches()["items"], self._pace_alerts()
+            payload = (lib_board.general(self.logs_dir, items, self._projects(), alerts) if board == lib_board.ALL
+                       else lib_board.payload(self.logs_dir, board, items, alerts))
+        except lib_board.BoardError as exc:
+            self._json_response(404, {"ok": False, "error": str(exc)})
+            return
+        payload["dispatch_from_board"] = {
+            "enabled": self.actions_enabled and self.agy_queue is not None,
+            "machines": [m for m, _t, _a in lib_delegations.agy_queues(self.agy_queue)] if self.agy_queue else [],
+            "executors": [{"id": e, "model": lib_delegations.QUEUE_EXECUTOR_MODELS.get(e, "")} for e in lib_agy_actions.EXECUTORS]}
+        rev = lib_dispatches.revision(payload)
+        if (qs.get("rev") or [""])[0] == rev:
+            self._json_response(200, {"ok": True, "rev": rev, "unchanged": True})
+            return
+        self._json_response(200, {**payload, "rev": rev})
+
+    _pace: dict = {"at": 0.0, "alerts": [], "reading": None}
+    _pace_lock = threading.Lock()
+
+    def _pace_alerts(self) -> list[dict]:
+        """What each plan's pace asks for now (lib_pace_alerts). Reading every meter can take seconds
+        (some ask a service, one walks a git history), so it happens in the background, at most twice a
+        minute, and a page gets the last answer; only the very first one waits, and not for long."""
+        state, lock = OracfitPanelHandler._pace, OracfitPanelHandler._pace_lock
+
+        def read() -> None:
+            alerts = state["alerts"]
+            try:
+                alerts = lib_pace_alerts.build(lib_quota_relay.build(self.logs_dir, self.agy_queue)["subscriptions"])
+            except Exception as exc:  # noqa: BLE001 — a meter that fails must not take a page down
+                print(f"pace alerts failed: {exc}", flush=True)
+            with lock:
+                state.update({"at": time.monotonic(), "alerts": alerts, "reading": None})
+
+        with lock:
+            first = not state["at"]
+            if state["reading"] is None and (first or time.monotonic() - state["at"] > 30):
+                state["reading"] = threading.Thread(target=read, name="pace-alerts", daemon=True)
+                state["reading"].start()
+            reading = state["reading"]
+        if first and reading is not None:
+            reading.join(1.5)
+        return state["alerts"]
+
+    def _open_things(self) -> dict:
+        """Everything that waits for the owner, from every source (lib_archive.open_things)."""
+        items = self._dispatches()["items"]
+        bodies = lib_delegations.build(self.logs_dir, self.agy_queue, include_body=True)["items"]
+        boards = [{"id": name, "cards": lib_board.deciding(self.logs_dir, name)} for name in lib_board.names(self.logs_dir)]
+        gone = lib_archive.Archive(self.logs_dir)
+        return lib_archive.open_things(
+            items, lib_fronts.reply_rows(self.logs_dir, bodies, self.agy_queue),
+            lib_media.build(self.logs_dir, self.agy_queue, items=bodies)["items"], lib_votes.payload(self.agy_queue, gone).get("rounds") or [],
+            self._media_plans(), acao_lib.open_list(self._owner_actions_path()), boards, gone, projects=self._projects())
+
+    def _handle_open_things(self) -> None:
+        try:
+            found = self._open_things()
+        except Exception as exc:  # noqa: BLE001 — a wrong "nothing waits" is worse than a visible failure
+            self._json_response(500, {"ok": False, "error": str(exc)})
+            return
+        entries = lib_archive.Archive(self.logs_dir).entries
+        archived = sorted(({"key": k, **e} for k, e in entries.items()), key=lambda e: e["ts"], reverse=True)
+        self._json_response(200, {"ok": True, **found, "archived": archived[:500], "archived_total": len(archived),
+                                  "actions_enabled": self.actions_enabled})
+
+    def _handle_archive(self) -> None:
+        """Let things go, or bring them back. A task still in the queue would run anyway, so it also
+        leaves the queue (its file moves to the discarded folder) when actions are on."""
+        body = self._csrf_body()
+        if body is None:
+            return
+        op, keys = str(body.get("op", "")), body.get("keys")
+        notes: list[str] = []
+        still_queued: list[str] = []  # left every list, but the queue may still run it
+        try:
+            if op == "archive" and isinstance(keys, list):
+                things = {k: t for t in self._open_things()["things"] for k in t["keys"]}
+                queued = {f"dispatch:{it['id']}": it for it in self._dispatches()["items"] if it["state"] == "queued" and it["source"] == "agy-ponte"}
+                titles = {it_key: str((things.get(it_key) or {}).get("title") or "") for it_key in keys if isinstance(it_key, str)}
+                for key in keys:
+                    if isinstance(key, str) and not titles.get(key):
+                        found = lib_dispatches.find(self.oracfit_root, self.logs_dir, self.agy_queue, key.removeprefix("dispatch:"))
+                        titles[key] = found["title"] if found else key.split(":", 1)[-1]
+                discarded = []
+                for key in [k for k in keys if k in queued]:
+                    if not self.actions_enabled:
+                        still_queued.append(queued[key]["title"])
+                        continue
+                    try:
+                        lib_agy_actions.run(self.agy_queue, queued[key]["id"], "discard")
+                        discarded.append(key)
+                    except (lib_agy_actions.ActionError, subprocess.TimeoutExpired) as exc:
+                        still_queued.append(queued[key]["title"])
+                        notes.append(str(exc))
+                out = lib_archive.write(self.logs_dir, op, keys, titles, discarded)
+            else:
+                before = lib_archive.Archive(self.logs_dir).entries
+                out = lib_archive.write(self.logs_dir, op, keys)
+                for key in out["keys"]:
+                    if (before.get(key) or {}).get("discarded") and self.agy_queue is not None:
+                        try:
+                            lib_agy_actions.undiscard(self.agy_queue, key.removeprefix("dispatch:"))
+                        except (lib_agy_actions.ActionError, subprocess.TimeoutExpired) as exc:
+                            notes.append(str(exc))
+        except ValueError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        lib_dispatches.forget()
+        self._json_response(200, {**out, "notes": notes, "still_queued": still_queued})
+
+    def _csrf_body(self) -> dict | None:
+        """The JSON body of a write from the page, or None after answering why not."""
+        if not self._csrf_ok():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return None
+        return self._read_json_body()
+
+    def _handle_board_write(self) -> None:
+        body = self._csrf_body()
+        if body is None:
+            return
+        changes = body.get("set")
+        try:
+            card = lib_board.apply(self.logs_dir, str(body.get("board", "")), str(body.get("op", "")), str(body.get("id", "")),
+                                   changes if isinstance(changes, dict) else {}, str(body.get("dispatch", "")))
+        except lib_board.BoardError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        lib_dispatches.forget()
+        self._json_response(200, {"ok": True, "card": card})
+
+    def _handle_board_dispatch(self) -> None:
+        """Hand a card to an agent: writes a queue task that carries the card's id."""
+        if not self.actions_enabled or self.agy_queue is None:
+            self._json_response(403, {"ok": False, "error": "actions are off on this panel "
+                                      "(set ORACFIT_AGY_ACTIONS=1 in the service and restart it)"})
+            return
+        body = self._csrf_body()
+        if body is None:
+            return
+        board, cid = str(body.get("board", "")), str(body.get("id", ""))
+        try:
+            data = lib_board.load(self.logs_dir, board)
+            card = data["cards"].get(cid) if data else None
+            if card is None:
+                raise lib_board.BoardError("no such card")
+            title = f"{card['num']} {card['title']}".strip()
+            out = lib_agy_actions.create(self.agy_queue, str(body.get("machine", "")), title, str(body.get("text", "")),
+                                         str(body.get("executor", "")), str(body.get("folder", "")), f"{board}/{cid}", body.get("park") is True)
+            lib_board.apply(self.logs_dir, board, "link", cid, dispatch=out["id"])
+        except (lib_board.BoardError, lib_agy_actions.ActionError) as exc:
+            lib_agy_actions.record(self.logs_dir, {"action": "create", "card": f"{board}/{cid}"[:120], "ok": False, "error": str(exc)})
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        except subprocess.TimeoutExpired:
+            self._json_response(504, {"ok": False, "error": "git took too long; try again"})
+            return
+        lib_agy_actions.record(self.logs_dir, {**out, "card": f"{board}/{cid}"})
+        lib_dispatches.forget()
+        self._json_response(200, out)
+
+    def _handle_agent_session(self) -> None:
+        """bin/session-report.py on another machine: only with the token in the Authorization header, so
+        a page open in the owner's browser cannot post here with the cookie."""
+        header = self.headers.get("Authorization", "")
+        if self.auth_token is None or not header.startswith("Bearer "):
+            self._json_response(403, {"ok": False, "error": "needs a panel with a token, sent as Authorization: Bearer"})
+            return
+        body = self._read_json_body(lib_sessions.REMOTE_BODY_MAX)
+        if body is None:
+            return
+        try:
+            if isinstance(body.get("quotas"), dict):
+                out = lib_quota_relay.save(self.logs_dir, str(body.get("machine") or ""), body["quotas"])
+            else:
+                out = lib_sessions.save_remote(self.logs_dir, body)
+        except ValueError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        lib_dispatches.forget()
+        self._json_response(200, out)
+
+    def _handle_keys(self) -> None:
+        """Set, remove or test a provider key. The value is never echoed, logged or audited."""
+        supplied = self.headers.get("X-CSRF-Token", "")
+        if not supplied or not secrets.compare_digest(supplied, self._csrf_token()) or not self._same_origin():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        action = str(body.get("action", ""))
+        pid = str(body.get("provider", ""))
+        try:
+            if action == "set":
+                out = lib_secrets.set_key(pid, str(body.get("value", "")))
+            elif action == "delete":
+                out = lib_secrets.delete_key(pid)
+            elif action == "test":
+                out = lib_secrets.test_key(pid)
+            elif action == "add_plan":
+                out = lib_secrets.add_plan(body.get("plan") if isinstance(body.get("plan"), dict) else {})
+                pid = out.get("id", "")
+            elif action == "remove_plan":
+                out = lib_secrets.remove_plan(pid)
+            else:
+                raise ValueError("action must be set, delete, test, add_plan or remove_plan")
+        except ValueError as exc:
+            self._keys_audit(pid, action, False, str(exc))
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        except OSError as exc:
+            self._keys_audit(pid, action, False, type(exc).__name__)
+            self._json_response(500, {"ok": False, "error": f"could not write the secrets file ({type(exc).__name__})"})
+            return
+        self._keys_audit(pid, action, bool(out.get("ok")), out.get("result") or "")
+        self._json_response(200, out)
+
+    def _keys_audit(self, pid: str, action: str, ok: bool, result: str) -> None:
+        entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "provider": pid[:60],
+                 "action": action[:12], "ok": ok, "result": str(result)[:120]}
+        try:
+            with (self.logs_dir / "keys-audit.jsonl").open("a", encoding="utf-8") as f:
+                f.write(json.dumps(entry) + "\n")
+        except OSError:
+            pass
+
+    def _handle_live(self, qs: dict) -> None:
+        did = (qs.get("id") or [""])[0]
+        try:
+            offset = int((qs.get("offset") or ["0"])[0])
+        except ValueError:
+            offset = 0
+        m = lib_agy_actions.ID_RE.match(did)
+        if not m or self.agy_queue is None:
+            self._json_response(400, {"ok": False, "error": "live feed needs an Antigravity task id"})
+            return
+        machine, name = m.group(1), m.group(2)
+        for mach, _tasks, answers in lib_delegations.agy_queues(self.agy_queue):
+            if mach == machine:
+                out = lib_delegations.read_live(lib_delegations.live_path(answers, name), offset)
+                item = lib_delegations.get(self.logs_dir, did, self.agy_queue)
+                out.update({"ok": True, "id": did, "state": item["state"] if item else None})
+                self._json_response(200, out)
+                return
+        self._json_response(404, {"ok": False, "error": f"no queue for machine {machine!r}"})
+
+    # ── llms.surf connector (MCP over Streamable HTTP, JSON answers) ─────────
+    def _mcp_authorized(self, path: str) -> bool:
+        """Cookie/Bearer like the rest of the panel, or the token as the last path segment
+        (/mcp/<token>): claude.ai custom connectors take a URL and no static header."""
+        if self.auth_token is None or self._authorized():
+            return True
+        supplied = path[len(MCP_PATH) + 1:] if path.startswith(MCP_PATH + "/") else ""
+        return bool(supplied) and secrets.compare_digest(supplied, self.auth_token)
+
+    def _mcp_dispatch(self, adapter: str, mode: str, spec: Path, task: str, model: str) -> dict:
+        if not self.dispatch_enabled:
+            return {"ok": False, "error": "dispatch is off (start the panel with --enable-dispatch)"}
+        workdir = self._gui_workdir()
+        if workdir is None:
+            return {"ok": False, "error": f"logs-dir {self.logs_dir} is not <workdir>/.dispatch/logs"}
+        if not MODE_ID_RE.match(mode):
+            return {"ok": False, "error": f"invalid mode {mode!r}"}
+        if not ADAPTER_RE.match(adapter) or not (self.oracfit_root / "adapters" / adapter / "env.sh").is_file():
+            return {"ok": False, "error": f"no adapters/{adapter}/env.sh"}
+        mode_yaml = workdir / "core" / "modes" / f"{mode}.yaml"
+        if not mode_yaml.is_file() and not (self.oracfit_root / "core" / "modes" / f"{mode}.yaml").is_file():
+            return {"ok": False, "error": f"mode {mode!r} does not exist"}
+        if model and not MODEL_REF_RE.match(model):
+            return {"ok": False, "error": f"invalid model {model!r}"}
+        if not TASK_NAME_RE.match(task):
+            return {"ok": False, "error": f"invalid task name {task!r}"}
+        _status, payload = self._launch_dispatch(workdir, adapter, mode, spec, task, model)
+        return payload
+
+    def _handle_mcp(self, path: str) -> None:
+        if not self._mcp_authorized(path):
+            self._deny_json()
+            return
+        body = self._read_json_body(MCP_BODY_MAX)
+        if body is None:
+            return
+        workdir = self._gui_workdir()
+        server = lib_mcp.McpServer(
+            self.logs_dir, self.agy_queue, root=self.oracfit_root,
+            dispatch_fn=self._mcp_dispatch if self.dispatch_enabled else None,
+            spec_dir=(workdir / ".dispatch" / "delegations") if workdir is not None else None,
+        )
+        answer = server.handle(body)
+        if answer is None:  # notifications only
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        data = json.dumps(answer, ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def _handle_gui_corte(self) -> None:
         # /api/gui/corte — payload do bin/corte-review.py --json (read-only:
         # o apply é do publish-cut no CLI, AD-14). Corte vem do env
         # ORACFIT_CORTE_DIR (default do próprio corte-review). Teto: regra 12.
+        raw_corte = os.environ.get("ORACFIT_CORTE_DIR") or str(Path.home() / "oracfit-public")
+        corte_dir = Path(raw_corte).resolve()
+        if not corte_dir.is_dir():
+            # No public cut folder on this machine is a normal state, not an
+            # error (the page explains it and teaches how to set one up).
+            self._json_response(200, {
+                "ok": True,
+                "configured": False,
+                "reason": f"public cut folder not found: {corte_dir}",
+            })
+            return
         cmd = ["python3", str(self.oracfit_root / "bin" / "corte-review.py"), "--json"]
         try:
             proc = subprocess.run(
@@ -1847,6 +2582,241 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             self._json_response(500, {"ok": False, "error": "corte-review não devolveu JSON"})
             return
         self._json_response(200, payload)
+
+    # ── fronts + media gallery: list, file (Range), review ─────────────────
+
+    def _csrf_ok(self) -> bool:
+        """X-CSRF-Token must match this session's token and the request must be same-origin."""
+        supplied = self.headers.get("X-CSRF-Token", "")
+        return bool(supplied) and secrets.compare_digest(supplied, self._csrf_token()) and self._same_origin()
+
+    def _handle_gui_fronts(self) -> None:
+        try:
+            payload = lib_fronts.build(self.logs_dir, self.agy_queue)
+        except Exception as exc:  # noqa: BLE001 — the page shows the error instead of an empty list
+            self._json_response(500, {"ok": False, "error": str(exc)})
+            return
+        self._json_response(200, payload)
+
+    def _media_listing(self) -> dict:
+        """Every media file with its task, its fronts and its review state."""
+        return lib_media.build(self.logs_dir, self.agy_queue, plans=self._media_plans())
+
+    def _media_plans(self) -> list[dict]:
+        """The plans of objetivos.yml, to say which front each file belongs to."""
+        try:
+            return lib_objectives.build(self.agy_queue, self.logs_dir).get("plans") or []
+        except Exception:  # noqa: BLE001 — no readable plans: files show without a front
+            return []
+
+    def _handle_gui_media(self) -> None:
+        try:
+            payload = self._media_listing()
+        except Exception as exc:  # noqa: BLE001
+            self._json_response(500, {"ok": False, "error": str(exc)})
+            return
+        self._json_response(200, payload)
+
+    def _handle_gui_media_file(self, qs: dict[str, list[str]], head_only: bool = False) -> None:
+        """A media file from the allowed folders only. One `bytes=` range answers 206; a player that
+        gives up on a range midway is not an error."""
+        raw = (qs.get("path") or [""])[0]
+        if not raw:
+            self.send_error(400, "path is required")
+            return
+        verdict, target = lib_media.locate(raw, lib_media.media_roots(self.agy_queue))
+        if verdict == "outside":
+            self.send_error(403, "path is outside the media folders")
+            return
+        if verdict != "ok" or target is None:
+            self.send_error(404, "no such media file")
+            return
+        self._send_media_file(target, head_only)
+
+    def _send_media_file(self, target: Path, head_only: bool = False) -> None:
+        """The file sender the gallery and the votes screen share: the caller already checked that
+        the real path is inside an allowed folder. One `bytes=` range answers 206."""
+        try:
+            # the real path was checked above; O_NOFOLLOW keeps the last step of the open from
+            # becoming a link to somewhere else between the check and the open
+            fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        except OSError:
+            self.send_error(404, "no such media file")
+            return
+        with os.fdopen(fd, "rb") as source:
+            size = os.fstat(source.fileno()).st_size
+            rng = None if head_only else lib_media.parse_range(self.headers.get("Range"), size)
+            if rng == "unsatisfiable":
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            start, end = 0, size - 1
+            partial = rng is not None
+            if partial:
+                start, end = rng
+            self.send_response(206 if partial else 200)
+            self.send_header("Content-Type", lib_media.MEDIA_TYPES[target.suffix.lower()][1])
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if partial:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            if head_only:
+                return
+            try:
+                source.seek(start)
+                remaining = end - start + 1
+                while remaining > 0:
+                    chunk = source.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+
+    # ── sounds (recorded by the owner, lib_sounds.py) ────────────────────────
+    def _handle_gui_sounds_file(self, qs: dict[str, list[str]], head_only: bool = False) -> None:
+        target = lib_sounds.locate((qs.get("id") or [""])[0], (qs.get("which") or [""])[0])
+        if target is None or target.suffix.lower() not in lib_media.MEDIA_TYPES:
+            self.send_error(404, "no such sound")
+            return
+        self._send_media_file(target, head_only)
+
+    def _handle_sound_save(self, qs: dict[str, list[str]]) -> None:
+        if not self._csrf_ok():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            length = 0
+        if not 0 < length <= lib_sounds.MAX_BYTES:
+            self.close_connection = True  # the body was not read: this connection cannot be reused
+            self._json_response(413, {"ok": False, "error": "recording is empty or too big"})
+            return
+        data = self.rfile.read(length)
+        try:
+            out = lib_sounds.record((qs.get("id") or [""])[0], self.headers.get("Content-Type") or "", data)
+        except lib_sounds.SoundError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        except OSError as exc:
+            self._json_response(500, {"ok": False, "error": f"could not save ({type(exc).__name__})"})
+            return
+        self._json_response(200, {"ok": True, **out})
+
+    # ── votes ("Votar" screen, lib_votes.py) ─────────────────────────────────
+    def _handle_gui_votes(self) -> None:
+        try:
+            payload = lib_votes.payload(self.agy_queue, lib_archive.Archive(self.logs_dir))
+        except Exception as exc:  # noqa: BLE001 — the page shows the error instead of a blank screen
+            self._json_response(500, {"ok": False, "error": str(exc)})
+            return
+        self._json_response(200, payload)
+
+    def _handle_gui_votes_file(self, qs: dict[str, list[str]], head_only: bool = False) -> None:
+        """The media of one option, reached by round+option id only — never a path the browser sent.
+        The round file was checked when it loaded; the real path is checked again here, so a
+        rodadas.json changed between the two moments still cannot leave the allowed folders."""
+        round_id = (qs.get("round") or [""])[0]
+        option_id = (qs.get("option") or [""])[0]
+        verdict, target = lib_votes.locate_media(round_id, option_id, self.agy_queue)
+        if verdict == "outside":
+            self.send_error(403, "no media for this option inside the allowed folders")
+            return
+        if verdict != "ok" or target is None:
+            self.send_error(404, "no media file for this option")
+            return
+        self._send_media_file(target, head_only)
+
+    def _run_votes_hook(self) -> None:
+        """ORACFIT_VOTES_HOOK, when set, runs in the background after every recorded vote: parsed
+        with shlex, executed without a shell, capped at 60s. A failure never drops the vote — it
+        only shows in the server log."""
+        raw = os.environ.get(lib_votes.HOOK_ENV, "").strip()
+        if not raw:
+            return
+        try:
+            args = shlex.split(raw)
+        except ValueError as exc:
+            print(f"votes hook: could not parse {lib_votes.HOOK_ENV} ({exc})", flush=True)
+            return
+        if not args:
+            return
+
+        def run() -> None:
+            try:
+                proc = subprocess.run(args, timeout=60, capture_output=True, text=True)
+                if proc.returncode != 0:
+                    detail = " · ".join((proc.stderr.strip() or proc.stdout.strip())
+                                        .splitlines()[-3:])
+                    print(f"votes hook exited {proc.returncode}: {detail or 'no output'}", flush=True)
+            except subprocess.TimeoutExpired:
+                print("votes hook passed 60s and was stopped", flush=True)
+            except OSError as exc:
+                print(f"votes hook could not run ({exc})", flush=True)
+
+        threading.Thread(target=run, name="votes-hook", daemon=True).start()
+
+    def _handle_votes_save(self) -> None:
+        """Record one vote: append-only line in votos.jsonl, then the export is regenerated."""
+        if not self._csrf_ok():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        try:
+            record = lib_votes.record_vote(self.agy_queue, body.get("round"), body.get("choice"),
+                                           body.get("scores"), body.get("comment"))
+        except lib_votes.VoteError as exc:
+            self._json_response(400, {"ok": False, "error": str(exc)})
+            return
+        except OSError as exc:
+            self._json_response(500, {"ok": False,
+                                      "error": f"could not record the vote ({type(exc).__name__})"})
+            return
+        self._run_votes_hook()
+        # the round again, now with the origin of each option: the blind part is over for it
+        payload = lib_votes.payload(self.agy_queue, lib_archive.Archive(self.logs_dir))
+        round_data = next((r for r in payload["rounds"] if r["id"] == record["rodada"]), None)
+        self._json_response(200, {"ok": True, "ts": record["ts"], "round": round_data})
+
+    def _handle_media_review(self) -> None:
+        """approve | reject of one media file: one line in <logs>/media-reviews.jsonl, never a write
+        in the queue. The sha256 is taken from the file at this moment, so the decision is bound to
+        exactly the content the owner saw."""
+        if not self._csrf_ok():
+            self._json_response(403, {"ok": False, "error": "CSRF check failed: reload the page"})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        decision = body.get("decision")
+        note = body.get("note") if body.get("note") is not None else ""
+        if decision not in lib_media.DECISIONS or not isinstance(note, str):
+            self._json_response(400, {"ok": False,
+                                      "error": "decision must be approve or reject; note must be text"})
+            return
+        verdict, target = lib_media.locate(body.get("path"), lib_media.media_roots(self.agy_queue))
+        if verdict != "ok" or target is None:
+            self._json_response(400, {"ok": False,
+                                      "error": "path must be a media file inside the media folders"})
+            return
+        try:
+            digest = lib_media.sha256_of(target)
+            record = lib_media.append_review(self.logs_dir, target, digest, decision, note)
+            listing = self._media_listing()
+        except OSError as exc:
+            self._json_response(500, {"ok": False,
+                                      "error": f"could not record the decision ({type(exc).__name__})"})
+            return
+        item = next((m for m in listing["items"] if m["path"] == str(target)), None)
+        self._json_response(200, {"ok": True, "record": record, "item": item, "counts": listing["counts"]})
 
     def _handle_ring_score(self, body: dict) -> None:
         if self.ring_target is None:
@@ -1942,11 +2912,14 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if parsed.path in ("/logout", "/logout/"):
+            self._handle_logout()
+            return
         if self.auth_token is not None:
             if parsed.path in ("/login", "/login/"):
-                if self._authorized():  # já logado — direto pra casa
+                if self._authorized():  # already signed in: straight to the page asked for
                     self.send_response(303)
-                    self.send_header("Location", "home.html")
+                    self.send_header("Location", safe_next(parse_qs(parsed.query).get("next", [""])[0]))
                     self.end_headers()
                     return
                 self._login_page()
@@ -1956,7 +2929,7 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
                     self._deny_json()
                 else:
                     self.send_response(303)
-                    self.send_header("Location", "/login")
+                    self.send_header("Location", login_location(parsed.path, parsed.query))
                     self.end_headers()
                 return
         if parsed.path.startswith("/ring-file/"):
@@ -1991,6 +2964,100 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/gui/dispatches":
             self._handle_gui_dispatches()
             return
+        if parsed.path == "/api/gui/delegations":
+            self._json_response(200, self._dispatches())
+            return
+        if parsed.path.startswith("/api/gui/delegations/"):
+            did = unquote(parsed.path[len("/api/gui/delegations/"):])
+            if not lib_delegations.ID_RE.match(did):
+                self._json_response(400, {"ok": False, "error": "invalid delegation id"})
+                return
+            item = lib_dispatches.detail(self.oracfit_root, self.logs_dir, self.agy_queue, did)
+            if item is None:
+                self._json_response(404, {"ok": False, "error": "delegation not found"})
+                return
+            rev = lib_dispatches.revision(item)
+            if (parse_qs(parsed.query).get("rev") or [""])[0] == rev:
+                self._json_response(200, {"ok": True, "rev": rev, "unchanged": True})
+                return
+            self._json_response(200, {"ok": True, "rev": rev, "item": item})
+            return
+        if parsed.path == "/api/gui/pace":
+            self._json_response(200, {"ok": True, "alerts": self._pace_alerts()})
+            return
+        if parsed.path == "/api/gui/open":
+            self._handle_open_things()
+            return
+        if parsed.path == "/api/gui/boards":
+            projects = list(self._projects().values())  # first: it takes in the boards that wait in the queue
+            self._json_response(200, {"ok": True, "boards": lib_board.listing(self.logs_dir), "projects": projects})
+            return
+        if parsed.path == "/api/gui/projects":
+            self._handle_projects()
+            return
+        if parsed.path == "/api/gui/board/marks":
+            self._handle_board_marks()
+            return
+        if parsed.path == "/api/gui/board":
+            self._handle_board_read(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/gui/subscriptions":
+            self._json_response(200, lib_quota_relay.build(self.logs_dir, self.agy_queue))
+            return
+        if parsed.path == "/api/gui/cockpit":
+            self._handle_gui_cockpit()
+            return
+        if parsed.path == "/api/gui/waste":
+            self._handle_gui_waste(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/gui/keys":
+            self._json_response(200, lib_secrets.status())
+            return
+        if parsed.path == "/api/gui/keys/login-state":
+            self._json_response(200, lib_secrets.login_states())
+            return
+        if parsed.path == "/api/gui/objectives":
+            self._json_response(200, lib_objectives.build(self.agy_queue, self.logs_dir))
+            return
+        if parsed.path == "/api/gui/fronts":
+            self._handle_gui_fronts()
+            return
+        if parsed.path == "/api/gui/media":
+            self._handle_gui_media()
+            return
+        if parsed.path == "/api/gui/media/file":
+            self._handle_gui_media_file(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/gui/sounds":
+            self._json_response(200, lib_sounds.payload())
+            return
+        if parsed.path == "/api/gui/sounds/file":
+            self._handle_gui_sounds_file(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/gui/votes":
+            self._handle_gui_votes()
+            return
+        if parsed.path == "/api/gui/votes/file":
+            self._handle_gui_votes_file(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/gui/live":
+            self._handle_live(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/gui/csrf":
+            self._json_response(200, {"ok": True, "token": self._csrf_token(),
+                                      "actions_enabled": self.actions_enabled})
+            return
+        if parsed.path == "/api/gui/health":
+            qs = parse_qs(parsed.query)
+            force = (qs.get("refresh") or [""])[0] in ("1", "true", "yes")
+            self._json_response(200, lib_health.check(self.oracfit_root, force=force))
+            return
+        if parsed.path == MCP_PATH or parsed.path.startswith(MCP_PATH + "/"):
+            # Streamable HTTP: no server-initiated stream here; clients fall back to POST only.
+            self.send_response(405)
+            self.send_header("Allow", "POST")
+            self.end_headers()
+            return
         if parsed.path == "/api/gui/rings":
             self._handle_gui_rings()
             return
@@ -2020,9 +3087,43 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
             return
         super().do_GET()
 
+    def do_HEAD(self) -> None:  # noqa: N802
+        """HEAD goes through the same token check as GET. SimpleHTTPRequestHandler's own do_HEAD
+        serves any file under the panel or /logs without it, which leaks what exists and its size."""
+        parsed = urlparse(self.path)
+        if self.auth_token is not None and parsed.path not in ("/login", "/login/") \
+                and not self._authorized():
+            self.send_response(401 if parsed.path.startswith(("/api/", "/logs", MCP_PATH)) else 303)
+            if not parsed.path.startswith(("/api/", "/logs", MCP_PATH)):
+                self.send_header("Location", login_location(parsed.path, parsed.query))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/gui/media/file":  # headers only: same token check, same path check
+            self._handle_gui_media_file(parse_qs(parsed.query), head_only=True)
+            return
+        if parsed.path == "/api/gui/sounds/file":
+            self._handle_gui_sounds_file(parse_qs(parsed.query), head_only=True)
+            return
+        if parsed.path == "/api/gui/votes/file":
+            self._handle_gui_votes_file(parse_qs(parsed.query), head_only=True)
+            return
+        super().do_HEAD()
+
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if parsed.path == MCP_PATH or parsed.path.startswith(MCP_PATH + "/"):
+            self._handle_mcp(parsed.path)
+            return
+        if parsed.path in ("/logout", "/logout/"):
+            self._handle_logout()
+            return
         if parsed.path == "/login" and self.auth_token is not None:
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype == "application/x-www-form-urlencoded":
+                self._handle_login_form()
+                return
             body = self._read_json_body()
             if body is None:
                 return
@@ -2035,6 +3136,36 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
         if len(arena_parts) == 6 and arena_parts[:4] == ["", "api", "gui", "arena"] \
                 and arena_parts[5] in ("pick", "salvage"):
             self._handle_gui_arena_write(unquote(arena_parts[4]), arena_parts[5])
+            return
+        if parsed.path == "/api/gui/delegations/action":
+            self._handle_delegation_action()
+            return
+        if parsed.path == "/api/gui/board":
+            self._handle_board_write()
+            return
+        if parsed.path == "/api/gui/projects":
+            self._handle_project_write()
+            return
+        if parsed.path == "/api/gui/archive":
+            self._handle_archive()
+            return
+        if parsed.path == "/api/gui/board/dispatch":
+            self._handle_board_dispatch()
+            return
+        if parsed.path == "/api/agent/session":
+            self._handle_agent_session()
+            return
+        if parsed.path == "/api/gui/keys":
+            self._handle_keys()
+            return
+        if parsed.path == "/api/gui/media/review":
+            self._handle_media_review()
+            return
+        if parsed.path == "/api/gui/sounds":
+            self._handle_sound_save(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/gui/votes":
+            self._handle_votes_save()
             return
         if parsed.path not in ("/api/message", "/api/ring-score", "/api/dispatch",
                                "/api/gui/decide", "/api/gui/acao",
@@ -2118,10 +3249,17 @@ class OracfitPanelHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
+        if getattr(self, "_renew_session", False) and self.auth_token is not None:
+            self._renew_session = False
+            self.send_header("Set-Cookie", self._session_cookie(make_session(self.auth_token),
+                                                                AUTH_COOKIE_MAX_AGE))
         super().end_headers()
 
     def log_message(self, fmt: str, *args) -> None:
-        sys.stderr.write("[oracfit-panel] " + (fmt % args) + "\n")
+        line = fmt % args
+        if self.auth_token:
+            line = line.replace(self.auth_token, "<token>")
+        sys.stderr.write("[oracfit-panel] " + line + "\n")
 
 
 def main() -> int:
@@ -2141,6 +3279,9 @@ def main() -> int:
     ap.add_argument("--owner-actions", default=os.environ.get("ORACFIT_OWNER_ACTIONS"),
                     help="jsonl de ações do dono (senão env ORACFIT_OWNER_ACTIONS, "
                          "senão ~/.config/llms-surf/acoes-do-dono.jsonl)")
+    ap.add_argument("--agy-queue", default=None,
+                    help="Antigravity git queue shown in the Delegations list "
+                         "(default: ORACFIT_AGY_QUEUE, else ~/agy-ponte if it exists)")
     args = ap.parse_args()
 
     token = args.auth_token or None
@@ -2179,6 +3320,7 @@ def main() -> int:
         "ring_target": str(ring_target) if ring_target else None,
         "auth": token is not None,
         "dispatch_enabled": bool(args.enable_dispatch),
+        "actions_enabled": OracfitPanelHandler.actions_enabled,
     }
     runtime = (json.dumps(meta, indent=2) + "\n").encode("utf-8")
 
@@ -2190,6 +3332,8 @@ def main() -> int:
     OracfitPanelHandler.ring_target = ring_target
     OracfitPanelHandler.auth_token = token
     OracfitPanelHandler.dispatch_enabled = bool(args.enable_dispatch)
+    OracfitPanelHandler.agy_queue = (Path(args.agy_queue).expanduser() if args.agy_queue
+                                     else default_agy_queue())
     if args.owner_actions:
         OracfitPanelHandler.owner_actions = Path(args.owner_actions).expanduser()
     else:

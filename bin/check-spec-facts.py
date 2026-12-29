@@ -70,6 +70,13 @@ CLAIM = re.compile(
     r'hoje|atualmente|não\s+existe|tem\s+\d|contém|aponta\s+para|'
     r'está\s+em|ficaram|continua)\b', re.I)
 
+# A sentence that says the thing is absent: asking for it on disk would block a true spec.
+# english-ok-begin: verbs that open a task line in a spec
+ORDER = re.compile(r'\s*(?:#+ [^\n]*?\s)?(?:[-*]|\d+[.)])?\s*(?:crie|criar|gere|gerar|implemente|adicione|escreva|grave|troque|'
+                   r'create|generate|implement|add|write|replace)\b', re.I)
+# english-ok-end
+ABSENT = re.compile(r'\b(não\s+existem?|ainda\s+não\s+há|do(?:es)?\s+not\s+exist)\b', re.I)  # english-ok: spec text
+
 # Literais que não valem checar: prosa curta, comandos de shell, nome de campo
 # JSON, número solto. Cada exclusão aqui é uma fonte de falso positivo medida.
 SKIP_EXACT = {"main", "dist", "src", "exports", "main:", "types", "declare const",
@@ -98,7 +105,12 @@ def tracked_files(workdir: Path) -> list[Path]:
     return [workdir / p for p in out.split("\0") if p]
 
 
-def literal_present(lit: str, workdir: Path, files: list[Path]) -> bool:
+def literal_present(lit: str, workdir: Path, files: list[Path], spec: Path) -> bool:
+    # The spec quotes every literal it claims: found only there, a literal proves nothing.
+    spec = spec.resolve()
+    skip = []
+    if spec.is_relative_to(workdir.resolve()):
+        skip = [":(exclude,literal)" + str(spec.relative_to(workdir.resolve()))]
     # 1. É um caminho que existe?
     cand = lit.split(":", 1)[0].strip()
     if cand and (workdir / cand).exists():
@@ -114,7 +126,7 @@ def literal_present(lit: str, workdir: Path, files: list[Path]) -> bool:
         # --untracked: mesmo motivo do tracked_files(). Sem isso, literal que só
         # existe em arquivo novo dá falso positivo.
         r = subprocess.run(
-            ["git", "grep", "--untracked", "-qF", "--", lit], cwd=workdir,
+            ["git", "grep", "--untracked", "-qF", "-e", lit, "--", *skip], cwd=workdir,
             capture_output=True, timeout=120,
         )
         if r.returncode == 0:
@@ -124,7 +136,7 @@ def literal_present(lit: str, workdir: Path, files: list[Path]) -> bool:
     # 3. Fallback sem git (workdir não versionado): varredura direta.
     if not files:
         for f in workdir.rglob("*"):
-            if not f.is_file() or "node_modules" in f.parts or ".git" in f.parts:
+            if not f.is_file() or "node_modules" in f.parts or ".git" in f.parts or f.resolve() == spec:
                 continue
             try:
                 if lit in f.read_text(encoding="utf-8", errors="ignore"):
@@ -181,12 +193,21 @@ def unwrap(md: str) -> str:
     return re.sub(r'(?<!\n)\n(?![\n\s*\-#|`])[ \t]*', ' ', md)
 
 
+def affirmed(sentence: str) -> str:
+    """The sentence without the parts that say something is absent: only those are not checked."""
+    parts = re.split(r',\s+(?=(?:e|mas|and|but)\s)|\s+(?=(?:mas|but)\s)', sentence)  # english-ok: spec text
+    return ", ".join(p for p in parts if not ABSENT.search(p))
+
+
 def claim_literals(text: str, skip: str) -> dict[str, str]:
     """literal -> frase que o afirma. Ignora o que já veio da seção."""
     out: dict[str, str] = {}
     flat = unwrap(text)
     skip_flat = unwrap(skip)
     for sent in re.split(r'(?<=[.:;])\s+|\n{2,}', flat):
+        if ORDER.match(sent):
+            continue  # what to do, not what is there
+        sent = affirmed(sent)
         if not sent or not CLAIM.search(sent):
             continue
         if sent in skip_flat:
@@ -235,7 +256,8 @@ def main() -> int:
 
     # origem de cada literal, para a mensagem de erro apontar onde corrigir
     origem: dict[str, str] = {}
-    for lit in BACKTICK.findall(m.group(1)):
+    stated = [affirmed(s) for s in re.split(r'(?<=[.:;])\s+|\n{2,}|\n(?=\s*[-*])', unwrap(m.group(1)))]
+    for lit in (lit for s in stated for lit in BACKTICK.findall(s)):
         lit = lit.strip()
         if interesting(lit):
             origem.setdefault(lit, "seção 'Dados verificados'")
@@ -250,7 +272,7 @@ def main() -> int:
     dirs = [workdir, *also]
     cache = {d: tracked_files(d) for d in dirs}
     missing = [l for l in origem
-               if not any(literal_present(l, d, cache[d]) for d in dirs)]
+               if not any(literal_present(l, d, cache[d], spec) for d in dirs)]
 
     if missing:
         print(f"❌ {spec.name}: literal afirmado como EXISTENTE que não está em "

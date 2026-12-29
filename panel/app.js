@@ -588,7 +588,7 @@
 
     if (!run) {
       title.textContent = "—";
-      body.textContent = "Selecione um run para ver o log do gauntlet…";
+      body.textContent = "Escolha uma execução acima para ver o log.";  // english-ok: panel UI, pt-BR
       return;
     }
 
@@ -1068,10 +1068,23 @@
   }
 
   async function fetchBatch() {
+    // Ask the panel which ledgers exist BEFORE fetching any file, so an idle
+    // computer never produces 404 noise (the /api route declares existence).
     try {
+      const srcRes = await fetch("/api/gui/dispatches?t=" + Date.now(), { cache: "no-store" });
+      if (!srcRes.ok) return;
+      const src = await srcRes.json();
+      const exists = {};
+      for (const s of src.sources || []) exists[s.source] = s.exists === true;
+      if (!exists.batch && !exists.escalate) {
+        const panel = $("batch-panel");
+        if (panel) panel.hidden = true;
+        return;
+      }
+      const missing = { ok: false };
       const [batchRes, escalateRes] = await Promise.all([
-        fetch("/logs/batch-ledger.jsonl", { cache: "no-store" }),
-        fetch("/logs/escalate-ledger.jsonl", { cache: "no-store" }),
+        exists.batch ? fetch("/logs/batch-ledger.jsonl", { cache: "no-store" }) : missing,
+        exists.escalate ? fetch("/logs/escalate-ledger.jsonl", { cache: "no-store" }) : missing,
       ]);
       if (!batchRes.ok && !escalateRes.ok) return;
       const batchText = batchRes.ok ? await batchRes.text() : "";
@@ -1279,14 +1292,70 @@
     }, 5000);
   });
 
-  loadConfig().then(() => {
-    fetchEvents();
-    fetchStageLog();
-    fetchUsage();
-    fetchBatch();
-    setInterval(fetchEvents, POLL_MS);
-    setInterval(fetchStageLog, LOG_POLL_MS);
-    setInterval(fetchUsage, 30000);
-    setInterval(fetchBatch, 30000);
-  });
+  // ── live gating ──
+  // The /logs files are only fetched once the panel itself reports an active
+  // run (via /api/gui/home, which reads events.jsonl server-side), so an idle
+  // computer never triggers 404s. Batch/escalate ledgers are gated the same
+  // way through /api/gui/dispatches source flags. With a run active, every
+  // behavior of the classic panel keeps working below.
+  let liveStarted = false;
+
+  function setIdle(html) {
+    $("live-area").hidden = true;
+    const note = $("idle-note");
+    note.hidden = false;
+    note.innerHTML = html;
+  }
+
+  function startLive() {
+    if (liveStarted) return;
+    liveStarted = true;
+    $("idle-note").hidden = true;
+    $("live-area").hidden = false;
+    loadConfig().then(() => {
+      fetchEvents();
+      fetchStageLog();
+      fetchUsage();
+      fetchBatch();
+      setInterval(fetchEvents, POLL_MS);
+      setInterval(fetchStageLog, LOG_POLL_MS);
+      setInterval(fetchUsage, 30000);
+      setInterval(fetchBatch, 30000);
+    });
+  }
+
+  async function checkLive() {
+    if (liveStarted) return;
+    let d = null;
+    try {
+      const res = await fetch("/api/gui/home?t=" + Date.now(), { cache: "no-store" });
+      if (res.ok) d = await res.json();
+    } catch {
+      /* fall through to the idle error state */
+    }
+    if (d && Array.isArray(d.active_runs) && d.active_runs.length > 0) {
+      startLive();
+      return;
+    }
+    if (d && d.ok) {
+      setIdle(
+        `<p class="idle-text">Nada está rodando agora neste computador. Quando uma execução começar, ela aparece aqui sozinha.</p>` +  // english-ok: panel UI, pt-BR
+        `<a class="btn primary" href="delegations.html">Ver delegações</a>`  // english-ok: panel UI, pt-BR
+      );
+    } else {
+      const detail = d && d.error ? String(d.error) : "sem resposta do painel";
+      setIdle(
+        `<p class="idle-text">Não deu para checar o que está rodando agora.</p>` +  // english-ok: panel UI, pt-BR
+        `<div class="retry-row">` +
+        `<button type="button" class="btn primary" id="idle-retry">Tentar de novo</button>` +  // english-ok: panel UI, pt-BR
+        `<details class="ver-mais setup-note"><summary>ver o motivo técnico</summary>` +  // english-ok: panel UI, pt-BR
+        `<pre>${escapeHtml(detail)}</pre></details></div>`
+      );
+      const btn = $("idle-retry");
+      if (btn) btn.addEventListener("click", checkLive);
+    }
+  }
+
+  checkLive();
+  setInterval(checkLive, POLL_MS);
 })();

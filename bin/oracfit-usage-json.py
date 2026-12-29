@@ -164,17 +164,21 @@ def cmd_repair(path_str: str, in_place: bool, out_str: str | None) -> int:
         unrecoverable.append(line if line.endswith(("\n", "\r")) else line + "\n")
 
     if in_place:
-        shutil.copy2(path, Path(str(path) + ".bak"))
+        backup, n = Path(str(path) + ".bak"), 1
+        while backup.exists():  # an older backup may hold rows that are in no other file
+            n += 1
+            backup = Path(f"{path}.bak{n}")
+        shutil.copy2(path, backup)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", encoding="utf-8", newline="") as fh:
         fh.writelines(out_lines)
 
     if unrecoverable:
-        with unrecoverable_path.open("w", encoding="utf-8", newline="") as fh:
-            fh.writelines(unrecoverable)
-    elif unrecoverable_path.exists() and unrecoverable_path.resolve() != path.resolve():
-        unrecoverable_path.unlink()
+        # the quarantine only grows: these rows exist nowhere else
+        kept = unrecoverable_path.read_text(encoding="utf-8").splitlines(True) if unrecoverable_path.exists() else []
+        with unrecoverable_path.open("a", encoding="utf-8", newline="") as fh:
+            fh.writelines(line for line in unrecoverable if line not in kept)
 
     total = len(lines)
     n_unrec = len(unrecoverable)

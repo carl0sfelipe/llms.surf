@@ -13,8 +13,8 @@ O escalation loop resolve: **detecta travamento e escala pro próximo tier.**
 | Mode | Tiers | Quando usar |
 |------|-------|-------------|
 | 1 | Flash only | Transformações repetitivas, path único, padrão conhecido |
-| 2 | Flash → DeepSeek V4 Pro | Default. Mesmo family, contexto acumulado, mais capacidade |
-| 3 | Flash → DeepSeek V4 Pro → Opus | Tarefas complexas, multi-arquivo, julgamento |
+| 2 | Flash → DeepSeek V4.1 Flash | Default. Mesmo family, contexto acumulado |
+| 3 | Flash → DeepSeek V4.1 Flash → Opus | Tarefas complexas, multi-arquivo, julgamento |
 
 ## O loop (entre step-03 e step-04)
 
@@ -54,7 +54,7 @@ O escalation loop resolve: **detecta travamento e escala pro próximo tier.**
 └────────────────────────┬────────────────────────────────────┘
                          ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  TIER N+1 (ex: DeepSeek V4 Pro)                             │
+│  TIER N+1 (ex: DeepSeek V4.1 Flash)                         │
 │  Mesmo loop, mesmo spec + contexto acumulado                │
 │  Se falhar → TIER N+2 (Opus) ou BLOCKED                     │
 └─────────────────────────────────────────────────────────────┘
@@ -90,7 +90,7 @@ attempt 3: "grep: 0 refs, tsc erro"  → signature C (diferente! consecutive=1)
 | "O trabalho foi feito?" | Oráculo (script) | Comando na spec, exit 0/1 |
 | "O modelo está travado?" | dispatch-escalate.sh | Similaridade de assinaturas |
 | "Devo escalar?" | dispatch-escalate.sh | Regra: N similares OU max tentativas |
-| "Qual próximo tier?" | dispatch-escalate.sh | Lista fixa: flash → pro → opus |
+| "Qual próximo tier?" | dispatch-escalate.sh | Lista fixa: free → flash → opus |
 | "O resultado final é bom?" | Oráculo (de novo) | Mesmo comando, no final |
 
 Nenhum modelo verifica outro modelo. O oráculo é código. A decisão de escalar
@@ -125,7 +125,7 @@ Siga as instruções acima EXATAMENTE. Não investigue, não use sub-agents. Exe
 **Tentativa 3 falhou → escala pro próximo tier** com o pacote completo:
 spec original + erro 1 + erro 2 + refinamento do orquestrador.
 
-O Pro recebe TUDO — não começa do zero.
+O V4.1 Flash recebe TUDO — não começa do zero.
 
 ## Uso
 
@@ -133,10 +133,10 @@ O Pro recebe TUDO — não começa do zero.
 # Mode 1: só Flash (o que já provamos que funciona)
 bin/dispatch-escalate.sh /tmp/spec.md minha-task --mode 1 --workdir /path/to/repo
 
-# Mode 2: Flash + DeepSeek V4 Pro (default)
+# Mode 2: Flash + DeepSeek V4.1 Flash (default)
 bin/dispatch-escalate.sh /tmp/spec.md minha-task --workdir /path/to/repo
 
-# Mode 3: Flash + Pro + Opus
+# Mode 3: Flash + V4.1 Flash + Opus
 bin/dispatch-escalate.sh /tmp/spec.md minha-task --mode 3 --workdir /path/to/repo
 
 # Custom: 5 tentativas por tier
@@ -149,13 +149,13 @@ Cada dispatch-escalate grava uma linha em `.dispatch/logs/escalate-ledger.jsonl`
 
 ```json
 {"task_name":"debrand-sdk","mode":2,"result":"success","tier":"flash","model":"openrouter/deepseek/deepseek-v4-flash","attempt":1,"duration_s":62,"total_s":62,"runner_exit":0,"oracle_exit":0}
-{"task_name":"tarefa-dificil","mode":2,"result":"success","tier":"pro","model":"openrouter/deepseek/deepseek-v4-pro","attempt":2,"duration_s":180,"total_s":420,"runner_exit":0,"oracle_exit":0}
+{"task_name":"tarefa-dificil","mode":2,"result":"success","tier":"flash","model":"opencode-go/deepseek-v4.1-flash","attempt":2,"duration_s":180,"total_s":420,"runner_exit":0,"oracle_exit":0}
 {"task_name":"tarefa-impossivel","mode":3,"result":"blocked","tiers_used":3,"total_s":900,"last_error":"tsc: 14 errors"}
 ```
 
 Com 20+ registros, o `dispatch-report.sh` responde:
 - "Flash resolve X% das tasks sozinho"
-- "Pro é necessário em Y% dos casos"
+- "V4.1 Flash é necessário em Y% dos casos"
 - "Tasks que precisam de Opus têm padrão Z"
 
 ## Relação com o dispatch 2.0

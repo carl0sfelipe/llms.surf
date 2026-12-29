@@ -113,12 +113,17 @@ BASE="http://127.0.0.1:$PORT"
 echo "--- T1: páginas respondem 200 com marcador ---"
 check_page() { # $1=página $2=marcador
   body=$(gui_get "$BASE/$1" || true)
-  if echo "$body" | grep -q -- "$2"; then ok "$1 (marcador '$2')"; else not "$1 sem marcador '$2'"; fi
+  # here-string, not a pipe: grep -q exits on the first match, echo of a big page gets SIGPIPE
+  # and pipefail turned that into a false FAIL (gui.css, ~40 KB)
+  if grep -q -- "$2" <<<"$body"; then ok "$1 (marcador '$2')"; else not "$1 sem marcador '$2'"; fi
 }
-check_page home.html "Agora"
+check_page home.html "Now\|Agora"  # english-ok: the page title in either language
 check_page hitl.html "Que nota\|Calibração"
 check_page rings.html "god mode"
-check_page dispatches.html "regra 38"
+# commit 0ed58d3 moved the declared-sources rule into this collapsed details
+# block (rendered by gui.js into #sources); the rule-38 contract itself is
+# asserted at the API level in T6
+check_page dispatches.html "Placar, fontes e avisos técnicos"  # english-ok: collapsed details title on the dispatches screen (panel UI rule)
 check_page incidents.html "incident.sh audit"
 check_page registry.html "model-registry"
 check_page index.html 'id="metric-bar"'

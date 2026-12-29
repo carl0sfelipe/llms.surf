@@ -41,6 +41,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import string
 import subprocess
 import sys
@@ -503,7 +504,9 @@ def blind_view(t: Tournament, now: float | None = None) -> dict[str, Any]:
 
 
 def reveal_view(t: Tournament) -> dict[str, Any]:
-    """Full state with model names (after a decision)."""
+    """Full state with model names, once the tournament is decided; until then it stays blind."""
+    if t.status != "decided":
+        return blind_view(t)
     view = asdict(t)
     for entrant, original in zip(view["entrants"], t.entrants):
         entrant["eligible"] = eligible(original)
@@ -608,6 +611,7 @@ def open_tournament(tournament_file: str | Path, arena_dir: Path, tournament_id:
             models=list(raw["models"]), command=raw["command"], timeout=raw["timeout"], model_label=raw["model_label"],
         ) for raw in config.tracks],
     )
+    tournament_dir(arena_dir, t).mkdir(parents=True, exist_ok=True)  # prompt.txt lives there, inbox or not
     for track in t.tracks:
         if track.kind in INBOX_KINDS:
             inbox_dir(arena_dir, t, track).mkdir(parents=True, exist_ok=True)
@@ -766,22 +770,25 @@ def run_local_track(t: Tournament, track: Track, arena_dir: Path, spec: SpecBlue
     if answer.exists():
         answer.unlink()
     command = render_local_command(t, track, arena_dir, answer)
+    started = time.time()  # the arrival of a run-track is the start of the run, not the end
+    proc = subprocess.Popen(["bash", "-c", command], cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, start_new_session=True)
     try:
-        proc = subprocess.run(["bash", "-c", command], cwd=workdir, capture_output=True, text=True,
-                              timeout=track.timeout, check=False)
+        out, err = proc.communicate(timeout=track.timeout)
     except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)  # what the runner started must not outlive it
+        proc.communicate()
         track.note = f"local_command_timeout:{track.timeout:g}s"
         log_event("arena_local_track_failed", tournament=t.tournament_id, track=track.name, note=track.note)
         return
     if proc.returncode != 0:
-        tail = "\n".join((proc.stdout + proc.stderr).splitlines()[-TAIL_LINES:])
+        tail = "\n".join((out + err).splitlines()[-TAIL_LINES:])
         track.note = f"local_command_failed:rc={proc.returncode}:{tail}"[:400]
     if not answer.is_file():
         track.note = track.note or "no_answer_file"
         log_event("arena_local_track_failed", tournament=t.tournament_id, track=track.name, note=track.note)
         return
     track.note = ""
-    started = time.time()
     text = answer.read_text(encoding="utf-8", errors="replace")
     late = started > track.deadline_epoch
     entrant = judge_text(t, spec, workdir, hidden, next_label(t), track.model_label or track.name, text, track, late, started)
@@ -974,7 +981,8 @@ def cmd_run_track(args: argparse.Namespace, arena_dir: Path, telemetry_dir: Path
     track = find_track(t, args.track)
     gateway = None
     if track.kind == "gateway":
-        provider_allowed(args.base_url, args.allowlist)
+        if not provider_allowed(args.allowlist):
+            raise arena.BattleError("provider 'freellmapi' is not in the free-provider allowlist (law L5): a human must add it")
         gateway = Gateway(args.base_url, read_key())
     t = run_track(t, args.track, arena_dir, gateway, telemetry_dir)
     return {"event": "arena_track_run", **blind_view(t)}

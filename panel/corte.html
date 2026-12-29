@@ -37,18 +37,26 @@
    * não são globais no gui.css — declarados aqui via token. */
   .alert-banner-text { font-size: 14px; font-weight: 500; color: var(--data-alert-critical); }
   .todo-sources { font-family: var(--font-mono); font-size: 11px; color: var(--fg-tertiary); }
+  /* Touch-friendly collapsibles for notes and how-to-setup (local, not gui.css). */
+  details.ver-mais.setup-note > summary {
+    font-size: 14px; color: var(--data-secondary); cursor: pointer;
+    min-height: 44px; display: flex; align-items: center;
+  }
+  details.ver-mais.setup-note pre { font-size: 13px; }
+  .setup-note .ctx-value, .setup-note .ctx-value.mono { font-size: 13px; }
+  .retry-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
   </style>
 </head>
 <body class="gui" data-page="corte">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
     <h2 class="page-title">Corte público — revisão de versão</h2>
-    <p class="page-plain">A comparação entre a oficina (este repo, privado) e o
-      corte que vai pro mundo: o que vazou, o que ficou para trás e o que mudou
-      desde o último corte. A máquina escaneia tudo; você só decide os pontos
-      que ela não pode decidir. A página <strong>não publica nada</strong> —
-      publicar é comando seu no terminal.</p>
-    <div id="lead"></div>
+    <p class="page-plain">Compara a oficina (este computador) com o corte público: o que vazou, o que falta e o que mudou. Você só decide; publicar é no terminal.</p> <!-- english-ok: panel UI, pt-BR -->
+    <details class="ver-mais setup-note" style="margin-bottom:var(--space-4)">
+      <summary>Detalhes desta tela</summary> <!-- english-ok: panel UI, pt-BR -->
+      <div class="ctx-value">A máquina escaneia tudo e aponta os pontos que ela não pode decidir; você marca decisão por arquivo e o comando final fica no rodapé. A página <strong>não publica nada</strong> — publicar é comando seu no terminal.</div> <!-- english-ok: panel UI, pt-BR -->
+    </details>
+    <div id="lead"><div class="empty-note">Carregando…</div></div>
     <div id="tiles" class="telemetry-strip"></div>
 
     <section class="panel" id="bloqueios-panel" hidden>
@@ -71,10 +79,8 @@
         <h3 class="panel-title">Divergências da superfície mecânica</h3>
         <button class="btn ghost" id="refresh" type="button">atualizar agora</button>
       </div>
-      <p class="page-sub">Arquivos que o espelho automático deveria manter
-        iguais: o que falta no corte, o que mudou de um lado e o que só existe
-        no corte. Marcar decisão é rastro seu no navegador — o comando final
-        fica no rodapé.</p>
+      <p class="page-sub">Arquivos que deveriam ser iguais nos dois lados: o que <!-- english-ok: panel UI, pt-BR -->
+        falta no corte, o que mudou e o que só existe no corte.</p> <!-- english-ok: panel UI, pt-BR -->
       <div id="divergencias"><div class="empty-note">Carregando…</div></div>
     </section>
 
@@ -270,15 +276,62 @@
       `fontes: ${d.fontes.join(" · ")} · review: python3 bin/corte-review.py <corte> · ${d.ts}`;
   }
 
+  let bootMode = "loading";
+
+  function blankAll() {
+    document.getElementById("tiles").innerHTML = "";
+    document.getElementById("corte-line").textContent = "";
+    document.getElementById("bloqueios-panel").hidden = true;
+    document.getElementById("checks").innerHTML = "";
+    document.getElementById("divergencias").innerHTML = "";
+    document.getElementById("apply-panel").hidden = true;
+    document.getElementById("sources").textContent = "";
+  }
+
+  function notConfiguredHTML(reason) {
+    return `<div class="action-lead calm">
+        <span class="lead-text">Esta tela compara a oficina com o corte público antes de publicar. Este computador não tem uma pasta de corte público, então não há o que comparar aqui.</span> <!-- english-ok: panel UI, pt-BR -->
+      </div>
+      <details class="ver-mais setup-note"><summary>Como ligar um corte público</summary> <!-- english-ok: panel UI, pt-BR -->
+        <pre>ORACFIT_CORTE_DIR=/caminho/do/corte  (pasta git com docs/PUBLIC-CUT.md)</pre> <!-- english-ok: panel UI, pt-BR -->
+        ${reason ? `<div class="ctx-value mono">${esc(reason)}</div>` : ""}
+      </details>`;
+  }
+
+  function friendlyError(err) {
+    return `<div class="alert-banner">Não deu para verificar o corte agora.</div> <!-- english-ok: panel UI, pt-BR -->
+      <div class="retry-row">
+        <button class="btn primary" id="corte-retry" type="button">Tentar de novo</button>
+        <details class="ver-mais setup-note"><summary>ver o motivo técnico</summary> <!-- english-ok: panel UI, pt-BR -->
+          <pre>${esc(String(err && err.message || err))}</pre></details>
+      </div>`;
+  }
+
   async function boot() {
     try {
-      render(await getJSON("/api/gui/corte"));
+      const d = await getJSON("/api/gui/corte");
+      if (d.configured === false) {
+        if (bootMode !== "unconfigured") {
+          bootMode = "unconfigured";
+          document.getElementById("lead").innerHTML = notConfiguredHTML(d.reason || "");
+          blankAll();
+        }
+        return;
+      }
+      bootMode = "ok";
+      render(d);
     } catch (err) {
-      showError(document.getElementById("lead"), err);
+      if (bootMode !== "error") {
+        bootMode = "error";
+        document.getElementById("lead").innerHTML = friendlyError(err);
+        blankAll();
+        const btn = document.getElementById("corte-retry");
+        if (btn) btn.addEventListener("click", () => { bootMode = "loading"; boot(); });
+      }
     }
   }
 
-  document.getElementById("refresh").addEventListener("click", boot);
+  document.getElementById("refresh").addEventListener("click", () => { bootMode = "loading"; boot(); });
   document.getElementById("copy-cmd").addEventListener("click", () => {
     const txt = document.getElementById("apply-box").textContent;
     if (txt) navigator.clipboard.writeText(txt).catch(() => {});

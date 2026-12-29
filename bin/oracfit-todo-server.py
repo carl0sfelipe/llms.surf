@@ -76,10 +76,18 @@ def _ring_token(text: str) -> str:
     return m.group(1) if m else ""
 
 
+# A state the backlog negates ("not done") carries no hint of either status.
+_NEGATED_RE = re.compile(
+    r"\b(?:n[aã]o|not|never)\s+(?:\w+\s+){0,2}(?:feito|fechad|done|conclu|entregue|closed"  # english-ok: negation and status words a backlog Estado cell is written in
+    r"|abert|andamento|doing|wip|progress|open)")
+
+
 def _norm_backlog_state(text: str) -> str:
     """Texto livre de estado do backlog → feito/andamento/'' (só HINT;
     quando existe anel no ledger, o ledger vence)."""
     t = (text or "").lower()
+    if _NEGATED_RE.search(t):
+        return ""
     if any(k in t for k in ("feito", "fechado", "done", "conclu", "entregue", "closed")):
         return "feito"
     if any(k in t for k in ("andamento", "aberto", "doing", "wip", "progress", "open")):
@@ -287,11 +295,19 @@ class OracfitTodoHandler(base.OracfitPanelHandler):
         project = (qs.get("project") or [""])[0]
         target = self._resolve_target(project or None)
         if target is None:
+            if not project:
+                # No project linked to this panel is a normal state, not an error
+                # (the page explains it and teaches how to link one).
+                self._json_response(200, {
+                    "ok": True,
+                    "configured": False,
+                    "reason": "panel started without --ring-target: no project is linked to this GUI",
+                })
+                return
+            # A named project outside the fleet is a real client error -> 4xx stays.
             self._json_response(404, {
                 "ok": False,
-                "error": "GUI subiu sem --ring-target e sem frota wt-* (rode: oracfit gui --target <dir>)"
-                         if not project else
-                         "projeto fora da frota (só wt-* irmãos do --ring-target, sem path)",
+                "error": "project outside the fleet (only wt-* siblings of --ring-target, no path)",
             })
             return
         try:
@@ -307,14 +323,14 @@ class OracfitTodoHandler(base.OracfitPanelHandler):
         # a subclasse intercepta o caminho primeiro)
         if self.auth_token is not None and not self._authorized():
             parsed0 = urlparse(self.path)
-            if parsed0.path in ("/login", "/login/"):
+            if parsed0.path in ("/login", "/login/", "/logout", "/logout/"):
                 super().do_GET()
                 return
             if parsed0.path.startswith("/api/"):
                 self._deny_json()
             else:
                 self.send_response(303)
-                self.send_header("Location", "/login")
+                self.send_header("Location", base.login_location(parsed0.path, parsed0.query))
                 self.end_headers()
             return
         parsed = urlparse(self.path)
@@ -338,6 +354,8 @@ def main() -> int:
                     help="token de acesso (idem base: obrigatório fora do loopback)")
     ap.add_argument("--enable-dispatch", action="store_true",
                     help="liga POST /api/dispatch (formulário de despacho)")
+    ap.add_argument("--agy-queue", default=None,
+                    help="Antigravity git queue shown in the Delegations list")
     ap.add_argument("--owner-actions", default=os.environ.get("ORACFIT_OWNER_ACTIONS"),
                     help="jsonl de ações do dono (idem base)")
     args = ap.parse_args()
@@ -392,12 +410,15 @@ def main() -> int:
     OracfitTodoHandler.ring_target = ring_target
     OracfitTodoHandler.auth_token = token
     OracfitTodoHandler.dispatch_enabled = bool(args.enable_dispatch)
+    OracfitTodoHandler.agy_queue = (Path(args.agy_queue).expanduser() if args.agy_queue
+                                    else base.default_agy_queue())
     if args.owner_actions:
         OracfitTodoHandler.owner_actions = Path(args.owner_actions).expanduser()
     else:
         OracfitTodoHandler.owner_actions = base.acao_lib.resolve_path()
 
     httpd = ThreadingHTTPServer((args.bind, args.port), OracfitTodoHandler)
+    base.lib_cockpit.start_sampler(logs, OracfitTodoHandler.agy_queue)
     real_port = httpd.server_address[1]  # --port 0 = porta efêmera real aqui
     print(f"Oracfit panel http://{args.bind}:{real_port}/", flush=True)
     print(f"logs -> {logs} via /logs/")

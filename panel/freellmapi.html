@@ -1,31 +1,56 @@
 <!DOCTYPE html>
-<html lang="en">
+<!-- english-ok-begin: owner-facing Brazilian Portuguese UI text (AGENTS.md rule) -->
+<html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Oracfit — Free models</title>
+  <title>Oracfit — Modelos grátis</title>
   <link rel="stylesheet" href="gui.css" />
+  <style>
+  .fl-banner { border: 1px solid var(--border-default); border-left: 4px solid var(--data-alert-warning, #FF9F43);
+               border-radius: var(--radius); background: var(--bg-surface); padding: 12px; margin: 10px 0 14px;
+               font-size: 14px; color: var(--fg-primary); display: flex; flex-direction: column; gap: 6px; }
+  .fl-banner.ok { border-left-color: var(--data-success); }
+  .fl-banner .tech { font-family: var(--font-mono); font-size: 13px; color: var(--fg-secondary); overflow-wrap: anywhere; }
+  .fl-fold { margin: 12px 0; border: 1px solid var(--border-default); border-radius: var(--radius); background: var(--bg-surface); }
+  .fl-fold > summary { min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+                       font-size: 14px; font-weight: 600; color: var(--fg-primary); cursor: pointer; }
+  .fl-fold > summary:hover { color: var(--data-secondary); }
+  .fl-fold > *:not(summary) { padding: 0 12px 12px; }
+  .fl-retry { font: inherit; font-size: 13px; min-height: 44px; padding: 10px 16px; border-radius: 8px;
+              border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--fg-primary);
+              cursor: pointer; margin-top: 8px; }
+  .fl-error { display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+              font-size: 13px; color: var(--fg-secondary); }
+  .fl-fold.detail > summary { font-weight: 400; font-size: 13px; color: var(--fg-secondary); }
+  .fl-src { font-size: 13px; color: var(--fg-secondary); }
+  </style>
 </head>
 <body class="gui" data-page="freellmapi">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
-    <h2 class="page-title">Free models (FreeLLMAPI)</h2>
-    <p class="page-plain">The local FreeLLMAPI gateway pools free provider tiers. Blind battles run through it.
-      Your provider keys are stored <b>only inside FreeLLMAPI</b>, encrypted at rest. This panel never sees,
-      stores or sends them: it only reads whether the gateway is up and which models are ready.</p>
+    <h2 class="page-title">Modelos grátis (FreeLLMAPI)</h2>
+    <p class="page-plain">Serviço nesta máquina que junta as faixas grátis dos provedores. Suas chaves ficam só nele, guardadas de forma criptografada.</p>
+    <details class="fl-fold">
+      <summary>O que este serviço faz</summary>
+      <p class="fl-src">O FreeLLMAPI reúne as faixas grátis e as batalhas às cegas passam por ele.
+        Este painel nunca vê, guarda nem envia as suas chaves: ele só lê se o serviço está ligado
+        e quais modelos estão prontos.</p>
+    </details>
+    <div id="state"></div>
     <div class="telemetry-strip" id="tiles"></div>
-    <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Setup checklist</h3></div>
-      <ol id="steps" class="steps-list"><li class="empty-note">Loading…</li></ol>
+    <details class="fl-fold" id="guide">
+      <summary>Como ligar (passo a passo)</summary>
+      <ol id="steps" class="steps-list"><li class="empty-note">Carregando…</li></ol>
       <p id="open-dashboard"></p>
+    </details>
+    <section class="panel">
+      <div class="panel-header"><h3 class="panel-title">Modelos prontos</h3></div>
+      <div id="ready"><div class="empty-note">Carregando…</div></div>
     </section>
     <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Ready models</h3></div>
-      <div id="ready"><div class="empty-note">Loading…</div></div>
-    </section>
-    <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Need a provider key / exhausted</h3></div>
-      <div id="blocked"><div class="empty-note">Loading…</div></div>
+      <div class="panel-header"><h3 class="panel-title">Falta chave do provedor ou cota acabou</h3></div>
+      <div id="blocked"><div class="empty-note">Carregando…</div></div>
     </section>
   </main>
 
@@ -34,9 +59,10 @@
   "use strict";
 
   const DASHBOARD = "http://127.0.0.1:3001";
+  const STATUS_PT = { ready: "pronto", exhausted: "acabou a cota" };
 
   function step(done, text) {
-    const badge = done ? '<span class="badge-nominal">done</span>' : '<span class="badge-warning">to do</span>';
+    const badge = done ? '<span class="badge-nominal">feito</span>' : '<span class="badge-warning">a fazer</span>';
     return `<li class="row">${badge}<span class="row-main">${text}</span></li>`;
   }
 
@@ -47,49 +73,79 @@
 
   function modelRow(m) {
     const badge = m.status === "ready" ? "badge-nominal" : m.status === "exhausted" ? "badge-critical" : "badge-neutral";
-    return `<div class="row"><span class="${badge}">${esc(m.status)}</span>
+    const label = STATUS_PT[m.status] || "falta chave do provedor";
+    return `<div class="row"><span class="${badge}">${esc(label)}</span>
       <span class="row-main"><span class="mono">${esc(m.id)}</span></span></div>`;
   }
 
+  // Friendly block error with a retry button (technical detail stays folded).
+  function blockError(box, detail, retry) {
+    box.innerHTML = `<div class="fl-error"><span>Este bloco não carregou agora.</span>` +
+      `<button type="button" class="fl-retry">Tentar de novo</button>` +
+      `<details class="fl-fold detail"><summary>ver o detalhe técnico</summary>` +
+      `<div class="fl-src">${esc(detail)}</div></details></div>`;
+    box.querySelector("button").addEventListener("click", retry);
+  }
+
   async function load() {
+    const steps = document.getElementById("steps");
+    const ready = document.getElementById("ready");
+    const blocked = document.getElementById("blocked");
+    const state = document.getElementById("state");
+    const tiles = document.getElementById("tiles");
     let s;
     try { s = await getJSON("/api/gui/freellmapi"); }
-    catch (err) { showError(document.getElementById("steps"), err); return; }
+    catch (err) {
+      state.innerHTML = "";
+      tiles.innerHTML = "";
+      steps.innerHTML = '<li class="empty-note">Não consegui ler o estado agora.</li>';
+      blockError(ready, err.message || String(err), load);
+      blocked.innerHTML = "";
+      return;
+    }
     const counts = s.counts || {};
-    document.getElementById("tiles").innerHTML =
-      tile("Gateway", s.reachable ? "up" : "down", s.reachable) +
-      tile("Gateway key file", s.key_file ? (s.key_file_mode_ok ? "present" : "present, too open") : "missing", s.key_file && s.key_file_mode_ok) +
-      tile("Provider allowed (L5)", s.allowlisted ? "yes" : "no", s.allowlisted) +
-      tile("Ready models", counts.ready || 0, (counts.ready || 0) > 0);
+    const reachable = !!s.reachable;
 
-    document.getElementById("steps").innerHTML = [
-      step(s.reachable, `Gateway running on <span class="mono">${esc(s.base_url)}</span> (localhost only).`),
-      step((counts.ready || 0) > 0, "Add provider keys in the FreeLLMAPI dashboard → <b>Keys</b> page (one key per provider)."),
-      step(s.key_file && s.key_file_mode_ok, "Save the FreeLLMAPI unified key to <span class=\"mono\">~/.config/llms.surf/freellmapi.key</span> with mode 600 (from the terminal, never in a chat)."),
-      step(s.allowlisted, "Add <span class=\"mono\">\"freellmapi\"</span> to <span class=\"mono\">data/free-provider-allowlist.json</span> (human edit, law L5)."),
+    state.innerHTML = reachable
+      ? `<div class="fl-banner ok"><span>O serviço de modelos grátis está ligado e tem ${esc(pluralPt(counts.ready || 0, "modelo pronto", "modelos prontos"))}.</span></div>`
+      : `<div class="fl-banner"><span>O serviço de modelos grátis está desligado agora.</span>` +
+        `<span>Próximo passo: ligue o serviço nesta máquina — o guia abaixo mostra o caminho.</span>` +
+        (s.error ? `<details class="fl-fold detail"><summary>ver o detalhe técnico</summary>` +
+          `<div class="tech">${esc(s.error)}</div></details>` : "") + `</div>`;
+
+    tiles.innerHTML =
+      tile("Serviço", reachable ? "ligado" : "desligado", reachable) +
+      tile("Arquivo da chave", s.key_file ? (s.key_file_mode_ok ? "presente" : "presente, permissão muito aberta") : "sem arquivo", s.key_file && s.key_file_mode_ok) +
+      tile("Na lista de grátis", s.allowlisted ? "sim" : "não", s.allowlisted) +
+      tile("Modelos prontos", counts.ready || 0, (counts.ready || 0) > 0);
+
+    steps.innerHTML = [
+      step(reachable, `Serviço rodando só nesta máquina, no endereço <span class="mono">${esc(s.base_url)}</span>.`),
+      step((counts.ready || 0) > 0, "Cadastre uma chave de cada provedor no painel do FreeLLMAPI, página <b>Keys</b>."),
+      step(s.key_file && s.key_file_mode_ok, "Guarde a chave única do FreeLLMAPI em <span class=\"mono\">~/.config/llms.surf/freellmapi.key</span> com permissão 600 (no terminal, nunca num chat)."),
+      step(s.allowlisted, "Inclua <span class=\"mono\">\"freellmapi\"</span> na lista <span class=\"mono\">data/free-provider-allowlist.json</span> (edição feita à mão, lei L5)."),
     ].join("");
 
     const open = document.getElementById("open-dashboard");
     open.innerHTML = s.viewer_is_local
-      ? `<a class="btn primary" href="${DASHBOARD}" target="_blank" rel="noopener">Open FreeLLMAPI dashboard (Keys)</a>`
-      : '<span class="alert-banner">Keys can only be managed on the machine itself (the gateway listens on localhost). Open this page there.</span>';
+      ? `<a class="btn primary" href="${DASHBOARD}" target="_blank" rel="noopener">Abrir painel do FreeLLMAPI (chaves)</a>`
+      : '<span class="fl-src">As chaves só podem ser gerenciadas na própria máquina (o serviço atende só nela). Abra esta página lá.</span>';
 
-    if (s.error) {
-      document.getElementById("ready").innerHTML = `<div class="alert-banner">${esc(s.error)}</div>`;
-    }
     const models = s.models || [];
-    const ready = models.filter((m) => m.status === "ready");
-    const blocked = models.filter((m) => m.status !== "ready");
+    const readyList = models.filter((m) => m.status === "ready");
+    const blockedList = models.filter((m) => m.status !== "ready");
     if (!models.length) {
-      const why = !s.reachable ? "Gateway is down." : !s.key_file ? "Save the gateway key file to list models." : "No models reported.";
-      document.getElementById("ready").innerHTML = `<div class="empty-note">${esc(why)}</div>`;
-      document.getElementById("blocked").innerHTML = "";
+      const why = !reachable ? "O serviço está desligado, então não dá para listar modelos agora."
+        : !s.key_file ? "Falta o arquivo da chave do serviço — sem ele não dá para listar modelos."
+        : "O serviço não relatou nenhum modelo agora.";
+      ready.innerHTML = `<div class="empty-note">${esc(why)}</div>`;
+      blocked.innerHTML = "";
       return;
     }
-    renderCapped(document.getElementById("ready"), ready, modelRow, 15);
-    renderCapped(document.getElementById("blocked"), blocked, modelRow, 10);
-    if (!ready.length) document.getElementById("ready").innerHTML =
-      '<div class="empty-note">No model is ready yet: add at least one provider key.</div>';
+    renderCapped(ready, readyList, modelRow, 15);
+    renderCapped(blocked, blockedList, modelRow, 10);
+    if (!readyList.length) ready.innerHTML =
+      '<div class="empty-note">Nenhum modelo pronto ainda: cadastre pelo menos uma chave de provedor.</div>';
   }
 
   load();
@@ -97,3 +153,4 @@
   </script>
 </body>
 </html>
+<!-- english-ok-end -->

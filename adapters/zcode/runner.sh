@@ -269,10 +269,41 @@ ARGS=(--prompt "$(cat "$SPEC_FILE")" --mode "$MODE" --cwd "$WORKDIR")
 [ -n "$SESSION_ID" ] && ARGS+=(--resume "$SESSION_ID")
 [ "${DISPATCH_RUNNER_FORMAT_JSON:-1}" = "1" ] && ARGS+=(--json)
 
-OUTPUT=$(HOME="$EFFECTIVE_HOME" "$ZCODE_BIN" "${ARGS[@]}" 2>&1)
+# HITL: the panel touches ORACFIT_INTERRUPT_FILE to stop the run now (exit 5), and the CLI that is already
+# running has to be told. Like in adapters/opencode/runner.sh the CLI leads a process group of its own, so
+# stopping it never reaches the caller. Its reply is kept in a file until the end.
+OUT_F=$(mktemp)
+trap 'rm -f "$OUT_F"; zcode_restore_owner_config' EXIT
+set -m
+HOME="$EFFECTIVE_HOME" "$ZCODE_BIN" "${ARGS[@]}" </dev/null > "$OUT_F" 2>&1 &
+CLI_PID=$!
+set +m
+# A signal that reaches this runner alone (Ctrl-C no longer reaches the CLI) must not leave it working,
+# and must give the owner the config back at once.
+trap 'kill -9 -"$CLI_PID" 2>/dev/null; zcode_restore_owner_config' HUP INT TERM
+while kill -0 "$CLI_PID" 2>/dev/null; do
+  if [ -n "${ORACFIT_INTERRUPT_FILE:-}" ] && [ -f "$ORACFIT_INTERRUPT_FILE" ]; then
+    kill -9 -"$CLI_PID" 2>/dev/null
+    { wait "$CLI_PID"; } 2>/dev/null
+    cat "$OUT_F"
+    echo "runner.sh (zcode): interrupted by the human via the panel — exit 5" >&2
+    exit 5
+  fi
+  sleep 1
+done
+trap zcode_restore_owner_config HUP INT TERM
+{ wait "$CLI_PID"; } 2>/dev/null
 EXIT_CODE=$?
+OUTPUT=$(cat "$OUT_F")
 
 echo "$OUTPUT"
+
+# A successful run's output is the model's own work: an answer about a login says "authentication" and a
+# token count can hold "429". With --json that work travels inside JSON lines, so only a line that is not
+# JSON is the CLI speaking (bin/dispatch-mode.sh stops every attempt on exit 3: a wrong 3 fails finished work).
+if [ $EXIT_CODE -eq 0 ] && [ "${DISPATCH_RUNNER_FORMAT_JSON:-1}" = "1" ]; then
+  OUTPUT=$(printf '%s\n' "$OUTPUT" | grep -vE '^[[:space:]]*\{')
+fi
 
 if echo "$OUTPUT" | grep -qiE 'Model config is missing|missing an API key|token expired|Authentication|zcode login'; then
   echo "runner.sh (zcode): auth/config — rode \`zcode login\` ou coloque apiKey em $ZCODE_CLI_CONFIG provider.*.options" >&2

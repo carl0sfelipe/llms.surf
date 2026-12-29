@@ -137,10 +137,10 @@ echo "$loc" | grep -q "/login" && ok "303 → /login" || not "redirect errado: $
 echo "--- T6: subclass — /api/gui/todo não fura o gate ---"
 code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/gui/todo")
 [ "$code" = "401" ] && ok "todo sem credencial → 401" || not "todo sem credencial: $code"
-# com Bearer o gate PASSA e o handler responde (aqui: 404 declarado — subiu
+# com Bearer o gate PASSA e o handler responde (200 configured:false — subiu
 # sem --ring-target; o que NÃO pode é crashar a conexão, code 000)
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$BASE/api/gui/todo")
-[ "$code" = "404" ] && ok "todo com Bearer passa o gate (404 declarado, sem crash)" \
+[ "$code" = "200" ] && ok "todo com Bearer passa o gate (200, sem crash)" \
   || not "todo com Bearer: $code (000 = crash)"
 
 echo "--- T8: validação fail-closed do /api/dispatch ---"

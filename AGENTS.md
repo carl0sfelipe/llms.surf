@@ -46,3 +46,10 @@ for one variable — contributors come from everywhere and must be able to read 
 - Kept in Portuguese on purpose: `incidents/` and old logs (historical record), `tests/fixtures/`
   (real specs used as test data), `docs/stories/` (specs as they were sent), `site/blog/`.
 - Old Portuguese code is being renamed in one pass: `docs/english-refactor-plan.md`.
+
+## Screens
+
+Whoever changes a screen opens it in light and in dark, at phone size (390x844), and hands over one
+picture of each. Text, borders, icons and buttons must be readable in both. A page with a single theme
+says so and is checked with the phone in dark mode. `bin/check-spec.sh` refuses a spec that names a
+screen file and does not ask for this.

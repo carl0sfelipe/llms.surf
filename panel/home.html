@@ -3,126 +3,698 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Oracfit — Agora</title>
+  <title>llms.surf — Agora</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="gui.css" />
+  <style>
+    /* Phone first: one-line folds whose bodies only enter the DOM when opened, so a closed
+       fold adds no tap targets and auto-refresh never has to fight the reader. */
+    .fold { margin: 0 0 var(--space-3); }
+    .fold > summary {
+      min-height: 44px; display: flex; align-items: center; cursor: pointer;
+      font-size: 15px; font-weight: 600; color: var(--fg-primary); list-style: none;
+    }
+    .fold > summary::-webkit-details-marker { display: none; }
+    .fold[open] > summary {
+      color: var(--fg-secondary); border-bottom: 1px solid var(--border-subtle);
+      margin-bottom: var(--space-2);
+    }
+    .fold .mc-group-title { margin-top: var(--space-3); }
+    .fold > .btn { margin: 0 0 var(--space-3); }
+    /* Numbers inside the pills read at body size. */
+    .mc-pill strong { font-size: 13px; }
+    .quota-label { font-size: 13px; }
+    /* Live tails and ids carry long tokens: wrap them so no card pushes the page sideways. */
+    @media (max-width: 768px) {
+      .mc-machines { grid-template-columns: minmax(0, 1fr); }
+    }
+    .mc-machines .panel { min-width: 0; max-width: 100%; }
+    .mc-machines .mc-task { overflow-wrap: anywhere; word-break: break-word; }
+    .mc-machines .mc-task * { overflow-wrap: anywhere; word-break: break-word; }
+    /* The report fold opens one tap deeper, but its summary is still a full tap target. */
+    .ver-mais > summary { min-height: 44px; }
+    .activity-note { font-size: 13px; color: var(--fg-secondary); margin: var(--space-1) 0 0; }
+  </style>
 </head>
 <body class="gui" data-page="home">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content" id="main">
-    <h2 class="page-title">Agora</h2>
-    <p class="page-plain">Esta página mostra o que os robôs estão fazendo neste momento
-      e se alguma coisa precisa de você. Se aparecer um botão azul, essa é a única
-      coisa a fazer — o resto é só para olhar.</p>
-    <p class="page-sub">Atualiza sozinha a cada 15s.</p>
-    <div id="lead"></div>
-    <div class="telemetry-strip" id="tiles"></div>
-    <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Rodando agora</h3></div>
-      <div id="active"><div class="empty-note">…</div></div>
+    <div class="mc-header">
+      <div>
+        <h2 class="page-title">Agora</h2>
+        <div class="mc-header-meta" id="last-updated">Carregando…</div>
+      </div>
+    </div>
+    <p class="page-plain">O que espera por você, o que está rodando e o que quebrou — nessa ordem.</p>
+    <details class="fold" id="about-fold">
+      <summary>Sobre esta tela</summary>
+      <p class="page-plain">A tela atualiza sozinha a cada 15 segundos, sem fechar o que você abriu
+        nem mexer na sua rolagem. O que está aqui embaixo, dobrado, é histórico e contexto.</p>
+    </details>
+
+    <!-- 0. Espera por você: mídia sem revisão e tarefa que pede resposta (mesmo bloco das Frentes) -->
+    <section id="waiting-box" class="wt-box"><div class="wt-title">Espera por você</div><div class="empty-note">Conferindo…</div></section>
+
+    <section id="projects-box" class="wt-box" hidden></section>
+
+    <!-- 1. Rodando agora: o que cada executor está fazendo e há quanto tempo -->
+    <section id="machines-section" class="mc-machines">
+      <div class="panel"><div class="empty-note">Vendo o que está rodando…</div></div>
     </section>
-    <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Anéis abertos (god mode)</h3></div>
-      <div id="open-rings"><div class="empty-note">…</div></div>
+
+    <!-- 2. Precisa de atenção: falhas recentes e o que a infra apontou -->
+    <section id="needs-carlos" class="mc-need-banner">
+      <div class="mc-need-title">Vendo se algo precisa de você…</div>
     </section>
+
+    <!-- 3. Saúde da infra: uma linha no topo, detalhe atrás de um toque -->
     <section class="panel">
-      <div class="panel-header"><h3 class="panel-title"><abbr title="ledger = o caderno de registro onde cada acontecimento fica anotado, em ordem">Ledger</abbr> central — últimos acontecimentos</h3>
-        <span class="row-meta mono tech" id="ledger-path"></span></div>
-      <div id="tail"><div class="empty-note">…</div></div>
+      <details class="fold" id="infra-fold">
+        <summary id="infra-summary">Saúde da infra</summary>
+        <div class="fold-body" id="infra-body"></div>
+      </details>
     </section>
+
+    <!-- 4. Atalhos: um toque mais longe, na mesma página -->
     <section class="panel">
-      <div class="panel-header"><h3 class="panel-title">Erros que ainda não viraram proteção</h3></div>
-      <div id="audit"><div class="empty-note">…</div></div>
+      <details class="fold" id="atalhos-fold">
+        <summary>Atalhos para as outras telas</summary>
+        <div class="fold-body" id="atalhos-body"></div>
+      </details>
     </section>
+
     <div id="glossary"></div>
   </main>
 
+  <!-- Painel de detalhe da tarefa (pedido, progresso, resposta) -->
   <script src="gui.js"></script>
+  <script src="task-list.js"></script>
   <script>
   "use strict";
-  const $ = (id) => document.getElementById(id);
 
-  function leadHTML(d) {
-    const passo = `<a class="btn primary" href="passos.html">Ver o que fazer agora</a>`;
-    if (d.to_score > 0) {
-      return `<div class="action-lead">
-        <span class="lead-text">${d.to_score} ${d.to_score === 1 ? "anel fechado espera" : "anéis fechados esperam"} sua nota real.</span>
-        <span class="lead-meta">~2 min por anel</span>
-        ${passo}
-      </div>`;
-    }
-    if (d.active_runs.length > 0) {
-      return `<div class="action-lead">
-        <span class="lead-text">${d.active_runs.length} run(s) em execução — nada exige você agora.</span>
-        ${passo}
-        <a class="btn" href="index.html">Acompanhar ao vivo</a>
-      </div>`;
-    }
-    return `<div class="action-lead calm">
-      <span class="lead-text">Nada rodando e nada esperando você.</span>
-      ${passo}
-    </div>`;
+  const DONE_INITIAL_CAP = 4;
+  const VISIBLE_CAP = 5;
+
+  let stateHome = null;
+  let stateDelegations = null;
+  let stateHealth = null;
+  let stateHealthError = null;
+  const expandedDone = new Set();
+  let shownRunning = VISIBLE_CAP;
+  let shownFailed = VISIBLE_CAP;
+
+  const byId = (id) => document.getElementById(id);
+
+  function fmtShortTs(ts) {
+    return fmtTs(ts);
   }
 
-  function diskClass(level) { return level === "critico" ? "crit" : (level === "atencao" ? "warn" : "ok"); }
+  function fmtTokens(n) {
+    if (n == null || isNaN(n)) return "";
+    n = Number(n);
+    if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M tok`;
+    if (n >= 1e3) return `${Math.round(n / 1e3)}k tok`;
+    return `${n} tok`;
+  }
 
-  async function load() {
-    let d;
-    try { d = await getJSON("/api/gui/home"); }
-    catch (err) { showError($("lead"), err); return; }
+  function formatHealthDetail(raw) {
+    if (!raw) return "";
+    return String(raw)
+      .replace(/\bGB free\b/g, "GB livres")
+      .replace(/\bload\b/g, "carga")
+      .replace(/\btimeout\b/g, "tempo esgotado")
+      .replace(/\bunreachable\b/g, "inacessível")
+      .replace(/\bno reply\b/g, "sem resposta")
+      .replace(/\btunnel\b/g, "túnel");
+  }
 
-    $("lead").innerHTML = leadHTML(d);
+  function formatMachineLabel(raw) {
+    if (!raw) return "";
+    return String(raw).replace("4090 (rented)", "4090 (alugada)");
+  }
 
-    const debts = (d.audit && d.audit.debts) || [];
-    $("tiles").innerHTML = `
-      <div class="data-tile"><div class="data-tile-label">Disco livre</div>
-        <div class="data-tile-value ${diskClass(d.disk.level)}">${d.disk.free_gb ?? "—"}<span class="data-tile-unit">GB</span></div></div>
-      <div class="data-tile"><div class="data-tile-label">Runs vivos</div>
-        <div class="data-tile-value ${d.active_runs.length ? "" : "ok"}">${d.active_runs.length}</div></div>
-      <div class="data-tile"><div class="data-tile-label">Anéis abertos</div>
-        <div class="data-tile-value ${d.open_rings.length ? "" : "ok"}">${d.open_rings.length}</div></div>
-      <div class="data-tile"><div class="data-tile-label">Incidents sem regra</div>
-        <div class="data-tile-value ${debts.length ? "warn" : "ok"}">${d.audit && d.audit.ok === false ? "—" : debts.length}</div></div>`;
+  function quotaLevelClass(pct) {
+    if (pct == null || isNaN(pct)) return "unk";
+    if (pct < 25) return "crit";
+    if (pct < 50) return "warn";
+    return "ok";
+  }
 
-    if (d.disk.level !== "ok") {
-      $("lead").insertAdjacentHTML("beforeend",
-        `<div class="alert-banner">Disco em ${d.disk.free_gb} GB livres — abaixo de ${d.disk.level === "critico" ? "10 GB: pausar trabalho em massa e liberar espaço pelos alvos seguros" : "25 GB: vale liberar espaço em breve"} (regra 51).</div>`);
+  function renderQuotaBlock(quota) {
+    if (!quota) return "";
+    const pct = quota.left_pct;
+    const cls = quotaLevelClass(pct);
+    const barW = pct == null ? 0 : Math.max(0, Math.min(100, Number(pct)));
+    const barCls = cls === "unk" ? "" : cls;
+    const subParts = [];
+    if (quota.weekly_pct != null) subParts.push(`semana ${quota.weekly_pct}%`);
+    if (quota.five_hour_pct != null) subParts.push(`5h ${quota.five_hour_pct}%`);
+    if (quota.resets_5h) subParts.push(`5h renova ${fmtShortTs(quota.resets_5h)}`);
+    if (quota.max_parallel_now != null) subParts.push(`máx ${quota.max_parallel_now}`);
+    if (quota.tokens_7d) subParts.push(fmtTokens(quota.tokens_7d));
+    if (quota.paused_until) subParts.push(`pausado até ${fmtShortTs(quota.paused_until)}`);
+    if (quota.reason) subParts.push(quota.reason);
+
+    const detailsHtml = subParts.length
+      ? `<details class="mc-quota-details"><summary>Detalhes da cota</summary><div class="mc-quota-sub">${esc(subParts.join(" · "))}</div></details>`
+      : "";
+
+    return `
+      <div class="mc-quota">
+        <div class="mc-quota-top">
+          <span class="quota-label">Cota restante</span>
+          <span class="mc-quota-pct ${cls}">${pct != null ? esc(pct) + "%" : "sem dados"}</span>
+        </div>
+        ${pct != null ? `<div class="mc-bar"><div class="mc-bar-fill ${barCls}" style="width:${barW}%"></div></div>` : ""}
+        ${detailsHtml}
+      </div>`;
+  }
+
+  function renderCountsLine(running, queued, failed, done) {
+    return `
+      <div class="mc-counts-line" data-scroll-x>
+        <span class="mc-pill running"><strong>${running}</strong> rodando</span>
+        <span class="mc-pill queued"><strong>${queued}</strong> na fila</span>
+        <span class="mc-pill ${failed ? "failed" : ""}"><strong>${failed}</strong> ${failed === 1 ? "falha" : "falhas"}</span>
+        <span class="mc-pill done"><strong>${done}</strong> ${done === 1 ? "concluída" : "concluídas"}</span>
+      </div>`;
+  }
+
+  // The same card of the Despachos page; a tap opens the one detail page, task.html.
+  const renderTaskCard = (it) => DispatchList.card(it);
+
+  // "ver mais" inside a visible list: cap now, the rest appears on tap (user action, not page load).
+  function listWithMore(cards, cap, onMore) {
+    if (cards.length <= cap) return { html: cards.join(""), extra: 0 };
+    const html = cards.slice(0, cap).join("") +
+      `<button type="button" class="mc-toggle-more" data-show-more="${onMore}">Mostrar mais ${cards.length - cap}</button>`;
+    return { html, extra: cards.length - cap };
+  }
+
+  const dayAgoIso = () => new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+
+  function renderNeedsCarlos() {
+    const box = byId("needs-carlos");
+    const items = [];
+    let hasCrit = false;
+
+    if (stateHome) {
+      if (stateHome.to_score > 0) {
+        items.push({
+          href: "passos.html",
+          badge: "badge-warning",
+          tag: "nota",
+          text: stateHome.to_score === 1
+            ? "1 anel aguarda sua nota"
+            : `${stateHome.to_score} anéis aguardam sua nota`,
+        });
+      }
+      if (stateHome.disk && stateHome.disk.level !== "ok") {
+        const crit = stateHome.disk.level === "critico";
+        if (crit) hasCrit = true;
+        items.push({
+          href: "#infra-fold",
+          badge: crit ? "badge-critical" : "badge-warning",
+          tag: "disco",
+          text: `beelink com apenas ${stateHome.disk.free_gb} GB livres`,
+        });
+      }
+      if (stateHome.open_rings && stateHome.open_rings.length) {
+        const n = stateHome.open_rings.length;
+        items.push({
+          href: "rings.html",
+          badge: "badge-warning",
+          tag: "anéis",
+          text: n === 1 ? "1 anel aberto" : `${n} anéis abertos`,
+        });
+      }
+      const debts = (stateHome.audit && stateHome.audit.debts) || [];
+      if (debts.length) {
+        const n = debts.length;
+        items.push({
+          href: "incidents.html",
+          badge: "badge-warning",
+          tag: "incidentes",
+          text: n === 1
+            ? "1 incidente recorrente sem proteção"
+            : `${n} incidentes recorrentes sem proteção`,
+        });
+      }
     }
 
-    renderCapped($("active"), d.active_runs, (r) => `
-      <div class="row"><span class="badge-nominal">vivo</span>
-        <span class="row-main">${esc(r.task || r.run_id)} <span class="row-meta">${esc(r.mode || "")}</span></span>
-        <span class="row-meta">${r.model ? `<span class="tech">${esc(r.model)}</span> ` : ""}${fmtTs(r.started)}</span></div>`);
-    if (!d.active_runs.length) $("active").innerHTML = '<div class="empty-note">Nenhum run em execução.</div>';
+    const failedItems = (stateDelegations && stateDelegations.items || []).filter((x) => x.state === "failed" && !x.archived && x.updated_at >= dayAgoIso());
+    for (const f of failedItems.slice(0, 4)) {
+      hasCrit = true;
+      items.push({
+        href: "task.html?id=" + encodeURIComponent(f.id),
+        badge: "badge-critical",
+        tag: f.machine || f.executor || "falhou",
+        text: `Falhou: ${f.title}`,
+      });
+    }
 
-    renderCapped($("open-rings"), d.open_rings, (r) => `
-      <div class="row"><span class="badge-warning">aberto</span>
-        <span class="row-main"><span class="mono tech">${esc(r.ring)}</span> — ${esc(r.hypothesis || "")}</span>
-        <span class="row-meta">${esc(joinMeta(r.mode, fmtTs(r.opened_at)))}</span></div>`);
-    if (!d.open_rings.length) $("open-rings").innerHTML = '<div class="empty-note">Nenhum anel aberto.</div>';
+    if (stateHealth) {
+      const om = (stateHealth.machines || []).find((m) => m.id === "omarchy");
+      if (om && !om.online) {
+        hasCrit = true;
+        items.push({
+          href: "#infra-fold",
+          badge: "badge-critical",
+          tag: "infra",
+          text: `omarchy fora do ar (${formatHealthDetail(om.error) || "sem resposta"})`,
+        });
+      }
+      const downSites = (stateHealth.sites || []).filter((s) => !s.online);
+      if (downSites.length) {
+        hasCrit = true;
+        const n = downSites.length;
+        items.push({
+          href: "#infra-fold",
+          badge: "badge-critical",
+          tag: "sites",
+          text: `${n === 1 ? "1 site fora do ar" : `${n} sites fora do ar`}: ${downSites.map((s) => s.label).join(", ")}`,
+        });
+      }
+    }
 
-    renderCapped($("tail"), d.central_tail, (e) => `
-      <div class="row"><span class="${e.ok ? "badge-nominal" : "badge-critical"}">${e.kind}</span>
-        <span class="row-main">${esc(e.label)}</span>
-        <span class="row-meta">${fmtTs(e.ts)}</span></div>`);
-    if (!d.central_tail.length) $("tail").innerHTML = '<div class="empty-note">Ledger central vazio.</div>';
+    if (!items.length) {
+      box.className = "mc-need-banner";
+      box.innerHTML = `<div class="mc-need-title">Tudo tranquilo — nada precisa de você agora.</div>`;
+      return;
+    }
 
-    if (d.audit && d.audit.ok === false) {
-      $("audit").innerHTML = `<div class="empty-note">Audit indisponível: ${esc(d.audit.error)}</div>`;
+    box.className = `mc-need-banner ${hasCrit ? "has-crit" : "has-action"}`;
+    box.innerHTML =
+      `<div class="mc-need-title">Precisa de atenção (${items.length})</div>` +
+      `<div class="mc-need-list">` +
+      items.map((it) => {
+        return `<a class="mc-need-item" href="${esc(it.href)}">` +
+               `<span class="mc-need-label">${esc(it.text)}</span>` +
+               `<span class="${it.badge}">${esc(it.tag)}</span></a>`;
+      }).join("") +
+      `</div>`;
+  }
+
+  // One flat activity view: running leads, then recent failures, the rest behind folds.
+  function allItems() {
+    const items = ((stateDelegations && stateDelegations.items) || []).filter((x) => !x.archived);
+    const activeRuns = (stateHome && stateHome.active_runs) || [];
+    // Include running oracfit runs not already linked via active_delegations.
+    const linkedRunIds = new Set(items.map((x) => x.run_id).filter(Boolean));
+    const local = activeRuns
+      .filter((r) => !(r.run_id && linkedRunIds.has(r.run_id)))
+      .map((r) => ({
+        id: `run:${r.run_id}`,
+        title: r.task || r.run_id,
+        agent: r.mode || "oracfit",
+        machine: "",
+        executor: r.mode || "oracfit",
+        model: r.model || "",
+        state: "running",
+        task: r.run_id,
+        updated_at: r.started || "",
+      }));
+    return items.concat(local);
+  }
+
+  function updatedMs(it) {
+    const t = it.updated_at || it.created_at;
+    if (!t) return 0;
+    const ms = new Date(t).getTime();
+    return isNaN(ms) ? 0 : ms;
+  }
+
+  function fillQueue(body) {
+    const queued = allItems().filter((x) => x.state === "queued");
+    body.innerHTML = queued.length
+      ? `<div class="mc-task-list">${queued.map(renderTaskCard).join("")}</div>`
+      : `<div class="empty-note">Nada na fila agora.</div>`;
+  }
+
+  function fillDone(body) {
+    const done = allItems().filter((x) => x.state === "done");
+    if (!done.length) {
+      body.innerHTML = `<div class="empty-note">Nada concluído ainda.</div>`;
+      return;
+    }
+    const doneExpanded = expandedDone.has("__all__");
+    const shown = doneExpanded ? done : done.slice(0, DONE_INITIAL_CAP);
+    const extra = done.length - shown.length;
+    body.innerHTML = `<div class="mc-task-list">${shown.map(renderTaskCard).join("")}</div>` +
+      (extra > 0
+        ? `<button type="button" class="mc-toggle-more" data-expand-done="__all__">Mostrar mais ${extra} concluídas</button>`
+        : (doneExpanded && done.length > DONE_INITIAL_CAP
+          ? `<button type="button" class="mc-toggle-more" data-collapse-done="__all__">Mostrar menos</button>`
+          : ""));
+  }
+
+  function fillQuotas(body) {
+    const sources = (stateDelegations && stateDelegations.sources) || [];
+    const withQuota = sources.filter((s) => s.quota);
+    if (!withQuota.length) {
+      body.innerHTML = `<div class="empty-note">Nenhuma cota reportada agora. Sem esse dado não dá para saber quanto resta.</div>`;
+      return;
+    }
+    body.innerHTML = withQuota.map((s) =>
+      `<div class="mc-group-title">${esc(s.machine || "agente")}</div>${renderQuotaBlock(s.quota)}`).join("");
+  }
+
+  function fillOldFailed(body) {
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    const old = allItems().filter((x) => x.state === "failed" && updatedMs(x) < dayAgo);
+    body.innerHTML = old.length
+      ? `<div class="mc-task-list">${old.map(renderTaskCard).join("")}</div>`
+      : `<div class="empty-note">Nenhuma falha anterior a 24h.</div>`;
+  }
+
+  const FILLERS = { queue: fillQueue, done: fillDone, quota: fillQuotas, oldfail: fillOldFailed };
+
+  function fillFolds(root, openKeys) {
+    root.querySelectorAll("details.fold[data-fold]").forEach((fold) => {
+      const body = fold.querySelector(".fold-body");
+      if (!body) return;
+      const fill = FILLERS[fold.dataset.fold];
+      if (!fill) return;
+      const doFill = () => {
+        if (body.dataset.done) return;
+        body.dataset.done = "1";
+        fill(body);
+      };
+      if ((openKeys && openKeys.has(fold.dataset.fold)) || fold.open) doFill();
+      fold.addEventListener("toggle", () => { if (fold.open) doFill(); });
+    });
+  }
+
+  // Auto-refresh must not close what the reader opened or move the page: remember open folds and scroll.
+  function foldsSnapshot() {
+    const open = new Set();
+    document.querySelectorAll("#machines-section details.fold[data-fold][open]").forEach((d) => {
+      open.add(d.dataset.fold);
+    });
+    return { open, y: window.scrollY };
+  }
+
+  function foldsRestore(snap) {
+    if (!snap) return;
+    document.querySelectorAll("#machines-section details.fold[data-fold]").forEach((d) => {
+      if (snap.open.has(d.dataset.fold)) d.open = true;
+    });
+    window.scrollTo(0, snap.y);
+  }
+
+  function renderActivity(snapOpen) {
+    const host = byId("machines-section");
+    if (!stateDelegations) return;
+
+    const all = allItems();
+    const running = all.filter((x) => x.state === "running");
+    const queued = all.filter((x) => x.state === "queued");
+    const failed = all.filter((x) => x.state === "failed");
+    const done = all.filter((x) => x.state === "done");
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    const recentFailed = failed.filter((x) => updatedMs(x) >= dayAgo);
+    const oldFailed = failed.length - recentFailed.length;
+
+    const runningList = listWithMore(running.map(renderTaskCard), shownRunning, "running");
+    const failedList = listWithMore(recentFailed.map(renderTaskCard), shownFailed, "failed");
+
+    host.innerHTML = `
+      <div class="panel">
+        ${renderCountsLine(running.length, queued.length, failed.length, done.length)}
+        <div class="mc-group-title">Rodando agora (${running.length})</div>
+        ${running.length ? `<div class="mc-task-list">${runningList.html}</div>`
+          : `<div class="empty-note">Nenhum agente rodando agora.</div>`}
+        <div class="mc-group-title">Quebrou nas últimas 24h (${recentFailed.length})</div>
+        ${recentFailed.length ? `<div class="mc-task-list">${failedList.html}</div>`
+          : `<div class="empty-note">Nada quebrado nas últimas 24h.</div>`}
+        ${oldFailed > 0 ? `<details class="fold" data-fold="oldfail"><summary>Falhas antigas (${oldFailed})</summary><div class="fold-body"></div></details>` : ""}
+        ${queued.length ? `<details class="fold" data-fold="queue"><summary>Na fila (${queued.length})</summary><div class="fold-body"></div></details>` : ""}
+        ${done.length ? `<details class="fold" data-fold="done"><summary>Concluídas (${done.length})</summary><div class="fold-body"></div></details>` : ""}
+        <details class="fold" data-fold="quota"><summary>Cotas dos agentes</summary><div class="fold-body"></div></details>
+      </div>`;
+    fillFolds(host, snapOpen);
+  }
+
+  function updateInfraSummary() {
+    const el = byId("infra-summary");
+    if (!el) return;
+    if (stateHealthError) {
+      el.textContent = "Saúde da infra: não consegui verificar agora";
+      return;
+    }
+    if (!stateHealth) {
+      el.textContent = "Saúde da infra: verificando…";
+      return;
+    }
+    const ms = (stateHealth.machines || []).filter((m) => m.kind !== "gpu");
+    const gpu = (stateHealth.machines || []).find((m) => m.kind === "gpu");
+    const online = ms.filter((m) => m.online).length + (gpu && gpu.present ? 1 : 0);
+    const total = ms.length + (gpu ? 1 : 0);
+    const sites = stateHealth.sites || [];
+    const so = sites.filter((s) => s.online).length;
+    el.textContent = `Saúde da infra: ${online}/${total} máquinas no ar · ${so}/${sites.length} sites`;
+  }
+
+  function renderHealth() {
+    const machEl = byId("infra-machines");
+    if (!machEl) return;  // fold not opened yet: data stays in stateHealth until it is
+    const optEl = byId("infra-optional");
+    const sitesEl = byId("infra-sites");
+    const metaEl = byId("infra-meta");
+    if (!stateHealth) return;
+
+    const machines = stateHealth.machines || [];
+    const mainCards = [];
+    const optionalCards = [];
+
+    for (const m of machines) {
+      const label = formatMachineLabel(m.label);
+      if (m.kind === "gpu") {
+        if (m.present) {
+          const details = m.report
+            ? `<details class="ver-mais mc-gpu-details"><summary>Ler RELATORIO.md (${esc(fmtShortTs(m.updated_at))})</summary><pre>${esc(m.report)}</pre></details>`
+            : "";
+          mainCards.push(`
+            <div class="mc-health-card">
+              <div class="mc-health-card-top">
+                <span style="display:flex;align-items:center;gap:6px;"><span class="mc-dot ok"></span>${esc(label)}</span>
+                <span class="badge-nominal">relatório</span>
+              </div>
+              <div class="mc-health-card-sub">${esc(m.summary || "")}</div>
+              ${details}
+            </div>`);
+        } else {
+          optionalCards.push(`
+            <div class="mc-health-card">
+              <div class="mc-health-card-top">
+                <span style="display:flex;align-items:center;gap:6px;"><span class="mc-dot unk"></span>${esc(label)}</span>
+                <span class="badge-neutral">sem dados</span>
+              </div>
+              <div class="mc-health-card-sub">sem dados desta fonte ainda</div>
+            </div>`);
+        }
+        continue;
+      }
+      const badgeCls = m.online ? "badge-nominal" : "badge-critical";
+      const badgeTxt = m.online ? "no ar" : "fora do ar";
+      const dotCls = m.online ? "ok" : "crit";
+      mainCards.push(`
+        <div class="mc-health-card">
+          <div class="mc-health-card-top">
+            <span style="display:flex;align-items:center;gap:6px;"><span class="mc-dot ${dotCls}"></span>${esc(label)}</span>
+            <span class="${badgeCls}">${esc(badgeTxt)}</span>
+          </div>
+          <div class="mc-health-card-sub mono">${esc(formatHealthDetail(m.detail))}</div>
+        </div>`);
+    }
+
+    machEl.innerHTML = mainCards.join("");
+    if (optionalCards.length) {
+      const optTitle = optionalCards.length === 1
+        ? "1 fonte opcional sem dados"
+        : `${optionalCards.length} fontes opcionais sem dados`;
+      optEl.innerHTML = `
+        <details class="dl-absent-group ver-mais">
+          <summary>${esc(optTitle)} <span class="dl-absent-note">(sem dados desta fonte ainda)</span></summary>
+          <div class="mc-health-machines" style="margin-top:6px;">${optionalCards.join("")}</div>
+        </details>`;
     } else {
-      const debtRows = debts.length ? debts : [];
-      renderCapped($("audit"), debtRows, (ln) => `
-        <div class="row"><span class="badge-warning">recorrível sem regra</span>
-          <span class="row-main">${esc(ln.replace(/^.*DÍVIDA:\s*/, ""))}</span></div>`);
-      if (!debts.length) $("audit").innerHTML = '<div class="empty-note">Nenhum incidente recorrível sem regra — feedback em dia.</div>';
+      optEl.innerHTML = "";
     }
+
+    const sites = stateHealth.sites || [];
+    sitesEl.innerHTML = sites.map((s) => {
+      const dotCls = s.online ? "ok" : "crit";
+      const sub = s.online
+        ? `${s.status_code || "ok"} · ${s.latency_ms}ms`
+        : (formatHealthDetail(s.error) || "fora do ar");
+      return `
+        <a class="mc-site" href="${esc(s.url)}" target="_blank" rel="noopener">
+          <div class="mc-site-top">
+            <span class="mc-dot ${dotCls}"></span>
+            <span class="mc-site-name">${esc(s.label)}</span>
+          </div>
+          <div class="mc-site-meta">${esc(sub)}</div>
+        </a>`;
+    }).join("");
+
+    const sum = stateHealth.summary || {};
+    metaEl.textContent = `${sum.sites_online ?? 0}/${sum.sites_total ?? sites.length} sites no ar · ` +
+      `verificado em ${fmtShortTs(stateHealth.checked_at)}${stateHealth.cached ? " (cache)" : ""}`;
   }
 
-  load();
-  setInterval(load, 15000);
+  function fillInfra(body) {
+    body.innerHTML = `
+      <button type="button" class="btn" id="refresh-health">Verificar agora</button>
+      <div id="infra-machines" class="mc-health-machines"><div class="empty-note">Vendo as máquinas…</div></div>
+      <div id="infra-optional"></div>
+      <div class="mc-group-title">Sites</div>
+      <div id="infra-sites" class="mc-sites-grid"><div class="empty-note">Vendo os sites…</div></div>
+      <div class="mc-header-meta" id="infra-meta" style="margin-top:8px;"></div>`;
+    byId("refresh-health").addEventListener("click", () => loadHealth(true));
+    if (stateHealthError) renderHealthError();
+    else if (stateHealth) renderHealth();
+  }
+
+  function renderHealthError() {
+    const machEl = byId("infra-machines");
+    if (!machEl) return;
+    machEl.innerHTML = `<div class="alert-banner">Não deu para verificar as máquinas: ${esc(stateHealthError.message || stateHealthError)}
+      <button type="button" class="btn" data-retry-health>Tentar de novo</button></div>`;
+    machEl.querySelector("[data-retry-health]").addEventListener("click", () => loadHealth(true));
+  }
+
+  function fillAtalhos(body) {
+    body.innerHTML = `<div class="mc-quick-links">
+        <a class="mc-quick-link" href="board.html">Kanban</a>
+        <a class="mc-quick-link" href="pending.html">Espera por você</a>
+        <a class="mc-quick-link" href="fronts.html">Frentes</a>
+        <a class="mc-quick-link" href="media.html">Galeria</a>
+        <a class="mc-quick-link" href="passos.html">Passo a passo</a>
+        <a class="mc-quick-link" href="dispatches.html">Despachos</a>
+        <a class="mc-quick-link" href="objectives.html">Objetivos</a>
+        <a class="mc-quick-link" href="index.html">Execução ao vivo</a>
+        <a class="mc-quick-link" href="rings.html">Anéis</a>
+        <a class="mc-quick-link" href="hitl.html">Calibração</a>
+        <a class="mc-quick-link" href="incidents.html">Incidentes</a>
+      </div>`;
+  }
+
+  function updateTimestamp() {
+    byId("last-updated").textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR", {
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+  }
+
+  /* One line per project, once there is more than one (bin/lib_projects.py). */
+  async function loadProjects() {
+    const box = byId("projects-box");
+    let d;
+    try { d = await getJSON("/api/gui/projects"); } catch (_) { return; }  // what was on screen stays
+    const list = d.projects.filter((p) => p.active);
+    box.hidden = list.length < 2;
+    const row = (p) => `<a class="pj-row" href="${p.boards.length === 1 ? "board.html?id=" + encodeURIComponent(p.boards[0]) : "projects.html"}"><i class="pj-dot" style="background:${esc(p.color)};margin:0"></i><b>${esc(p.title)}</b>
+      <small>${esc(joinMeta(p.running.length ? pluralPt(p.running.length, "robô agora", "robôs agora") : "", p.waiting ? pluralPt(p.waiting, "espera você", "esperam você") : "", p.cards ? `${p.cards_done} de ${p.cards} prontos` : "") || "nada pendente")}</small></a>`;
+    const html = `<div class="wt-title">Projetos</div>${list.slice(0, 6).map(row).join("")}<a class="pj-row" href="projects.html"><b style="color:var(--data-secondary)">Ver todos os projetos</b></a>`;
+    if (!box.hidden && box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  async function loadCore() {
+    loadProjects();
+    const snap = foldsSnapshot();
+    const [hRes, dRes] = await Promise.allSettled([
+      getJSON("/api/gui/home"),
+      getJSON("/api/gui/delegations"),
+    ]);
+    if (hRes.status === "fulfilled") stateHome = hRes.value;
+    if (dRes.status === "fulfilled") {
+      stateDelegations = dRes.value;
+    } else {
+      const err = dRes.reason || new Error("falha ao buscar as tarefas");
+      byId("machines-section").innerHTML =
+        `<div class="alert-banner">Não deu para carregar o que está rodando: ${esc(err.message || err)}
+          <button type="button" class="btn" data-retry-core>Tentar de novo</button></div>`;
+      byId("machines-section").querySelector("[data-retry-core]")
+        .addEventListener("click", () => loadCore());
+    }
+    renderNeedsCarlos();
+    renderWaiting(byId("waiting-box"), stateHome && stateHome.waiting);
+    renderActivity(snap && snap.open);
+    foldsRestore(snap);
+    updateTimestamp();
+  }
+
+  async function loadHealth(force) {
+    try {
+      stateHealth = await getJSON(force ? "/api/gui/health?refresh=1" : "/api/gui/health");
+      stateHealthError = null;
+    } catch (err) {
+      stateHealthError = err;
+    }
+    updateInfraSummary();
+    if (byId("infra-machines")) {
+      if (stateHealthError) renderHealthError();
+      else renderHealth();
+    }
+    renderNeedsCarlos();
+  }
+
+  document.addEventListener("click", (ev) => {
+    const jump = ev.target.closest('a[href="#infra-fold"]');
+    if (jump) {
+      const fold = byId("infra-fold");
+      if (fold && !fold.open) fold.open = true;  // opens and fills through the toggle handler
+      return;
+    }
+    const more = ev.target.closest("[data-show-more]");
+    if (more) {
+      const snap = foldsSnapshot();
+      if (more.dataset.showMore === "running") shownRunning += VISIBLE_CAP;
+      if (more.dataset.showMore === "failed") shownFailed += VISIBLE_CAP;
+      renderActivity(snap.open);
+      foldsRestore(snap);
+      return;
+    }
+    const exp = ev.target.closest("[data-expand-done]");
+    if (exp) {
+      expandedDone.add(exp.dataset.expandDone);
+      const body = exp.closest(".fold-body");
+      if (body) fillDone(body);
+      return;
+    }
+    const col = ev.target.closest("[data-collapse-done]");
+    if (col) {
+      expandedDone.delete(col.dataset.collapseDone);
+      const body = col.closest(".fold-body");
+      if (body) fillDone(body);
+      return;
+    }
+  });
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const topRefresh = document.getElementById("topbar-refresh");
+    if (topRefresh) {
+      topRefresh.hidden = false;
+      topRefresh.addEventListener("click", () => { loadCore(); loadHealth(true); });
+    }
+    const infra = byId("infra-fold");
+    const infraBody = byId("infra-body");
+    infra.addEventListener("toggle", () => {
+      if (infra.open) fillInfra(infraBody);
+    });
+    byId("atalhos-fold").addEventListener("toggle", (ev) => {
+      if (ev.target.open) fillAtalhos(byId("atalhos-body"));
+    });
+  });
+
+  document.addEventListener("panel:changed", loadCore);
+  loadCore();
+  loadHealth(false);
+  setInterval(loadCore, 15000);
+  setInterval(() => loadHealth(false), 30000);
   </script>
 </body>
 </html>

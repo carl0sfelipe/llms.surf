@@ -68,6 +68,14 @@
     }
     details.note-full { margin: 0 0 var(--space-4); }
     .critic-panel { text-align: left; max-width: 560px; margin: var(--space-4) auto 0; }
+    /* Touch-friendly collapsible for the how-to-setup note (local, not gui.css). */
+    details.ver-mais.setup-note > summary {
+      font-size: 14px; color: var(--data-secondary); cursor: pointer;
+      min-height: 44px; display: flex; align-items: center;
+    }
+    details.ver-mais.setup-note pre { font-size: 13px; }
+    .setup-note .ctx-value, .setup-note .ctx-value.mono { font-size: 13px; }
+    .retry-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
   </style>
 </head>
 <body class="gui" data-page="hitl">
@@ -106,7 +114,31 @@
   async function boot() {
     let data;
     try { data = await getJSON("/api/rings"); }
-    catch (err) { showError(stage, err); return; }
+    catch (err) {
+      stage.innerHTML = `
+        <h2 class="page-title">Calibração</h2> <!-- english-ok: panel UI, pt-BR -->
+        <div class="alert-banner">Não deu para carregar a calibração agora.</div> <!-- english-ok: panel UI, pt-BR -->
+        <div class="retry-row">
+          <button class="btn primary" id="btn-retry" type="button">Tentar de novo</button>
+          <details class="ver-mais setup-note"><summary>ver o motivo técnico</summary> <!-- english-ok: panel UI, pt-BR -->
+            <pre>${esc(String(err && err.message || err))}</pre></details>
+        </div>`;
+      document.getElementById("btn-retry").addEventListener("click", boot);
+      return;
+    }
+    if (data.configured === false) {
+      stage.innerHTML = `
+        <h2 class="page-title">Calibração</h2> <!-- english-ok: panel UI, pt-BR -->
+        <p class="page-plain">Aqui você dá notas de 0 a 10 a trabalhos que os robôs terminaram, para treinar o revisor automático.</p> <!-- english-ok: panel UI, pt-BR -->
+        <div class="action-lead calm">
+          <span class="lead-text">Este painel não está ligado a nenhum projeto neste computador, então não há trabalhos esperando nota.</span> <!-- english-ok: panel UI, pt-BR -->
+        </div>
+        <details class="ver-mais setup-note"><summary>Como ligar um projeto</summary>
+          <pre>oracfit gui --target /caminho/do/projeto</pre> <!-- english-ok: panel UI, pt-BR -->
+          ${data.reason ? `<div class="ctx-value mono">${esc(data.reason)}</div>` : ""}
+        </details>`;
+      return;
+    }
     project = data.project || String(data.target || "").split("/").pop() || "";
     queue = data.rings.filter((r) => !r.scored);
     alreadyScored = data.rings.filter((r) => r.scored);
@@ -130,9 +162,11 @@
     }
     stage.innerHTML = `
       <h2 class="page-title">Calibração de anéis${project ? ` — ${esc(project)}` : ""}</h2>
-      <p class="page-plain">Robôs terminaram trabalhos e um revisor automático já os avaliou.
-        Agora é a sua vez: dê a nota que VOCÊ acha justa. Sua nota ensina o revisor
-        a ser mais duro ou mais generoso da próxima vez.</p>
+      <p class="page-plain">Robôs terminaram trabalhos e um revisor já os avaliou. Dê a nota que você acha justa: ela ensina o revisor.</p> <!-- english-ok: panel UI, pt-BR -->
+      <details class="ver-mais setup-note" style="margin-bottom:var(--space-4)">
+        <summary>Como a sua nota é usada</summary> <!-- english-ok: panel UI, pt-BR -->
+        <div class="ctx-value">O revisor automático prevê a nota antes de você dar a sua. A diferença entre as duas — o delta — mostra se ele está sendo muito duro ou muito generoso, e a sua nota realinha a régua dele para a próxima rodada.</div> <!-- english-ok: panel UI, pt-BR -->
+      </details>
       <p class="page-sub">Alvo <span class="mono">${esc(data.target)}</span> · run <span class="mono">${esc(data.run)}</span></p>
       <div class="action-lead">
         <span class="lead-text">${total} ${total === 1 ? "trabalho terminado espera" : "trabalhos terminados esperam"} sua nota (0–10).</span>
@@ -365,8 +399,10 @@
 
   function renderWin() {
     const skippedNote = skipped.length
-      ? `<p class="page-sub">${skipped.length} ${skipped.length === 1 ? "anel ficou aberto" : "anéis ficaram abertos"} para nota
-         (${skipped.map((s) => esc(s.ring)).join(", ")}) — voltar depois ou deixar assim, os dois valem.</p>`
+      ? `<p class="page-sub">${skipped.length} ${skipped.length === 1 ? "anel ficou aberto" : "anéis ficaram abertos"} para nota — voltar depois ou deixar assim, os dois valem.</p> <!-- english-ok: panel UI, pt-BR -->
+         <details class="ver-mais setup-note"><summary>ver quais ficaram abertos</summary>
+           <div class="ctx-value mono">${skipped.map((s) => esc(s.ring)).join(", ")}</div> <!-- english-ok: panel UI, pt-BR -->
+         </details>`
       : "";
     stage.innerHTML = `
       <div class="hitl-progress">

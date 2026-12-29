@@ -87,6 +87,10 @@ BROKEN_STDERR = [
     ("No such file or directory", "arquivo do oráculo não existe"),
     ("no such file or directory", "arquivo do oráculo não existe"),
     ("Invalid regular expression", "regex inválida"),
+    ("Invalid range end", "regex inválida"),  # english-ok: same message as the line above
+    ("Trailing backslash", "regex inválida"),  # english-ok: same message as the line above
+    ("Invalid content of", "regex inválida"),  # english-ok: same message as the line above
+    ("regex parse error", "regex inválida"),  # english-ok: same message as the line above
     ("invalid option", "flag inexistente"),
     ("illegal option", "flag inexistente"),
     ("unrecognized option", "flag inexistente"),
@@ -96,6 +100,24 @@ BROKEN_STDERR = [
     ("Permission denied", "sem permissão de execução"),
     ("is a directory", "alvo é diretório, não arquivo"),
 ]
+
+
+REDIRECTIONS = {">", ">>", "<", ">&", "<&", "&>", "&>>", ">|", "<<", "<<<"}
+
+
+def without_redirections(tokens: list[str]) -> list[str]:
+    """`2>/dev/null` is not a file the command reads."""
+    out: list[str] = []
+    i = 0
+    while i < len(tokens):
+        if tokens[i] in REDIRECTIONS:
+            if out and out[-1].isdigit():
+                out.pop()
+            i += 2
+            continue
+        out.append(tokens[i])
+        i += 1
+    return out
 
 
 def tokenize(cmd: str) -> list[str] | None:
@@ -109,7 +131,7 @@ def tokenize(cmd: str) -> list[str] | None:
     lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
     try:
-        return list(lex)
+        return without_redirections(list(lex))
     except ValueError:
         return None
 
@@ -117,8 +139,9 @@ def tokenize(cmd: str) -> list[str] | None:
 class Invocation:
     """Uma chamada de grep já resolvida: modo, padrão, arquivos, cwd."""
 
-    def __init__(self, tool: str, cwd: Path):
+    def __init__(self, tool: str, cwd: Path, root: Path):
         self.tool = tool
+        self.root = root.resolve()
         self.cwd = cwd
         self.flags: list[str] = []
         self.pattern: str | None = None
@@ -137,6 +160,11 @@ class Invocation:
             return True
         return any(f.startswith("-") and not f.startswith("--") and "F" in f[1:]
                    for f in self.flags) or "--fixed-strings" in self.flags
+
+
+# Flags whose value is the next word: taken for the pattern, that value hid the real one from the lint.
+VALUE_FLAGS = {"-A", "-B", "-C", "-m", "-g", "-t", "--after-context", "--before-context", "--context",
+               "--max-count", "--include", "--exclude", "--exclude-dir", "--glob", "--type"}
 
 
 def parse_invocations(tokens: list[str], workdir: Path) -> list[Invocation]:
@@ -159,14 +187,20 @@ def parse_invocations(tokens: list[str], workdir: Path) -> list[Invocation]:
             i += 2
             continue
         if tok in GREPS:
-            inv = Invocation(tok, cwd)
+            inv = Invocation(tok, cwd, workdir)
+            only_operands = False
             i += 1
             while i < len(tokens) and tokens[i] not in SEPARATORS:
                 t = tokens[i]
-                if t == "--":
+                if t == "--" and not only_operands:
+                    only_operands = True
                     i += 1
                     continue
-                if t in ("-e", "--regexp", "-f", "--file"):
+                if t in VALUE_FLAGS and not only_operands:
+                    inv.flags.append(t)
+                    i += 2
+                    continue
+                if t in ("-e", "--regexp", "-f", "--file") and not only_operands:
                     inv.flags.append(t)
                     if i + 1 < len(tokens):
                         if inv.pattern is None and t in ("-e", "--regexp"):
@@ -175,7 +209,7 @@ def parse_invocations(tokens: list[str], workdir: Path) -> list[Invocation]:
                         continue
                     i += 1
                     continue
-                if t.startswith("-") and len(t) > 1:
+                if t.startswith("-") and len(t) > 1 and not only_operands:
                     inv.flags.append(t)
                 elif inv.pattern is None:
                     inv.pattern = t
@@ -297,6 +331,10 @@ def skeleton_probe(inv: Invocation) -> list[str]:
 
         for f in targets:
             path = inv.cwd / f
+            if path.is_dir():
+                continue  # grep -r over a folder: nothing to probe in one file
+            if not path.exists() and path.resolve().is_relative_to(inv.root):
+                continue  # the file can be the work itself; running the oracle tells
             if not path.is_file():
                 bad.append(
                     f"esqueleto `({g})` aponta para arquivo que não existe: "
@@ -320,12 +358,7 @@ def skeleton_probe(inv: Invocation) -> list[str]:
                     f"       `grep -qE '{orig}' {f}` → não casa\n"
                     f"       `grep -qE '{probe}' {f}` → casa\n"
                     f"       O defeito está no padrão, não no repositório.")
-            else:
-                bad.append(
-                    f"esqueleto `{orig}` não casa NADA em {f}.\n"
-                    f"       Vocabulário fixo da linguagem tem de casar em "
-                    f"qualquer estado do repo — antes e depois do trabalho. "
-                    f"Padrão quebrado, ou arquivo errado.")
+            # Neither form matches: the file may simply have no such keyword before the work is done.
     return bad
 
 
@@ -342,6 +375,7 @@ def run_oracle(cmd: str, workdir: Path, secs: int) -> tuple[int, str]:
 # Paths ausentes citados no stderr. Cobre a exceção do Python (open() de
 # arquivo-alvo) e o formato `utilitário: path: No such file...` do grep/cat.
 MISSING_PATH_RES = [
+    re.compile(r"can't open file '([^']+)': \[Errno 2\] No such file or directory"),
     re.compile(r"FileNotFoundError: \[Errno 2\] No such file or directory: '([^']+)'"),
     re.compile(r"(?:^|:\s)([^:\n]+): No such file or directory", re.M),
 ]
@@ -369,8 +403,11 @@ def missing_work_paths(err: str, workdir: Path) -> list[str]:
                 inside = cand.resolve().is_relative_to(wd)
             except (OSError, ValueError):
                 continue
-            if inside and not cand.exists():
-                hits.append(p)
+            if cand.exists():
+                continue
+            if not inside:
+                return []  # a file nobody will create: the other missing ones do not excuse it
+            hits.append(p)
     return hits
 
 
@@ -380,6 +417,10 @@ def classify_stderr(err: str) -> list[str]:
         if needle in err:
             line = next((l.strip() for l in err.splitlines() if needle in l), needle)
             hits.append(f"{why}: {line[:200]}")
+    # Only code typed in the command itself: the same error in a project file can be the work to do.
+    inline = re.search(r'File "<(?:string|stdin)>", line \d+\n(?:.*\n){0,3}?((?:Syntax|Indentation)Error.*)', err)
+    if inline:
+        hits.append(f"the Python inside the oracle does not parse: {inline.group(1)[:200]}")
     return hits
 
 

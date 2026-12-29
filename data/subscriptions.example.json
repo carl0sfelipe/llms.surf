@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0",
+  "updated_at": "2026-12-21T18:30:00Z",
+  "example": true,
+  "subscriptions": [
+    {
+      "id": "claude-pro-main",
+      "label": "Claude Pro (Fronteira)",
+      "provider": "anthropic",
+      "tier": "TIER_1_FRONTIER",
+      "policy": "ZERO_DEPLETION",
+      "unit": "tokens",
+      "reserve_pct": 0.10,
+      "agent_cutoff_pct": 0.80,
+      "windows": [
+        {"window_id": "short_5h", "label": "Janela 5h", "limit": 1200000, "used": 540000,
+         "reset_at": "2026-12-21T21:00:00Z", "burn_rate_1h": 180000},
+        {"window_id": "weekly", "label": "Semanal", "limit": 18000000, "used": 11200000,
+         "reset_at": "2026-12-27T00:00:00Z", "burn_rate_24h": 1450000}
+      ]
+    },
+    {
+      "id": "openrouter-free",
+      "label": "Free Router (Nitro)",
+      "provider": "openrouter",
+      "tier": "TIER_3_FREE",
+      "policy": "BURN_FAST",
+      "unit": "requests",
+      "reserve_pct": 0.00,
+      "agent_cutoff_pct": 1.00,
+      "windows": [
+        {"window_id": "daily", "label": "Diário", "limit": 1000, "used": 620,
+         "reset_at": "2026-12-22T00:00:00Z", "burn_rate_1h": 140}
+      ]
+    },
+    {
+      "id": "gpu-local",
+      "label": "GPU local (RTX 3090)",
+      "provider": "local",
+      "tier": "TIER_4_LOCAL",
+      "policy": "UNLIMITED_BASELOAD",
+      "unit": "tokens",
+      "windows": []
+    }
+  ]
+}

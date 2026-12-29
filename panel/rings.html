@@ -8,15 +8,22 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="gui.css" />
+  <style>
+    /* Touch-friendly collapsible + retry row (local, not gui.css). */
+    details.ver-mais.setup-note > summary {
+      font-size: 14px; color: var(--data-secondary); cursor: pointer;
+      min-height: 44px; display: flex; align-items: center;
+    }
+    details.ver-mais.setup-note pre { font-size: 13px; }
+    .setup-note .ctx-value, .setup-note .ctx-value.mono { font-size: 13px; }
+    .retry-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+  </style>
 </head>
 <body class="gui" data-page="rings">
   <nav class="sidebar" id="sidebar"></nav>
   <main class="content">
     <h2 class="page-title">Anéis — god mode</h2>
-    <p class="page-plain">Aqui fica o histórico dos blocos de trabalho
-      (<abbr title="anel = um bloco de trabalho com começo e fim que o robô entrega de uma vez">anéis</abbr>)
-      que os robôs entregaram. Verde = entregue e testado. Quando o sistema devolveu
-      um trabalho incompleto, dá para ver o motivo em "ver gates".</p>
+    <p class="page-plain">O histórico dos blocos de trabalho que os robôs entregaram. Verde = entregue e testado; recusas aparecem dentro de cada item.</p> <!-- english-ok: panel UI, pt-BR -->
     <p class="page-sub">Runs de anel no <abbr title="ledger = o caderno de registro onde cada acontecimento fica anotado, em ordem">ledger</abbr> central, o mais recente primeiro.</p>
     <div id="lead"></div>
     <div id="groups"><div class="empty-note">Carregando…</div></div>
@@ -58,7 +65,18 @@
     const groupsEl = document.getElementById("groups");
     let d;
     try { d = await getJSON("/api/gui/rings"); }
-    catch (err) { showError(groupsEl, err); return; }
+    catch (err) {
+      groupsEl.innerHTML = `
+        <div class="alert-banner">Não deu para carregar a lista agora.</div> <!-- english-ok: panel UI, pt-BR -->
+        <div class="retry-row">
+          <button class="btn primary" id="rings-retry" type="button">Tentar de novo</button>
+          <details class="ver-mais setup-note"><summary>ver o motivo técnico</summary> <!-- english-ok: panel UI, pt-BR -->
+            <pre>${esc(String(err && err.message || err))}</pre></details>
+        </div>`;
+      const btn = document.getElementById("rings-retry");
+      if (btn) btn.addEventListener("click", load);
+      return;
+    }
 
     const toScore = d.target && d.target.to_score;
     document.getElementById("lead").innerHTML = toScore
@@ -67,7 +85,7 @@
       : "";
 
     if (!d.groups.length) {
-      groupsEl.innerHTML = '<div class="empty-note">Nenhum evento de anel no ledger central ainda.</div>';
+      groupsEl.innerHTML = '<div class="empty-note">Nenhum bloco entregue ainda. A lista enche assim que um robô fechar o primeiro trabalho de um run.</div>';  // english-ok: panel UI, pt-BR
       return;
     }
     groupsEl.innerHTML = "";

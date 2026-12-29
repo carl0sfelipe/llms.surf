@@ -23,6 +23,7 @@ ALLOWED_STAGE = {
     "freshness_targets", "visual_freshness_targets",  # visual artifact targets
     "owner_question",                # S8: stage may pause for ONE owner question
 }
+ALLOWED_PUBLISH = {"requires"}
 ALLOWED_GAUNTLET = {
     "enabled", "until_approved", "safety_ceiling",
     "inject_feedback", "critic_model_ref", "loop_target",  # v3: gauntlet-level loop_target
@@ -37,6 +38,7 @@ RATE_LIMIT_MAX_S = 3600
 
 REGISTRY_PATH = Path(__file__).resolve().parent.parent / "model-registry.json"
 FREE_CATALOG_PATH = Path(__file__).resolve().parent.parent / "data" / "free-catalog.json"
+DEEPSEEK_V41_FLASH = "deepseek-v4.1-flash"
 
 # Status de id que reprova na porta (E5-M2): stampado por
 # `bin/audit-registry-ids.sh --stamp` no model-registry.json.
@@ -47,13 +49,13 @@ DEAD_ID_STATUSES = ("FANTASMA", "NAO-ENCONTRADO", "NAO-VERIFICADO")
 # (data/free-catalog.json), que reprova loud na ausência em vez de servir id
 # podre (classe do incidente E5).
 _DEFAULT_TIERS = {
-    "mid": "deepseek-v4-pro",
+    "mid": DEEPSEEK_V41_FLASH,
     "expensive": "claude-sonnet-5",
     "vision": "gemini-3.6-flash",
 }
 _TIER_FALLBACKS = {
     "mid": "deepseek-v4-flash-openrouter",
-    "expensive": "deepseek-v4-pro",
+    "expensive": DEEPSEEK_V41_FLASH,
     "vision": None,
 }
 
@@ -104,7 +106,9 @@ def _load_yaml(text):
             if val.startswith(">") or val.startswith("|"):
                 out[key] = parse_block_scalar(val, indent)
             elif val == "":
-                nested = parse_node(indent + 1)
+                # YAML lets a list sit at the same column as its key
+                same_column = pos < len(entries) and entries[pos][0] == indent and entries[pos][1].startswith("- ")
+                nested = parse_list(indent) if same_column else parse_node(indent + 1)
                 out[key] = nested if nested is not None else ""
             else:
                 out[key] = _parse_val(val)
@@ -257,6 +261,9 @@ def _find_unknown_keys(data, path=""):
             current_path = f"{path}.{key}" if path else key
             if path == "":
                 if key not in ALLOWED_ROOT:
+                    unknown.append(current_path)
+            elif path == "publish":
+                if key not in ALLOWED_PUBLISH:
                     unknown.append(current_path)
             elif path == "gauntlet":
                 if key not in ALLOWED_GAUNTLET:
@@ -751,7 +758,7 @@ def resolve_tier(tier, registry_path=None, catalog_path=None):
 
         elif tier == "mid":
             for m in models:
-                if m.get("id") == "deepseek-v4-pro":
+                if m.get("id") == DEEPSEEK_V41_FLASH:
                     print(m["id"])
                     return
             for m in models:
@@ -767,9 +774,13 @@ def resolve_tier(tier, registry_path=None, catalog_path=None):
 
         elif tier == "expensive":
             for m in models:
+                if m.get("id") == DEEPSEEK_V41_FLASH:
+                    print(m["id"])
+                    return
+            for m in models:
                 mid = m.get("id", "")
                 t = m.get("tier", "")
-                if t == "paid" and ("frontier" in mid.lower() or "pro" in mid.lower()):
+                if t == "paid" and "frontier" in mid.lower():
                     print(m["id"])
                     return
             for m in models:

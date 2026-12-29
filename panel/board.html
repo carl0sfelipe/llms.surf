@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llms.surf — Kanban</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="gui.css" />
+  <style>
+  /* The board: tokens from gui.css only. The page itself does not scroll; each column does. */
+  body.gui[data-page="board"] { overflow: hidden; }
+  body.gui[data-page="board"] > main.content { display: flex; flex-direction: column; padding-bottom: 0; max-width: none; min-height: 0;
+    height: calc(100dvh - var(--bd-off, 0px)); overflow: hidden; }
+  .bd-head { display: flex; align-items: center; gap: 8px; flex: none; }
+  .bd-head h2 { flex: 1; margin: 0; min-width: 0; }
+  .bd-head.many h2 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }  /* the picker already says it */
+  .bd-head.many select { flex: 1; min-width: 0; max-width: none; font-size: 17px; font-weight: 700; }
+  .bd-head select, .bd-tools select, .bd-tools input {
+    font: inherit; font-size: 15px; height: 44px; min-width: 0; flex: 1; color: var(--fg-primary); background: var(--bg-surface);
+    border: 1px solid var(--border-default); border-radius: 8px; padding: 0 10px; }
+  .bd-tools { display: flex; gap: 8px; margin-top: 8px; flex: none; }
+  .bd-tools[hidden] { display: none; }
+  .bd-seg { display: flex; flex: none; border: 1px solid var(--border-default); border-radius: 8px; overflow: hidden; }
+  .bd-seg[hidden] { display: none; }
+  .bd-seg button { font: inherit; font-size: 14px; height: 42px; padding: 0 11px; border: 0; background: var(--bg-surface); color: var(--fg-secondary); cursor: pointer; }
+  .bd-seg [aria-pressed="true"] { background: var(--bg-surface-active); color: var(--fg-primary); font-weight: 600; }
+  .bd-ic { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--border-default); border-radius: 8px;
+    background: var(--bg-surface); color: var(--fg-primary); cursor: pointer; font-size: 18px; }
+  .bd-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  .bd-quota { flex: none; margin: 8px 0 0; font-size: 13px; color: var(--data-alert-warning); }
+  .bd-tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; margin-top: 4px; flex: none; border-bottom: 1px solid var(--border-default); }
+  .bd-tabs button { font: inherit; font-size: 14px; font-weight: 600; flex: none; height: 44px; padding: 0 11px; border: 0; border-bottom: 3px solid transparent;
+    background: none; color: var(--fg-secondary); cursor: pointer; white-space: nowrap; }
+  .bd-tabs [aria-current="true"] { color: var(--fg-primary); border-color: var(--data-secondary); }
+  #board { flex: 1; min-height: 0; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: thin; }
+  #board[hidden] { display: none; }
+  #board.drag { scroll-snap-type: none; }
+  .bd-col { flex: 0 0 min(88%, 330px); scroll-snap-align: start; display: flex; flex-direction: column; height: 100%; min-width: 0; }
+  .bd-col h3 { font-size: 15px; margin: 10px 2px 0; display: flex; justify-content: space-between; gap: 8px; flex: none; }
+  .bd-col h3 span { color: var(--fg-secondary); font-weight: 500; }
+  .bd-hint { font-size: 13px; line-height: 1.4; color: var(--fg-secondary); margin: 4px 2px 0; flex: none; }
+  .bd-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 8px 2px 96px; border-radius: 8px; scrollbar-width: thin; }
+  .over .bd-list { background: var(--bg-surface-hover); }
+  .bd-card { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 8px; padding: 2px 2px 10px 12px; margin: 0 0 8px;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .bd-card.live { border-color: var(--data-success); }
+  .bd-top { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fg-secondary); }
+  .bd-top b { color: var(--fg-primary); font-size: 14px; }
+  .bd-tag { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bd-grip { touch-action: none; cursor: grab; border: 0; background: none; color: var(--fg-secondary); }
+  .bd-open { font: inherit; display: block; width: 100%; text-align: start; font-weight: 600; font-size: 15px; line-height: 1.35; padding: 2px 8px 8px 0;
+    min-height: 44px; border: 0; background: none; color: var(--fg-primary); cursor: pointer; overflow-wrap: anywhere; }
+  .bd-deps { margin: 0 8px 8px 0; font-size: 13px; color: var(--fg-secondary); display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+  .bd-deps span { background: var(--bg-surface-hover); color: var(--fg-primary); border-radius: 4px; padding: 1px 7px; overflow-wrap: anywhere; }
+  .bd-deps .ok { color: var(--fg-secondary); text-decoration: line-through; }
+  .bd-deps .late { color: var(--data-alert-warning); }
+  .bd-run { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 8px 6px 0; padding: 4px 10px; border-radius: 6px; font-size: 13px;
+    background: var(--bg-default); border: 1px solid var(--border-subtle); color: var(--fg-primary); text-decoration: none; }
+  .bd-run span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bd-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--fg-secondary); }
+  .bd-dot.running { background: var(--data-success); } .bd-dot.failed { background: var(--data-alert-critical); }
+  .bd-dot.done { background: var(--data-secondary); } .bd-dot.queued, .bd-dot.ready { background: var(--data-primary); }
+  .bd-why { margin: 0 8px 8px 0; font-size: 13px; color: var(--data-alert-warning); }
+  .bd-who { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-right: 8px; }
+  .bd-pill { position: relative; display: inline-flex; align-items: center; max-width: 100%; }
+  .bd-pill i { position: absolute; left: 12px; width: 10px; height: 10px; border-radius: 50%; pointer-events: none; }
+  .bd-pill select { font: inherit; font-size: 14px; font-weight: 600; height: 44px; border: 1px solid var(--border-default); border-radius: 22px;
+    background: var(--bg-default); color: var(--fg-primary); padding: 0 12px 0 30px; max-width: 100%; }
+  .bd-who small { font-size: 13px; color: var(--fg-secondary); }
+  .bd-who .off { color: var(--data-alert-warning); }
+  .bd-proj { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--fg-secondary); margin: 0 0 2px; }
+  .bd-proj i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .src { opacity: .35; }
+  .bd-slot { height: 6px; border-radius: 3px; background: var(--data-secondary); margin: 0 0 8px; }
+  .bd-ghost { position: fixed; z-index: 90; left: 0; top: 0; pointer-events: none; margin: 0; box-shadow: 0 14px 30px rgba(0,0,0,.6); opacity: .96; }
+  #bd-new { position: fixed; right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); width: 52px; height: 52px; padding: 0 0 3px; border-radius: 26px; border: 0; z-index: 20;
+    font: inherit; font-size: 28px; line-height: 1; font-weight: 700; background: var(--data-secondary); color: var(--bg-default); box-shadow: 0 6px 16px rgba(0,0,0,.5); cursor: pointer; }
+  @media (min-width: 769px) { #bd-new { bottom: 20px; right: 24px; } .bd-col { flex: 1 0 240px; } }
+  @media (min-width: 1180px) { .bd-tabs { display: none; } }
+  dialog.bd-dlg { border: 1px solid var(--border-default); padding: 0; background: var(--bg-surface); color: var(--fg-primary); width: 100%; max-width: 600px;
+    max-height: 90%; border-radius: 14px 14px 0 0; margin: auto auto 0; overflow: hidden; }
+  dialog.bd-dlg[open] { display: flex; flex-direction: column; }
+  dialog.bd-dlg::backdrop { background: rgba(5, 8, 16, .75); }
+  @media (min-width: 769px) { dialog.bd-dlg { margin: auto; border-radius: 10px; } }
+  #bd-in { padding: 0 16px 20px; overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; font-size: 15px; }
+  #bd-ft { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border-default); }
+  #bd-ft > span { flex: 1; font-size: 14px; color: var(--fg-secondary); } #bd-ft .bad { color: var(--data-alert-critical); }
+  .bd-bar { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; background: var(--bg-surface); margin: 0 -16px; padding: 4px 8px 4px 16px;
+    color: var(--fg-secondary); z-index: 1; font-size: 14px; } .bd-bar span { flex: 1; }
+  #bd-in h2 { font-size: 20px; line-height: 1.25; margin: 2px 0 12px; overflow-wrap: anywhere; }
+  #bd-in h3 { font-size: 15px; margin: 18px 0 6px; } #bd-in p, #bd-in ul { margin: 0 0 10px; overflow-wrap: anywhere; } #bd-in ul { padding-left: 20px; }
+  .bd-dec { background: var(--bg-default); border: 1px solid var(--data-primary); border-radius: 10px; padding: 12px 14px 14px; margin: 14px 0; }
+  .bd-dec.done { border-color: var(--border-default); }
+  #bd-in .bd-dec h3 { margin: 0 0 4px; font-size: 16px; }
+  .bd-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin-top: 14px; }
+  .bd-f { display: block; font-size: 13px; font-weight: 600; color: var(--fg-secondary); margin-bottom: 10px; }
+  .bd-two .bd-f { margin-bottom: 0; }
+  .bd-f select, .bd-f input, .bd-f textarea { font: inherit; display: block; width: 100%; min-height: 46px; margin-top: 4px; border: 1px solid var(--border-default);
+    border-radius: 8px; background: var(--bg-default); color: var(--fg-primary); padding: 10px; font-size: 16px; font-weight: 400; }
+  .bd-f textarea { resize: vertical; line-height: 1.4; }
+  .bd-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .bd-b { font: inherit; font-size: 15px; font-weight: 600; min-height: 46px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border-default); background: var(--bg-surface-hover);
+    color: var(--fg-primary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+  .bd-b:disabled { opacity: .45; cursor: default; }
+  .bd-b.go { background: var(--data-secondary); border-color: var(--data-secondary); color: var(--bg-default); } .bd-b.wide { width: 100%; }
+  .bd-b.del { color: var(--data-alert-critical); background: none; }
+  .bd-lk { font: inherit; font-size: 14px; display: flex; gap: 10px; width: 100%; text-align: start; min-height: 46px; align-items: center; border: 0; border-top: 1px solid var(--border-subtle);
+    background: none; color: var(--fg-primary); padding: 6px 0; cursor: pointer; text-decoration: none; }
+  .bd-lk b { flex: none; max-width: 40%; } .bd-lk span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .bd-lk small { flex: none; color: var(--fg-secondary); font-size: 13px; }
+  .bd-err { color: var(--data-alert-critical); font-weight: 600; font-size: 14px; }
+  .bd-ban { display: flex; align-items: center; gap: 8px; background: rgba(38, 222, 129, .15); border-radius: 8px; padding: 4px 6px 4px 12px; margin: 0 0 12px; min-height: 48px; font-weight: 600; }
+  .bd-ban span { flex: 1; } .bd-ban button { font: inherit; font-weight: 700; min-height: 44px; border: 0; background: none; color: var(--data-secondary); cursor: pointer; }
+  @media (prefers-reduced-motion: no-preference) { #board { scroll-behavior: smooth; } #board.drag { scroll-behavior: auto; } }
+  </style>
+</head>
+<body class="gui" data-page="board">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="content">
+    <div class="bd-head"><h2 class="page-title" id="bd-title">Kanban</h2>
+      <select id="bd-pick" aria-label="Escolher o quadro" hidden></select>
+      <button class="bd-ic" id="bd-about" type="button" aria-label="Sobre este quadro">?</button>
+      <button class="bd-ic" id="bd-find" type="button" aria-label="Buscar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button></div>
+    <div class="bd-tools" id="bd-tools" hidden><span class="bd-seg" role="group" aria-label="Colunas por"><button type="button" id="v-status">Situação</button><button type="button" id="v-stage">Etapa</button></span>
+      <select id="bd-agent" aria-label="Filtrar por agente"></select></div>
+    <div class="bd-tools" id="bd-qrow" hidden><input id="bd-q" type="search" placeholder="Número ou palavra" aria-label="Buscar cartão" /></div>
+    <p class="bd-quota" id="bd-quota" hidden></p>
+    <div class="bd-tabs" id="bd-tabs"></div>
+    <div id="bd-msg" role="status"><div class="empty-note">Abrindo o quadro…</div></div>
+    <div id="board" hidden></div>
+  </main>
+  <button id="bd-new" type="button" aria-label="Novo cartão" title="Novo cartão" hidden>+</button>
+  <dialog class="bd-dlg" id="bd-dlg" aria-label="Cartão"><div id="bd-in"></div><div id="bd-ft"></div></dialog>
+  <script src="gui.js"></script>
+  <script src="board.js"></script>
+</body>
+</html>

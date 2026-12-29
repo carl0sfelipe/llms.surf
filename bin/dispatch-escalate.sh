@@ -1,5 +1,5 @@
 #!/bin/bash
-# dispatch-escalate.sh — Mode 2: Flash → DeepSeek V4 Pro com detecção de travamento
+# dispatch-escalate.sh — Mode 2: Flash → DeepSeek V4.1 Flash with stuck detection
 #
 # Uso: bin/dispatch-escalate.sh <spec_file> <task_name> [--mode 1|2|3] [--workdir DIR]
 #
@@ -14,8 +14,8 @@
 #
 # Modes:
 #   1 = só Flash (sem escalonamento, max_attempts=3)
-#   2 = Flash → DeepSeek V4 Pro (mesmo family, contexto acumulado)
-#   3 = Flash → DeepSeek V4 Pro → Opus (orquestração completa)
+#   2 = Flash → DeepSeek V4.1 Flash (same family, accumulated context)
+#   3 = Flash → DeepSeek V4.1 Flash → Opus (full orchestration)
 #
 # Exit: 0=sucesso, 1=falhou, 2=rate-limit, 3=erro de uso, 4=quota
 
@@ -70,7 +70,7 @@ mkdir -p "$LOG_DIR"
 GAUNTLET_ACCUM="$LOG_DIR/${TASK_NAME}.gauntlet-feedback.md"
 : >"$GAUNTLET_ACCUM"
 
-ORACLE_CMD=$(grep -iE '^- (comando|command):' "$SPEC_FILE" | head -1 | sed -E 's/^- (comando|command): *//I' | sed 's/^`//' | sed 's/`$//')
+ORACLE_CMD=$(grep -iE '^[-*][[:space:]]*(comando|command):' "$SPEC_FILE" | head -1 | sed -E 's/^[-*][[:space:]]*(comando|command):[[:space:]]*//I' | sed 's/^`//' | sed 's/`$//')
 if [ -z "$ORACLE_CMD" ]; then
   echo "dispatch-escalate: spec sem oráculo (linha '- comando:'). Use check-spec.sh." >&2
   exit 3
@@ -92,8 +92,8 @@ fi
 # free vivo, verificado em `opencode models` e no audit.
 case "$MODE" in
   1) TIERS=("opencode/nemotron-3-ultra-free") ;;
-  2) TIERS=("opencode/nemotron-3-ultra-free" "opencode/deepseek-v4-pro") ;;
-  3) TIERS=("opencode/nemotron-3-ultra-free" "opencode/deepseek-v4-pro" "claude:opus") ;;
+  2) TIERS=("opencode/nemotron-3-ultra-free" "opencode-go/deepseek-v4.1-flash") ;;
+  3) TIERS=("opencode/nemotron-3-ultra-free" "opencode-go/deepseek-v4.1-flash" "claude:opus") ;;
   *) echo "mode inválido: $MODE (use 1, 2 ou 3)" >&2; exit 3 ;;
 esac
 # Incidente 2026-08-11-dispatch-batch-v2-2-hardcoded-tiers-open: tiers eram fixos
@@ -248,7 +248,7 @@ errors_similar() {
 tier_label() {
   case "$1" in
     *flash*) echo "flash" ;;
-    *v4-pro*) echo "pro" ;;
+    *v4.1-flash*) echo "flash" ;;
     *sonnet*) echo "sonnet" ;;
     *opus*) echo "opus" ;;
     *) echo "tier" ;;
@@ -326,6 +326,8 @@ for tier_idx in "${!TIERS[@]}"; do
   echo "── Tier $((tier_idx+1)): $label ($model) ──"
   CONSECUTIVE_SAME_GAP=0
   PREV_GAP=""
+  CONSECUTIVE_SIMILAR=0  # each tier earns its own attempts
+  LAST_SIG="$PREV_SIG"; PREV_SIG=""
 
   for attempt in $(seq 1 "$MAX_PER_TIER"); do
     ATTEMPT_START=$(date +%s)
@@ -467,6 +469,7 @@ TOTAL_END=$(date +%s)
 TOTAL_DUR=$((TOTAL_END - TOTAL_START))
 echo "══════════════════════════════════════════════════════════"
 echo " BLOQUEADO | todos os tiers falharam | total=${TOTAL_DUR}s"
+: "${PREV_SIG:=${LAST_SIG:-}}"  # the last tier may have stopped before a new error
 echo " último erro: $PREV_SIG"
 echo "══════════════════════════════════════════════════════════"
 echo "{\"task_name\":\"$TASK_NAME\",\"mode\":$MODE,\"result\":\"blocked\",\"tiers_used\":${#TIERS[@]},\"total_s\":$TOTAL_DUR,\"last_error\":\"$(echo "$PREV_SIG" | head -1 | tr '"' "'")\"}" >> "$LOG_DIR/escalate-ledger.jsonl"

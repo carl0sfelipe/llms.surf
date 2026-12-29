@@ -36,6 +36,29 @@ SHEBANG = re.compile(rb"^#!.*\b(bash|sh|python3?|node)\b")
 EXEMPT_PREFIXES = ("incidents/", "tests/fixtures/", "docs/stories/", "logs/", "locales/", "site/blog/",
                    "gui/locales/")
 
+# User-facing Brazilian Portuguese UI files of the panel. Code, CSS and the rest of the repo
+# remain strictly checked in English.
+PANEL_UI_FILES = frozenset({
+    "panel/gui.js",
+    "panel/home.html",
+    "panel/delegations.html",
+    "panel/dispatches.html",
+    "panel/objectives.html",
+    "panel/fronts.html",
+    "panel/media.html",
+    "panel/task.html",
+    "panel/task-list.js",
+    "panel/board.html",
+    "panel/board.js",
+    "panel/pending.html",
+    "panel/projects.html",
+    "panel/subscriptions.html",
+    "panel/keys.html",
+    "panel/cockpit.js",
+    "data/providers.json",
+    "data/subscriptions.example.json",
+})
+
 LATIN_ACCENTED = "\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff"
 ACCENTED = re.compile(f"[{LATIN_ACCENTED}]")
 
@@ -74,7 +97,7 @@ def git(*args):
 
 def is_code(path, root):
     p = Path(path)
-    if any(path.startswith(e) for e in EXEMPT_PREFIXES):
+    if path in PANEL_UI_FILES or any(path.startswith(e) for e in EXEMPT_PREFIXES):
         return False
     if p.suffix in CODE_SUFFIXES:
         return True

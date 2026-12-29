@@ -122,7 +122,14 @@ require_state() {
   fi
 }
 
-oracle_sha() { shasum -a 256 "$RING_DIR/oracle.sh" | awk '{print $1}'; }
+# sha256sum (coreutils) on Linux, shasum (perl) on macOS — same hash either way
+oracle_sha() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$RING_DIR/oracle.sh" | awk '{print $1}'
+  else
+    shasum -a 256 "$RING_DIR/oracle.sh" | awk '{print $1}'
+  fi
+}
 
 count_events() { # $1=event [$2=ring]
   py - "$LEDGER" "$(state_get run)" "$1" "${2:-}" <<'EOF'

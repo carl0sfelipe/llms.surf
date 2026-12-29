@@ -14,13 +14,26 @@ oracfit_allowlist_status() {
     echo "sem-allowlist"
     return 0
   fi
-  if python3 - "$file" "$provider" <<'PYALLOW'
+  # exit 0 = allowed; 1 = provider not allowed; 2 = allowed provider, but the registry lists this model as paid
+  local rc=0
+  python3 - "$file" "$provider" "$ref" "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/model-registry.json" <<'PYALLOW' || rc=$?
 import json, sys
-al = json.load(open(sys.argv[1], encoding="utf-8"))
-sys.exit(0 if sys.argv[2] in (al.get("providers") or []) else 1)
+file, provider, ref, registry = sys.argv[1:5]
+if provider not in (json.load(open(file, encoding="utf-8")).get("providers") or []):
+    sys.exit(1)
+try:
+    models = json.load(open(registry, encoding="utf-8"))["models"]
+except (OSError, ValueError, KeyError):
+    models = []
+paid = any(m.get("provider") == provider and m.get("tier") == "paid"
+           and ref in (m.get("id"), *(m.get("cli_hints") or {}).values()) for m in models)
+sys.exit(2 if paid and not ref.endswith(":free") else 0)
 PYALLOW
-  then
+  if [ "$rc" -eq 0 ]; then
     echo "ok"
+  elif [ "$rc" -eq 2 ]; then
+    echo "⚠️  $ref is a paid model of $provider: this run is outside the free path" >&2
+    echo "fora-do-escopo"  # english-ok: ledger value that readers already know
   else
     echo "⛔ PROVIDER FORA DA ALLOWLIST DO DONO: $provider (ref $ref) — run fica marcado como violação (E5-M6/R4)" >&2
     echo "violado"

@@ -31,6 +31,7 @@ import datetime as dt
 import difflib
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -238,6 +239,14 @@ def get_spec(spec_id: str, root: str | Path | None = None) -> LibraryEntry:
     return entry
 
 
+def _refuse_second_file(spec_id: str, dest: Path) -> None:
+    """Two files with one id make the whole library unreadable: refuse before writing the second."""
+    for suffix in SPEC_SUFFIXES:
+        other = dest.with_name(f"{spec_id}{suffix}")
+        if other != dest and other.exists():
+            raise LibraryError(f"spec '{spec_id}' is already in the library as {other.name}: remove that file first")
+
+
 def add_local(path: str | Path, root: str | Path | None = None) -> LibraryEntry:
     """Validate the spec at path and copy it into the local library. Refuses quarantined specs."""
     source = Path(path)
@@ -251,6 +260,7 @@ def add_local(path: str | Path, root: str | Path | None = None) -> LibraryEntry:
     except SpecError as exc:
         raise LibraryError(f"invalid spec ({source}): {exc}") from exc
     dest = local_dir(root) / f"{blueprint.id}{source.suffix.lower()}"
+    _refuse_second_file(blueprint.id, dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(source.read_bytes())
     return LibraryEntry(id=blueprint.id, source=LOCAL, path=dest, spec=blueprint)
@@ -268,7 +278,9 @@ def _parse_spec_text(text: str, suffix: str, name: str) -> SpecBlueprint:
     if suffix in (".yaml", ".yml"):
         return validate_blueprint(parse_yaml_subset(text), source_path=name)
     with tempfile.TemporaryDirectory() as tmp:  # legacy markdown: the wrapper reads a file
-        return wrap_markdown(Path(tmp) / name)
+        path = Path(tmp) / Path(name).name
+        path.write_text(text, encoding="utf-8")
+        return wrap_markdown(path)
 
 
 def receive(bundle: bytes, passphrase: str, root: str | Path | None = None) -> tuple[LibraryEntry, dict[str, Any]]:
@@ -338,6 +350,20 @@ def spec_diff(quarantined: LibraryEntry, baseline: LibraryEntry | None) -> tuple
     return (body or f"no changes against the {baseline.source} spec\n"), baseline.source
 
 
+def _one_line(command: str) -> str:
+    """The same shell command on one line: check-oracle.py reads one, and must not judge only the first."""
+    out = ""
+    for line in (x.strip() for x in command.splitlines()):
+        if not line or line.startswith("#"):
+            continue
+        if out.endswith("\\"):
+            out = out[:-1]
+        elif out and not re.search(r"(&&|\|\||\||[;{(]|\b(then|do|else))$", out):
+            out += ";"
+        out += (" " if out else "") + line
+    return out
+
+
 def run_oracle_check(entry: LibraryEntry, workdir: Path, timeout_s: float) -> OracleCheck:
     """bin/check-oracle.py on the spec's oracle against workdir. Exit 0 (fails for the right reason) is the only ok.
 
@@ -352,7 +378,7 @@ def run_oracle_check(entry: LibraryEntry, workdir: Path, timeout_s: float) -> Or
         return OracleCheck(3, False, "spec has no oracle command: nothing to verify locally")
     with tempfile.TemporaryDirectory() as tmp:
         spec_md = Path(tmp) / f"{entry.id}.md"
-        spec_md.write_text(f"# {entry.id}\n\n## Oracle\n\n- command: {command}\n", encoding="utf-8")
+        spec_md.write_text(f"# {entry.id}\n\n## Oracle\n\n- command: {_one_line(command)}\n", encoding="utf-8")
         try:
             proc = subprocess.run([sys.executable, str(CHECK_ORACLE), str(spec_md), str(workdir),
                                    "--quiet", "--timeout", str(int(timeout_s))],
@@ -393,6 +419,7 @@ def approve(spec_id: str, root: str | Path | None = None) -> LibraryEntry:
         raise ReviewRefused(f"approve refused: the review of '{spec_id}' did not pass the oracle check "
                             f"(exit {record.get('oracle_exit')}): {str(record.get('oracle_output', ''))[-200:]}")
     dest = local_dir(root) / f"{spec_id}{entry.path.suffix}"
+    _refuse_second_file(spec_id, dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(entry.path, dest)
     approval = {"id": spec_id, "sha256": metadata["sha256"], "approved_at": now_iso(),

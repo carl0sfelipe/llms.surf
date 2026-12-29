@@ -65,6 +65,9 @@ def parse_retry_after(body: str, now_s: float | None = None) -> float | None:
     return float(match.group(1)) if match else None
 
 
+BUILD_DETAIL = re.compile(r"a?\d+(\.\d+)?b|\d{4,8}|fp\d+|bf16|int\d+|q\d\w*|awq|gptq|gguf|instruct|it")
+
+
 def normalize_model_id(model: str) -> str:
     return model.strip().lower().split("/")[-1]
 
@@ -72,9 +75,13 @@ def normalize_model_id(model: str) -> str:
 def same_model(requested: str, routed: str) -> bool:
     """The gateway may report the provider's spelling of the same model, e.g.
     'qwen3.5-397b' answered as 'ovh/Qwen3.5-397B-A17B'. Same model when the
-    normalized names are equal or one extends the other at a '-' boundary."""
+    normalized names are equal or one adds only a build detail (size,
+    precision, date): "-mini" or "-pro" is another model, with another price."""
     want, got = normalize_model_id(requested), normalize_model_id(routed)
-    return want == got or got.startswith(want + "-") or want.startswith(got + "-")
+    short, long = sorted((want, got), key=len)
+    if short == long:
+        return True
+    return long.startswith(short + "-") and all(BUILD_DETAIL.fullmatch(x) for x in long[len(short) + 1:].split("-"))
 
 
 @dataclass(frozen=True)
@@ -106,9 +113,10 @@ def read_key(path: str | Path | None = None) -> str:
 def provider_allowed(allowlist_path: str | Path) -> bool:
     try:
         data = json.loads(Path(allowlist_path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return False
-    return PROVIDER_NAME in (data.get("providers") or [])
+    providers = data.get("providers") if isinstance(data, dict) else None
+    return isinstance(providers, list) and PROVIDER_NAME in providers
 
 
 class Gateway:
