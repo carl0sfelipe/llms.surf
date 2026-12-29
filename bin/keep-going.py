@@ -61,6 +61,7 @@ RUNNER_GRACE = timedelta(minutes=5)
 LOCK_WAIT_S = 10.0
 LOCK_POLL_S = 0.05
 LAUNCH_TIMEOUT_S = 30
+STOP_GRACE_S = 5
 TAIL_LINES = 40
 LINE_CAP = 2000
 
@@ -212,6 +213,8 @@ class Job:
     question: str = ""
     pid: int | None = None
     pid_start: str = ""
+    child: int | None = None
+    child_start: str = ""
     started_at: str | None = None
     ended_at: str | None = None
     exit_code: int | None = None
@@ -315,11 +318,13 @@ def argv_list(text: str, flag: str) -> list[str] | None:
 
 
 def pid_start(pid: int) -> str:
-    """Boot id and start time of `pid`: a pid reused by another process does not match."""
+    """Boot id and start time of `pid`: a pid reused by another process does not match.
+    Empty for a process that ended and was not collected yet."""
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
         boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-        return f"{boot} {stat[stat.rindex(')') + 1:].split()[19]}"
+        fields = stat[stat.rindex(")") + 1:].split()
+        return "" if fields[0] == "Z" else f"{boot} {fields[19]}"
     except (OSError, ValueError, IndexError):  # no /proc: the start time as ps prints it
         done = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=False)
         return done.stdout.strip()
@@ -333,6 +338,25 @@ def process_alive(pid: int, start: str) -> bool:
     except PermissionError:
         pass  # it exists; it is somebody else's
     return not start or pid_start(pid) == start
+
+
+def command_alive(job: Job) -> bool:
+    """The command can outlive a runner that was killed: starting the job then would run it twice."""
+    return job.child is not None and process_alive(job.child, job.child_start)
+
+
+def stop_group(child: subprocess.Popen) -> int:
+    """End the command and everything it started (it leads its own session); return its exit code."""
+    for signum in (signal.SIGTERM, signal.SIGKILL):
+        with suppress(ProcessLookupError):
+            os.killpg(child.pid, signum)
+        with suppress(subprocess.TimeoutExpired):
+            child.wait(STOP_GRACE_S)
+    return child.wait()
+
+
+def note_child(job: Job, pid: int) -> None:
+    job.child, job.child_start = pid, pid_start(pid)
 
 
 def arm_signals() -> None:
@@ -427,7 +451,7 @@ def apply_outcome(job: Job, reason: str, detail: str, signature: str, code: int,
     repeated = reason == "error" and short and job.error_signature == signature
     job.errors_in_a_row = job.errors_in_a_row + 1 if repeated else (1 if reason == "error" else 0)
     job.exit_code, job.ended_at, job.error_signature, job.reason = code, stamp(at), signature, reason
-    job.pid, job.pid_start = None, ""
+    job.pid, job.pid_start, job.child, job.child_start = None, "", None, ""
     if job.state in OWNER_STATES:
         return
     job.detail, job.state = "" if reason == "" else detail, "done" if reason == "" else job.stopped_state()
@@ -446,20 +470,20 @@ def execute(job: Job, argv: list[str]) -> int:
         log.write(f"\n--- keep-going: {job.id} started {stamp(at)}\n".encode())
         signum, lines = None, []
         try:
-            child = subprocess.Popen(argv, cwd=job.cwd, stdin=None, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            child = subprocess.Popen(argv, cwd=job.cwd, stdin=None, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     start_new_session=True)
         except OSError as exc:
             child, code, lines = None, 127, [f"{argv[0]}: {exc.strerror}"]
         if child is not None:
             sinks = [log, sys.stdout.buffer] if sys.stdout else [log]
             try:
+                change(job, partial(note_child, pid=child.pid))
                 lines = list(pump(child.stdout, sinks).lines)
                 code = child.wait()
             except StoppedBySignal as exc:
-                child.kill()
-                signum, code = exc.signum, child.wait()
+                signum, code = exc.signum, stop_group(child)
             except BaseException:
-                child.kill()
-                child.wait()
+                stop_group(child)
                 raise
         check = done_check_failure(job, log) if code == 0 and job.done_check else None
         reason, detail, signature = outcome(code, lines, check, signum)
@@ -481,11 +505,13 @@ def interrupt(job: Job, why: str, at: datetime) -> None:
     if job.state != "running":
         return
     job.state, job.reason, job.detail, job.ended_at = "stopped", "interrupted", why, stamp(at)
-    job.pid, job.pid_start = None, ""
+    job.pid, job.pid_start, job.child, job.child_start = None, "", None, ""
 
 
 def vanished(job: Job, at: datetime) -> str | None:
     """Why a `running` job is not running after all; None while it is."""
+    if command_alive(job):
+        return None
     if job.pid is None:
         started = when(job.started_at)
         if started is not None and at - started < RUNNER_GRACE:
@@ -533,6 +559,8 @@ def mark_started(job: Job, at: datetime) -> None:
     """The job is started: from here on only its runner may change how it went."""
     if not job.resumable() or not job.approved:
         raise ToolError(f"{job.id}: taken or changed by someone else")
+    if command_alive(job):  # held while its command outlived the runner, then released
+        raise ToolError(f"{job.id}: its command is still running")
     job.state, job.reason, job.detail, job.question = "running", "", "", ""
     # error_signature stays: it is how the next run tells a repeated error from a new one
     job.pid, job.pid_start, job.exit_code, job.ended_at = None, "", None, None
@@ -584,6 +612,8 @@ def start(job: Job, at: datetime) -> bool:
 
 
 def running_why(job: Job) -> str:
+    if command_alive(job):
+        return f"pid {job.child}, since {job.started_at}"
     return f"pid {job.pid}, since {job.started_at}" if job.pid else f"starting since {job.started_at}"
 
 
@@ -682,6 +712,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     with exclusive(lock_path(job.id)) as held:
         if not held:
             raise ToolError(f"{job.id}: already running; wait for it, or forget it")
+        before = Job.load(job.id)
+        if before is not None and command_alive(before):
+            raise ToolError(f"{job.id}: its command is still running (pid {before.child})")
         job.pid, job.pid_start, job.started_at = os.getpid(), pid_start(os.getpid()), stamp(now())
         job.save()
         return execute(job, job.command)
@@ -784,6 +817,9 @@ def cmd_forget(args: argparse.Namespace) -> int:
         with held_lock(file_lock(job_id), LOCK_WAIT_S):
             if not data_path(job_id).exists():
                 raise ToolError(f"{job_id}: unknown job")
+            job = Job.load(job_id)
+            if job is not None and command_alive(job):
+                raise ToolError(f"{job_id}: its command is still running (pid {job.child})")
             data_path(job_id).unlink()
     say(f"{job_id} forgotten")
     return 0

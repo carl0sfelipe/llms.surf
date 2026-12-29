@@ -10,7 +10,7 @@ One JSON file per job in `~/.local/state/llms-surf/jobs/` (`ORACFIT_JOBS_DIR`),
 written atomically, mode 600: `id`, `title`, `provider` (a `lib_quota` provider),
 `cwd`, `command` (argv), `resume_command` (argv, defaults to `command`), `log`,
 `done_check` (argv, optional), `approved`, `state`, `reason`, `detail`, `question`,
-`pid`, `pid_start`, `started_at`, `ended_at`, `exit_code`, `error_signature`,
+`pid`, `pid_start` (the runner), `child`, `child_start` (the command), `started_at`, `ended_at`, `exit_code`, `error_signature`,
 `retry_at`, `resumes` (list of timestamps), `short_runs`, `errors_in_a_row`.
 
 | `state` | Meaning | Does `sweep` resume it? |
@@ -58,7 +58,8 @@ runs `sweep` every 15 minutes and at boot with a systemd user timer.
 4. A job starts at most 4 times in 24 hours. A run under 90 seconds that did not finish is
    a short run; two in a row is `attention`. A longer run resets both counters.
 5. Two sweeps, or a sweep and a person, never start the same job twice: the job's lock is
-   held by the running process, and the state is read again under the lock.
+   held by the running process, and the state is read again under the lock. A command that
+   outlived its runner still counts as running; stopping the runner stops all it started.
 6. The file `PAUSE` in the jobs directory stops every resume. Reports go on.
 
 `sweep --json` prints `{"resumed": [], "waiting_quota": [], "running": [], "needs_owner": [],

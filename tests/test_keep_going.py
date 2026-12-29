@@ -96,6 +96,39 @@ class KeepGoing(unittest.TestCase):
         self.sweep()
         self.assertEqual((self.job("a")["state"], self.job("a")["reason"]), ("stopped", "interrupted"))
 
+    def runner(self, job: str, script: str) -> subprocess.Popen:
+        """A run in the background, returned once its command has started."""
+        started = subprocess.Popen([sys.executable, TOOL, "run", "--id", job, "--title", job, "--provider", "zai",
+                                    "--approved", "--", "bash", "-c", script], env=self.env,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            if (self.jobs / f"{job}.json").exists() and self.job(job).get("child"):
+                return started
+            time.sleep(0.05)
+        self.fail("the command never started")
+
+    def test_a_command_that_outlives_its_runner_is_not_started_twice(self) -> None:
+        starts = self.dir / "starts"
+        runner = self.runner("a", f"echo x >> {starts}; sleep 1.5; true")
+        runner.kill()
+        runner.wait()
+        self.assertEqual(self.ids(self.sweep()["running"]), ["a"])
+        self.assertEqual(self.start("a", "true"), 2)
+        self.assertEqual(starts.read_text(), "x\n")
+        time.sleep(1.6)
+        self.assertEqual(self.ids(self.sweep()["resumed"]), ["a"])
+        self.settle("a", "done")
+        self.assertEqual(starts.read_text(), "x\nx\n")
+
+    def test_stopping_the_runner_stops_everything_the_command_started(self) -> None:
+        late = self.dir / "late"
+        runner = self.runner("a", f"bash -c 'sleep 1; touch {late}'; true")
+        runner.terminate()
+        runner.wait()
+        time.sleep(1.2)
+        self.assertFalse(late.exists())
+        self.assertEqual((self.job("a")["state"], self.job("a")["reason"]), ("stopped", "interrupted"))
+
     def test_job_files_are_private(self) -> None:
         self.start("a", "true")
         self.assertEqual((self.jobs / "a.json").stat().st_mode & 0o077, 0)
