@@ -352,15 +352,44 @@ if [ -n "${DISPATCH_MODEL_REF:-}" ]; then
   # MODEL_REGISTRY: mesmo override do runner e do run-with-fallback (fixtures de teste).
   registry_file="${MODEL_REGISTRY:-${ROOT}/model-registry.json}"
   if [ -f "$registry_file" ] && [ -n "$model_ref" ]; then
+    # Incidente 2026-10-04 (sessão surfboot): DISPATCH_MODEL_REF com o
+    # nome do CLI (valor de cli_hints) caía no "ausente … adicione a
+    # entrada" — a entrada já existia. Recusa nomeando o id canônico;
+    # NÃO resolve sozinho (ledger gravaria o hint; mudança silenciosa
+    # é classe E5).
     if ! python3 - "$model_ref" "$registry_file" <<'PYREG'
-import json, sys
+import difflib
+import json
+import sys
+
 ref = sys.argv[1]
-d = json.load(open(sys.argv[2]))
-sys.exit(0 if any(m.get("id") == ref for m in d.get("models", [])) else 1)
+registry_file = sys.argv[2]
+d = json.load(open(registry_file))
+models = d.get("models", [])
+if any(m.get("id") == ref for m in models):
+    sys.exit(0)
+for m in models:
+    for cli, hint in (m.get("cli_hints") or {}).items():
+        if hint == ref:
+            mid = m.get("id")
+            print(
+                "FAIL: '%s' é o nome do modelo no CLI %s; o id do registry é '%s'. Use DISPATCH_MODEL_REF=%s."
+                % (ref, cli, mid, mid),
+                file=sys.stderr,
+            )
+            sys.exit(1)
+ids = [m.get("id") for m in models if m.get("id")]
+close = difflib.get_close_matches(ref, ids, n=3)
+print("FAIL: modelo '%s' ausente do %s." % (ref, registry_file), file=sys.stderr)
+print(
+    '  Ação: adicione a entrada {id, provider, tier, cli_hints: {opencode: "provider/model"}} e rode de novo. O gauntlet nem inicia.',
+    file=sys.stderr,
+)
+if close:
+    print("  Você quis dizer: %s." % ", ".join(close), file=sys.stderr)
+sys.exit(1)
 PYREG
     then
-      echo "FAIL: modelo '${model_ref}' ausente do ${registry_file}." >&2
-      echo "  Ação: adicione a entrada {id, provider, tier, cli_hints: {opencode: "provider/model"}} e rode de novo. O gauntlet nem inicia." >&2
       exit 1
     fi
   fi
