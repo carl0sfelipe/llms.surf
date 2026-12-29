@@ -14,10 +14,10 @@
 # ciclo de Lineup (D6.6) e decide.
 #
 # Uso: bin/check-shadow-ledger.sh [ledger.jsonl ...] [--json]
-#      Sem argumento lê os DOIS ledgers que recebem shadow: repo/ledger/ledger.jsonl
-#      (dispatch.sh → ledger-finalize, campo policy_version objeto) e
-#      <workdir>/.dispatch/ledger/mode.jsonl (dispatch-mode/stages, chaves
-#      planas policy_version_crate/sha). LEDGER_DIR / ORACFIT_WORKDIR sobrepõem.
+#      With no argument it reads BOTH ledgers that receive shadow rows: repo/ledger/ledger.jsonl
+#      (dispatch.sh → ledger-finalize, policy_version as an object) and
+#      <workdir>/.dispatch/ledger/mode.jsonl (dispatch-mode/stages, flat keys
+#      policy_version_crate/sha). LEDGER_DIR / ORACFIT_WORKDIR override.
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,13 +36,13 @@ if [ "${#LEDGERS[@]}" -eq 0 ]; then
   [ -f "$central" ] && LEDGERS+=("$central")
   [ -f "$mode" ] && LEDGERS+=("$mode")
   if [ "${#LEDGERS[@]}" -eq 0 ]; then
-    echo "check-shadow-ledger: nenhum ledger encontrado ($central, $mode)" >&2
+    echo "check-shadow-ledger: no ledger found ($central, $mode)" >&2
     exit 3
   fi
 else
   for l in "${LEDGERS[@]}"; do
     if [ ! -f "$l" ]; then
-      echo "check-shadow-ledger: ledger não encontrado: $l" >&2
+      echo "check-shadow-ledger: ledger not found: $l" >&2
       exit 3
     fi
   done

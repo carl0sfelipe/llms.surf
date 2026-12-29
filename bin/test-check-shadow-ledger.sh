@@ -60,7 +60,7 @@ assert d["shadow_rows"] == 2 and d["diff_rows"] == 1 and d["verdict"] == "diff-n
 assert d["diffs"][0]["task_name"] == "ruim", d
 ' 2>/dev/null && ok "--json: shadow_rows/diff_rows/verdict/diffs" || not_ "--json contrato: $out"
 
-# 6. LEDGER_DIR sobrepõe o default (sem mode.jsonl no workdir → só o central)
+# 6. LEDGER_DIR overrides the default (no mode.jsonl in the workdir → central only)
 mkdir -p "$WD/ld" && cp "$WD/zero.jsonl" "$WD/ld/ledger.jsonl"
 rc=0; out=$(LEDGER_DIR="$WD/ld" ORACFIT_WORKDIR="$WD/vazio" bash "$CHK" 2>&1) || rc=$?
 [ "$rc" -eq 0 ] && echo "$out" | grep -q "$WD/ld/ledger.jsonl" \
@@ -73,11 +73,11 @@ cat > "$WD/wd/.dispatch/ledger/mode.jsonl" <<'EOF'
 {"v":1,"ts":"2026-09-22T02:00:00+00:00","run_id":"R2","mode_id":"normal","stage":"run","oracle_exit":"0","attempt":"1","task":"off-run","status":"pass"}
 EOF
 rc=0; out=$(LEDGER_DIR="$WD/ld" ORACFIT_WORKDIR="$WD/wd" bash "$CHK" 2>&1) || rc=$?
-[ "$rc" -eq 0 ] && echo "$out" | grep -q "shadow: 4 linhas · diff!=0: 0 · dias cobertos: 3" \
+[ "$rc" -eq 0 ] && echo "$out" | grep -q "shadow: 4 linhas · diff!=0: 0 · dias cobertos: 3" `# english-ok: the message the script prints` \
   && echo "$out" | grep -q "mode.jsonl" \
-  && ok "central + mode.jsonl agregados (4 linhas, 3 dias, chaves planas lidas)" || not_ "agregação rc=$rc: $out"
+  && ok "central + mode.jsonl added up (4 rows, 3 days, flat keys read)" || not_ "sum rc=$rc: $out"
 
-# 8. diff no ledger de modo nomeia o arquivo e a task
+# 8. a diff in the mode ledger names the file and the task
 cat > "$WD/wd/.dispatch/ledger/mode.jsonl" <<'EOF'
 {"v":1,"ts":"2026-09-22T01:00:00+00:00","run_id":"R3","mode_id":"kernel_test","task":"p1-T02","status":"fail","kernel_shadow_diff":"1","policy_version_crate":"0.1.0"}
 EOF

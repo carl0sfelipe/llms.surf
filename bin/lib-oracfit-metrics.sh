@@ -20,11 +20,11 @@ oracfit_emit_metric_and_ledger() {
   ledger="$(oracfit_ledger_path)"
   mkdir -p "$(dirname "$ledger")"
 
-  # T18/T19 → ledger de modo: run-with-fallback deixa <efetivo>.kernel com
-  # kernel_shadow_diff / policy_version_* quando LLMS_KERNEL=shadow|on. Sem o
-  # sidecar (flag off) nenhuma chave entra — schema não enfraquece. Incidente
-  # 2026-09-19 (E5, máquina do dono): 2 runs em shadow e o medidor lia
-  # "no-shadow-traffic" porque o dado parava no sidecar.
+  # T18/T19 → mode ledger: run-with-fallback leaves <efetivo>.kernel with
+  # kernel_shadow_diff / policy_version_* when LLMS_KERNEL=shadow|on. Without the
+  # sidecar (flag off) no key is added, so the schema stays as strict as before.
+  # Before this, the meter read "no-shadow-traffic" after two real shadow runs
+  # because the data stopped at the sidecar.
   local sidecar kv
   sidecar="${DISPATCH_EFETIVO_FILE:-}"
   if [ -n "$sidecar" ] && [ -f "${sidecar%.efetivo}.kernel" ]; then

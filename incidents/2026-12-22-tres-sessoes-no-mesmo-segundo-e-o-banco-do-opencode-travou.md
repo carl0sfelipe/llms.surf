@@ -3,8 +3,8 @@ id: 2026-12-22-tres-sessoes-no-mesmo-segundo-e-o-banco-do-opencode-travou
 titulo: Três tarefas abriram no mesmo segundo e o banco do opencode travou
 data: 2026-12-22
 recorrivel: sim
-regra: pendente
-status: aberto
+regra: virou codigo - bin/dispatch-fleet.py
+status: fechado
 ---
 
 # Três sessões no mesmo segundo e o banco do opencode travou
@@ -19,7 +19,7 @@ Concorrência na abertura: o opencode guarda sessão em banco local e três clie
 
 ## Correção aplicada
 
-Nenhuma. A fila reenviou a tarefa e ela passou na terceira tentativa; a coexistência das três sessões não mudou.
+Depois do incidente, `bin/dispatch-fleet.py` passou a espaçar a abertura das sessões. Na hora, nenhuma: a fila reenviou a tarefa e ela passou na terceira tentativa; a coexistência das três sessões não mudou.
 
 ## O que falta
 
